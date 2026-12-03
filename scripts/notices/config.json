@@ -49,6 +49,21 @@
             ],
             "note": "This distribution selects the Apache-2.0 alternative."
         },
+        "jni-sys-macros@0.4.1": {
+            "license": "MIT OR Apache-2.0",
+            "files": [
+                {
+                    "path": "scripts/notices/licenses/jni-sys-macros-LICENSE-MIT.txt",
+                    "source": "https://raw.githubusercontent.com/jni-rs/jni-sys/64d77b7a5f119d7b55b4e2c169a4668067ff59e6/LICENSE-MIT",
+                    "label": "jni-sys-macros-LICENSE-MIT.txt"
+                },
+                {
+                    "path": "scripts/notices/licenses/jni-sys-macros-LICENSE-APACHE.txt",
+                    "source": "https://raw.githubusercontent.com/jni-rs/jni-sys/64d77b7a5f119d7b55b4e2c169a4668067ff59e6/LICENSE-APACHE",
+                    "label": "jni-sys-macros-LICENSE-APACHE.txt"
+                }
+            ]
+        },
         "mac@0.1.1": {
             "license": "MIT/Apache-2.0",
             "files": [
