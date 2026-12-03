@@ -128,7 +128,7 @@ The Rust standard library and compiler runtime notices are supplied separately i
 | `siphasher` | `0.3.11` | MIT/Apache-2.0 | [Source](https://crates.io/api/v1/crates/siphasher/0.3.11/download) |
 | `siphasher` | `1.0.2` | MIT/Apache-2.0 | [Source](https://crates.io/api/v1/crates/siphasher/1.0.2/download) |
 | `smallstr` | `0.3.1` | MIT OR Apache-2.0 | [Source](https://crates.io/api/v1/crates/smallstr/0.3.1/download) |
-| `smallvec` | `1.15.1` | MIT OR Apache-2.0 | [Source](https://crates.io/api/v1/crates/smallvec/1.15.1/download) |
+| `smallvec` | `1.16.6` | MIT OR Apache-2.0 | [Source](https://crates.io/api/v1/crates/smallvec/1.16.6/download) |
 | `smawk` | `0.3.2` | MIT | [Source](https://crates.io/api/v1/crates/smawk/0.3.2/download) |
 | `stable_deref_trait` | `1.2.1` | MIT OR Apache-2.0 | [Source](https://crates.io/api/v1/crates/stable_deref_trait/1.2.1/download) |
 | `stacker` | `0.1.24` | MIT OR Apache-2.0 | [Source](https://crates.io/api/v1/crates/stacker/0.1.24/download) |
@@ -158,7 +158,7 @@ The Rust standard library and compiler runtime notices are supplied separately i
 | `version_check` | `0.9.5` | MIT/Apache-2.0 | [Source](https://crates.io/api/v1/crates/version_check/0.9.5/download) |
 | `weedle2` | `5.0.0` | MIT | [Source](https://crates.io/api/v1/crates/weedle2/5.0.0/download) |
 | `winnow` | `0.7.15` | MIT | [Source](https://crates.io/api/v1/crates/winnow/0.7.15/download) |
-| `yrs` | `0.28.0` | MIT | [Source](https://github.com/apollohg/react-native-rich-text-editor/tree/main/rust/vendor/yrs) |
+| `yrs` | `0.28.2` | MIT | [Source](https://github.com/apollohg/react-native-rich-text-editor/tree/main/rust/vendor/yrs) |
 | `zerocopy` | `0.8.47` | BSD-2-Clause OR Apache-2.0 OR MIT | [Source](https://crates.io/api/v1/crates/zerocopy/0.8.47/download) |
 | `zmij` | `1.0.21` | MIT | [Source](https://crates.io/api/v1/crates/zmij/1.0.21/download) |
 
@@ -21857,13 +21857,13 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### smallvec 1.15.1
+### smallvec 1.16.6
 
 License expression: `MIT OR Apache-2.0`.
 
-Source: [published crate](https://crates.io/api/v1/crates/smallvec/1.15.1/download); [upstream repository](https://github.com/servo/rust-smallvec).
+Source: [published crate](https://crates.io/api/v1/crates/smallvec/1.16.6/download); [upstream repository](https://github.com/servo/rust-smallvec).
 
-[LICENSE-APACHE](https://docs.rs/crate/smallvec/1.15.1/source/LICENSE-APACHE)
+[LICENSE-APACHE](https://docs.rs/crate/smallvec/1.16.6/source/LICENSE-APACHE)
 
 ````text
                               Apache License
@@ -22069,7 +22069,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-[LICENSE-MIT](https://docs.rs/crate/smallvec/1.15.1/source/LICENSE-MIT)
+[LICENSE-MIT](https://docs.rs/crate/smallvec/1.16.6/source/LICENSE-MIT)
 
 ````text
 Copyright (c) 2018 The Servo Project Developers
@@ -29461,7 +29461,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### yrs 0.28.0
+### yrs 0.28.2
 
 License expression: `MIT`.
 

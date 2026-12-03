@@ -1011,18 +1011,29 @@ fn boundary_anchors_at<T: ReadTxn>(
     })
 }
 
+fn content_sticky_index<T: ReadTxn>(
+    txn: &T,
+    branch: BranchPtr,
+    index: u32,
+    assoc: Assoc,
+) -> Option<StickyIndex> {
+    StickyIndex::at(txn, branch, index, assoc).filter(|sticky| {
+        assoc == Assoc::Before || matches!(sticky.scope(), IndexScope::Relative(_))
+    })
+}
+
 fn sticky_at<T: ReadTxn>(
     txn: &T,
     branch: BranchPtr,
     index: u32,
     assoc: Assoc,
 ) -> Option<StickyIndex> {
-    StickyIndex::at(txn, branch, index, assoc).or_else(|| {
+    content_sticky_index(txn, branch, index, assoc).or_else(|| {
         let opposite = match assoc {
             Assoc::Before => Assoc::After,
             Assoc::After => Assoc::Before,
         };
-        StickyIndex::at(txn, branch, index, opposite)
+        content_sticky_index(txn, branch, index, opposite)
     })
 }
 
@@ -1061,7 +1072,7 @@ pub(super) fn doc_pos_to_sticky_index_in_sequence<'a, T: ReadTxn>(
                 let mut retry_adjacent_text = false;
                 if doc_pos <= consumed_pm + text_scalar_len {
                     let utf16_offset = scalar_offset_to_utf16(&text_value, doc_pos - consumed_pm)?;
-                    if let Some(sticky) = StickyIndex::at(
+                    if let Some(sticky) = content_sticky_index(
                         txn,
                         BranchPtr::from(<XmlTextRef as AsRef<Branch>>::as_ref(text)),
                         utf16_offset,
@@ -1083,7 +1094,7 @@ pub(super) fn doc_pos_to_sticky_index_in_sequence<'a, T: ReadTxn>(
             XmlOut::Element(element) => {
                 let child_size = node_size(&child)?;
                 if doc_pos == consumed_pm {
-                    return StickyIndex::at(txn, branch, branch_index, assoc);
+                    return content_sticky_index(txn, branch, branch_index, assoc);
                 }
                 if doc_pos < consumed_pm + child_size {
                     return doc_pos_to_sticky_index_in_sequence(
@@ -1101,7 +1112,7 @@ pub(super) fn doc_pos_to_sticky_index_in_sequence<'a, T: ReadTxn>(
             XmlOut::Fragment(nested) => {
                 let child_size = node_size(&child)?;
                 if doc_pos == consumed_pm {
-                    return StickyIndex::at(txn, branch, branch_index, assoc);
+                    return content_sticky_index(txn, branch, branch_index, assoc);
                 }
                 if doc_pos < consumed_pm + child_size {
                     return doc_pos_to_sticky_index_in_sequence(
@@ -1120,7 +1131,7 @@ pub(super) fn doc_pos_to_sticky_index_in_sequence<'a, T: ReadTxn>(
     }
 
     if doc_pos == consumed_pm {
-        StickyIndex::at(txn, branch, branch_index, assoc)
+        content_sticky_index(txn, branch, branch_index, assoc)
     } else {
         None
     }

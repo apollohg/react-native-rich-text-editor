@@ -439,8 +439,10 @@ where
     fn clear_internal(&mut self, clear_undo: bool, clear_redo: bool) {
         let inner = Arc::get_mut(&mut self.state).unwrap();
 
-        let undo_cleared = Self::clear_stack(&inner.scope, &inner.docs, &mut inner.undo_stack);
-        let redo_cleared = Self::clear_stack(&inner.scope, &inner.docs, &mut inner.redo_stack);
+        let undo_cleared =
+            clear_undo && Self::clear_stack(&inner.scope, &inner.docs, &mut inner.undo_stack);
+        let redo_cleared =
+            clear_redo && Self::clear_stack(&inner.scope, &inner.docs, &mut inner.redo_stack);
 
         if undo_cleared || redo_cleared {
             let e = StackClearedEvent::new(undo_cleared, redo_cleared);
@@ -1108,6 +1110,7 @@ pub enum EventKind {
 mod test {
     use std::collections::HashMap;
     use std::convert::TryInto;
+    use std::iter::FromIterator;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
@@ -1118,10 +1121,54 @@ mod test {
     use crate::undo::{Options, StackItem};
     use crate::updates::decoder::Decode;
     use crate::{
-        any, Any, Array, ArrayPrelim, Doc, GetString, Map, MapPrelim, MapRef, ReadTxn, StateVector,
-        Text, TextPrelim, TextRef, Transact, UndoManager, Update, Xml, XmlElementPrelim,
-        XmlElementRef, XmlFragment, XmlTextPrelim,
+        any, Any, Array, ArrayPrelim, Doc, GetString, Map, MapPrelim, MapRef, Out, ReadTxn,
+        StateVector, Text, TextPrelim, TextRef, Transact, UndoManager, Update, Xml,
+        XmlElementPrelim, XmlElementRef, XmlFragment, XmlTextPrelim, ID,
     };
+
+    #[test]
+    fn selective_clear_preserves_other_stack_and_reports_actual_changes() {
+        use crate::{Doc, GetString, Text, Transact, UndoManager};
+        use std::sync::{Arc, Mutex};
+
+        for (clear_undo, clear_redo) in [(true, false), (false, true), (true, true)] {
+            let doc = Doc::new();
+            let text = doc.get_or_insert_text("text");
+            let mut undo = UndoManager::new();
+            undo.expand_scope(&doc, &text);
+            text.insert(&mut doc.transact_mut(), 0, "a");
+            undo.reset();
+            text.insert(&mut doc.transact_mut(), 1, "b");
+            assert!(undo.undo_blocking());
+            assert!(undo.can_undo() && undo.can_redo());
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let observed = events.clone();
+            undo.observe_stack_cleared("selective-clear", move |event| {
+                observed
+                    .lock()
+                    .unwrap()
+                    .push((event.undo_stack_cleared, event.redo_stack_cleared));
+            });
+            for _ in 0..2 {
+                match (clear_undo, clear_redo) {
+                    (true, false) => undo.clear_undo(),
+                    (false, true) => undo.clear_redo(),
+                    _ => undo.clear_all(),
+                }
+                assert_eq!(undo.can_undo(), !clear_undo);
+                assert_eq!(undo.can_redo(), !clear_redo);
+                assert_eq!(text.get_string(&doc.transact()), "a");
+                assert_eq!(*events.lock().unwrap(), vec![(clear_undo, clear_redo)]);
+            }
+            if !clear_undo {
+                assert!(undo.undo_blocking());
+                assert_eq!(text.get_string(&doc.transact()), "");
+            } else if !clear_redo {
+                assert!(undo.redo_blocking());
+                assert_eq!(text.get_string(&doc.transact()), "ab");
+            }
+        }
+    }
 
     #[test]
     fn undo_text() {
@@ -2300,6 +2347,49 @@ mod test {
     }
 
     #[test]
+    fn gc_collects_kept_children_of_a_collected_type() {
+        // #667, #676: clearing the redo stack un-keeps map "p" though "number", which the undo
+        // stack still holds, stays kept. Collecting "p" after a remote removal freed its branch
+        // and left "number" pointing into it, so encoding read freed memory.
+        let d1 = Doc::with_client_id(1);
+        let d2 = Doc::with_client_id(2);
+        let styles1 = d1.get_or_insert_map("styles");
+        let styles2 = d2.get_or_insert_map("styles");
+        styles1.insert(
+            &mut d1.transact_mut(),
+            "p",
+            MapPrelim::from([("kind", "number")]),
+        );
+        exchange_updates(&[&d1, &d2]);
+        let number = ID::new(ClientID::new(1), 1);
+
+        let mut mgr = UndoManager::new();
+        mgr.expand_scope(&d2, &styles2);
+        {
+            let mut txn = d2.transact_mut();
+            let p = styles2.get(&txn, "p").unwrap().cast::<MapRef>().unwrap();
+            p.insert(&mut txn, "kind", "bullet");
+        }
+        mgr.undo_blocking();
+        mgr.reset();
+        styles2.insert(&mut d2.transact_mut(), "q", MapPrelim::default()); // clears the redo stack
+
+        styles1.remove(&mut d1.transact_mut(), "p");
+        exchange_updates(&[&d1, &d2]);
+
+        // "number" went with its map, as in Yjs.
+        assert!(d2.transact().store().blocks.get_item(&number).is_none());
+        d2.transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        while mgr.undo_blocking() {}
+        exchange_updates(&[&d1, &d2]);
+        assert_eq!(
+            styles1.to_json(&d1.transact()),
+            styles2.to_json(&d2.transact())
+        );
+    }
+
+    #[test]
     fn multi_doc_after_destroy() {
         let mut um = UndoManager::with_options({
             let mut o = Options::default();
@@ -2326,28 +2416,72 @@ mod test {
         assert_eq!(txt1.get_string(&d1.transact()), "");
     }
 
-    /*
+    /// Regression: undoing a deletion of an embedded type together with an attribute
+    /// change on it must restore the attribute consistently for remote peers. The
+    /// redone attribute item used to keep an origin from the original (deleted)
+    /// parent, so the value was correct locally but dropped after sync.
+    #[test]
+    fn undo_embedded_type_attribute() {
+        let d1 = Doc::with_client_id(1);
+        let d2 = Doc::with_client_id(2);
+        let text1 = d1.get_or_insert_text("text");
+        let text2 = d2.get_or_insert_text("text");
 
-    /**
-     * @param {t.TestCase} _tc
-     */
-    export const testAfterDestroy = _tc => {
-      const um = new YMultiDocUndoManager([], { captureTimeout: -1 })
-      const ydoc1 = new Y.Doc()
-      const ytype1 = ydoc1.getText()
-      const ydoc2 = new Y.Doc()
-      const ytype2 = ydoc2.getText()
-      um.addToScope([ytype1])
-      um.addToScope([ytype2])
-      um.addToScope(ytype1) // doing this twice for test-coverage
-      ytype1.insert(0, 'a')
-      ytype2.insert(0, 'b')
-      t.assert(ytype1.toString() === 'a')
-      ydoc2.destroy()
-      t.assert(!um.docs.has(ydoc2))
-      um.undo()
-      t.assert(ytype1.toString() === '')
-      um.destroy()
+        let button = {
+            let button =
+                MapPrelim::from_iter([("type", Any::from("button")), ("test", true.into())]);
+            let mut tx = d1.transact_mut();
+            text1.insert_embed(&mut tx, 0, button)
+        };
+
+        exchange_updates(&[&d1, &d2]);
+
+        let mut mgr = UndoManager::new();
+        mgr.expand_scope(&d1, &text1);
+        mgr.reset();
+
+        // change an attribute, then delete the embedded type
+        button.insert(&mut d1.transact_mut(), "type", "paragraph");
+        text1.remove_range(&mut d1.transact_mut(), 0, 1);
+
+        // undo both operations at once
+        mgr.undo_blocking();
+
+        let diffs = text1.diff(&d1.transact(), YChange::identity);
+        let Out::YMap(actual) = &diffs[0].insert else {
+            unreachable!()
+        };
+        let expected = any!({"type": "button", "test": true});
+        assert_eq!(actual.to_json(&d1.transact()), expected);
+
+        // remote peer must converge to the same attributes
+        exchange_updates(&[&d1, &d2]);
+
+        let diffs = text2.diff(&d2.transact(), YChange::identity);
+        let Out::YMap(actual) = &diffs[0].insert else {
+            unreachable!()
+        };
+        let expected = any!({"type": "button", "test": true});
+        assert_eq!(actual.to_json(&d2.transact()), expected);
     }
-         */
+
+    #[test]
+    fn sticky_index_inside_redone_text_keeps_its_offset() {
+        use crate::{Assoc, IndexedSequence};
+
+        let doc = Doc::with_client_id(1);
+        let txt = doc.get_or_insert_text("test");
+        let mut mgr = UndoManager::new();
+        mgr.expand_scope(&doc, &txt);
+        txt.insert(&mut doc.transact_mut(), 0, "hello world");
+        let pos = txt.sticky_index(&doc.transact(), 5, Assoc::After).unwrap();
+
+        mgr.undo_blocking();
+        assert_eq!(txt.get_string(&doc.transact()), "");
+        mgr.redo_blocking();
+        assert_eq!(txt.get_string(&doc.transact()), "hello world");
+
+        let offset = pos.get_offset(&doc.transact()).unwrap();
+        assert_eq!(offset.index, 5, "Yjs resolves the same position to 5");
+    }
 }

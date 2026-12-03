@@ -27,7 +27,7 @@
             "directory": "rust/vendor/sha2",
             "source": "https://github.com/apollohg/react-native-rich-text-editor/tree/main/rust/vendor/sha2"
         },
-        "yrs@0.28.0": {
+        "yrs@0.28.2": {
             "directory": "rust/vendor/yrs",
             "source": "https://github.com/apollohg/react-native-rich-text-editor/tree/main/rust/vendor/yrs"
         }
@@ -185,7 +185,7 @@
                 }
             ]
         },
-        "yrs@0.28.0": {
+        "yrs@0.28.2": {
             "license": "MIT",
             "files": [
                 {

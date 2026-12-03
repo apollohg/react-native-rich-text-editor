@@ -632,6 +632,11 @@ impl<'doc> TransactionMut<'doc> {
         }
     }
 
+    /// Check, if there were any changes registered within the scope of this transaction.
+    pub fn has_changes(&self) -> bool {
+        !(self.insert_set.is_empty() && self.delete_set.is_empty())
+    }
+
     pub fn doc(&self) -> &Doc {
         &self.doc
     }
@@ -678,6 +683,12 @@ impl<'doc> TransactionMut<'doc> {
     /// Data about deletions performed in the scope of current transaction.
     pub fn delete_set(&self) -> &IdSet {
         &self.delete_set
+    }
+
+    /// Describes the set of items that are cleaned up / deleted by ids. It is a subset
+    /// of [Self::delete_set].
+    pub fn cleanups(&self) -> &IdSet {
+        &self.cleanups
     }
 
     /// Returns origin of the transaction if any was defined. Read-write transactions can get an
@@ -950,9 +961,13 @@ impl<'doc> TransactionMut<'doc> {
         {
             let store = self.store_mut();
             store.pending = if let Some(mut pending) = store.pending.take() {
-                // check if we can apply something
+                // check if we can apply something: a client the pending update waits for has
+                // been integrated now (one with unapplicable blocks is gone from `update.blocks`),
+                // or its clock moved past the recorded one
                 for (client, &clock) in pending.missing.iter() {
-                    if clock < store.blocks.get_clock(client) {
+                    if update.blocks.clients.contains_key(client)
+                        || clock < store.blocks.get_clock(client)
+                    {
                         retry = true;
                         break;
                     }
@@ -1429,7 +1444,7 @@ impl<'doc> TransactionMut<'doc> {
 
     pub(crate) fn add_changed_type(&mut self, parent: BranchPtr, parent_sub: Option<Arc<str>>) {
         let trigger = if let Some(ptr) = parent.item {
-            (ptr.id().clock < self.before_state().get(&ptr.id().client)) && !ptr.is_deleted()
+            !self.has_added(ptr.id()) && !ptr.is_deleted()
         } else {
             true
         };
