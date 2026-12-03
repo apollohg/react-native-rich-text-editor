@@ -107,7 +107,7 @@ extension RichTextEditorViewTests {
         textView.applyUpdateJSON("""
         {
         "renderBlocks": [[
-            {"type":"blockStart","nodeType":"bulletList","depth":0},
+            {"type":"blockStart","nodeType":"bulletList","depth":0,"isContainer":true},
             {"type":"blockStart","nodeType":"listItem","depth":1,
             "listContext":{"ordered":false,"index":0,"total":1,"start":1,
                 "isFirst":true,"isLast":true}},

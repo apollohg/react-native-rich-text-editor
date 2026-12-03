@@ -340,7 +340,7 @@ extension RichTextEditorViewTests {
         let attributed = RenderBridge.renderElements(
             fromJSON: """
             [
-                {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+                {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
                 {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
                 {"type": "textRun", "text": "Hello", "marks": []},
                 {"type": "blockEnd"},
@@ -396,7 +396,7 @@ extension RichTextEditorViewTests {
         let attributed = RenderBridge.renderElements(
             fromJSON: """
             [
-                {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+                {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
                 {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
                 {"type": "textRun", "text": "Hello", "marks": []},
                 {"type": "blockEnd"},

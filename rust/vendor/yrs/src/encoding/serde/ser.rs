@@ -1,4 +1,4 @@
-use crate::any::{Any, Number};
+use crate::any::{sorted_entries, Any, Number};
 use serde::ser::{
     SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTuple,
     SerializeTupleStruct, SerializeTupleVariant,
@@ -43,7 +43,7 @@ impl Serialize for Any {
             }
             Any::Map(entries) => {
                 let mut map = serializer.serialize_map(Some(entries.len()))?;
-                for (key, value) in entries.iter() {
+                for (key, value) in sorted_entries(entries) {
                     map.serialize_entry(key, value)?;
                 }
                 map.end()

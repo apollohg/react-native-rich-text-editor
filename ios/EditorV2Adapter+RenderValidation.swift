@@ -200,13 +200,14 @@ extension EditorV2Adapter {
             }
             return marks.allSatisfy(isValidRenderMark)
         case "blockStart":
-            guard hasOnlyKeys(object, ["type", "nodeType", "language", "depth", "listContext", "textAlign"]),
+            guard hasOnlyKeys(object, ["type", "nodeType", "language", "depth", "listContext", "textAlign", "isContainer"]),
                   object["nodeType"] is String,
                   uint32Field(object, "depth") != nil
             else {
                 return false
             }
             if let align = object["textAlign"], !(align is NSNull), !EditorTextAlignment.isValid(align) { return false }
+            if let isContainer = object["isContainer"], !(isContainer is Bool) { return false }
             if let language = object["language"], !(language is NSNull), !(language is String) { return false }
             return object["listContext"].map(isValidListContext) ?? true
         case "blockEnd":

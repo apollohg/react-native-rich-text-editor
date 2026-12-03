@@ -13,6 +13,7 @@ struct BlockContext {
     var language: String?
     var sourceElementIndex: Int?
     var textAlign: String?
+    var isContainer = false
 }
 
 // MARK: - HorizontalRuleAttachment

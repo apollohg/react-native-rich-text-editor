@@ -134,6 +134,7 @@ fn walk_children(
                         .map(str::to_owned),
                     depth,
                     list_context: list_context.map(Box::new),
+                    is_container: false,
                 });
                 *pos += 1; // listItem open tag
                 walk_children(child, schema, elements, pos, depth + 1, None)?;
@@ -151,6 +152,7 @@ fn walk_children(
                         .map(str::to_owned),
                     depth,
                     list_context: None,
+                    is_container: false,
                 });
                 *pos += 1; // open tag
                 if child.child_count() == 0 {
@@ -183,6 +185,7 @@ fn walk_children(
                         .map(str::to_owned),
                     depth,
                     list_context: None,
+                    is_container: true,
                 });
                 *pos += 1; // open tag
                 walk_children(child, schema, elements, pos, depth + 1, None)?;

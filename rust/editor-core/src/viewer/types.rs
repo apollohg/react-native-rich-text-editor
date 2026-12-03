@@ -50,6 +50,7 @@ pub enum FfiViewerElement {
         depth: u16,
         list_context_json: Option<String>,
         text_align: Option<String>,
+        is_container: bool,
     },
     BlockEnd,
 }

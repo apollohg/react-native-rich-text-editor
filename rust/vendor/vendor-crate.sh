@@ -7,8 +7,8 @@ CRATE_NAME="${1:-}"
 
 case "$CRATE_NAME" in
     yrs)
-        CRATE_VERSION="0.28.0"
-        CRATE_SHA256="52c70dc8beca8666c77612a96889106ca3cd65318609721f464624ff79685da9"
+        CRATE_VERSION="0.28.2"
+        CRATE_SHA256="66d201de14c6b37b866118d07877abb471f07959c2c6a5cfb0f94235944804d3"
         ;;
     libmimalloc-sys)
         CRATE_VERSION="0.1.49"

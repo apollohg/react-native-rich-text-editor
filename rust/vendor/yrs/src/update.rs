@@ -3,7 +3,7 @@ use crate::block::{
     HAS_ORIGIN, HAS_PARENT_SUB, HAS_RIGHT_ORIGIN,
 };
 use crate::branch::BranchPtr;
-use crate::encoding::read::Error;
+use crate::encoding::read::{Error, MalformedKind};
 use crate::error::UpdateError;
 use crate::id_set::IdSet;
 use crate::store::Store;
@@ -80,35 +80,38 @@ impl BlockSet {
             exclude.client_ids().collect()
         };
         for client_id in client_ids {
-            if let Some(id_range) = exclude.get(&client_id) {
-                if let Some(structs) = self.clients.get_mut(&client_id) {
-                    let clock_start = structs.front().unwrap().clock_start();
-                    let clock_end = structs.back().unwrap().next_clock();
-                    for (range, _) in id_range.iter() {
-                        let mut start_index = 0;
-                        if range.start >= clock_end {
-                            continue;
-                        }
-                        if range.start > clock_start {
-                            start_index = Self::split_at(structs, range.start);
-                        }
-                        let mut end_index = structs.len(); // must be set here, after structs is modified
-                        if range.end <= clock_start {
-                            continue;
-                        }
-                        if range.end < clock_end {
-                            end_index = Self::split_at(structs, range.end);
-                        }
-                        if start_index < end_index {
-                            structs[start_index] = Block::Skip(BlockRange::new(
-                                ID::new(client_id, range.start),
-                                range.len() as u32,
-                            ));
-                            if end_index - start_index > 1 {
-                                structs.drain((start_index + 1)..end_index);
-                            }
-                        }
-                    }
+            let (Some(id_range), Some(structs)) =
+                (exclude.get(&client_id), self.clients.get_mut(&client_id))
+            else {
+                continue;
+            };
+            if structs.is_empty() {
+                continue;
+            }
+            let clock_start = structs.front().unwrap().clock_start();
+            for (range, _) in id_range.iter() {
+                // Splitting a block shortens it in place and inserts the remainder after it, so
+                // the last block must be read again in every iteration.
+                let clock_end = structs.back().unwrap().next_clock();
+                // only exclude the part of the range that overlaps with the blocks
+                let start = range.start.max(clock_start);
+                let end = range.end.min(clock_end);
+                if start >= clock_end {
+                    break; // ranges are sorted: the remaining ones don't overlap either
+                }
+                if start >= end {
+                    continue;
+                }
+                let start_index = Self::split_at(structs, start);
+                let end_index = if end < clock_end {
+                    Self::split_at(structs, end)
+                } else {
+                    structs.len()
+                };
+                structs[start_index] =
+                    Block::Skip(BlockRange::new(ID::new(client_id, start), end - start));
+                if end_index - start_index > 1 {
+                    structs.drain((start_index + 1)..end_index);
                 }
             }
         }
@@ -322,7 +325,7 @@ impl Update {
     /// likely because there were missing blocks that are used as a dependencies of other blocks
     /// contained in this update.
     pub(crate) fn integrate(
-        mut self,
+        &mut self,
         txn: &mut TransactionMut,
     ) -> Result<(Option<PendingUpdate>, Option<Update>), UpdateError> {
         let remaining_blocks = if self.blocks.is_empty() {
@@ -546,11 +549,19 @@ impl Update {
         match info {
             BLOCK_SKIP_REF_NUMBER => {
                 let len: u32 = decoder.read_var()?;
-                Ok(Some(Block::Skip(BlockRange::new(id, len))))
+                if len == 0 {
+                    Err(Error::Malformed(MalformedKind::EmptyBlock))
+                } else {
+                    Ok(Some(Block::Skip(BlockRange::new(id, len))))
+                }
             }
             BLOCK_GC_REF_NUMBER => {
                 let len: u32 = decoder.read_len()?;
-                Ok(Some(Block::GC(BlockRange::new(id, len))))
+                if len == 0 {
+                    Err(Error::Malformed(MalformedKind::EmptyBlock))
+                } else {
+                    Ok(Some(Block::GC(BlockRange::new(id, len))))
+                }
             }
             info => {
                 let cant_copy_parent_info = info & (HAS_ORIGIN | HAS_RIGHT_ORIGIN) == 0;
@@ -773,6 +784,7 @@ impl Update {
                             // prefer to slice Skip because the other struct might contain more information
                             skip.len -= diff as u32;
                         } else {
+                            let curr_block = curr_decoder.current_mut().unwrap();
                             block_slice = Some(curr_block.splice(diff as u32).unwrap());
                         }
                     }
@@ -861,7 +873,6 @@ impl Decode for Update {
 
 struct BlockPicker<'a> {
     store: &'a mut BlockSet,
-    latest: Option<(ClientID, VecDeque<Block>)>,
     stack: Vec<Block>,
     /// Order in which clients in `store` should be accessed. Ordered by ClientID asc, works as stack.
     clients: SmallVec<[ClientID; 2]>,
@@ -879,24 +890,28 @@ impl<'a> BlockPicker<'a> {
             store,
             clients,
             missing: StateVector::default(),
-            latest: None,
             stack: vec![],
             unapplicable: BlockSet::default(),
         }
     }
 
     fn next(&mut self) -> Option<Block> {
-        match self.stack.pop() {
-            None => match &mut self.latest {
-                Some((_, latest)) if !latest.is_empty() => latest.pop_front(),
-                _ => {
-                    let next = self.clients.pop()?;
-                    self.latest = self.store.clients.remove_entry(&next);
-                    self.next()
-                }
-            },
-            block => block,
+        if let Some(block) = self.stack.pop() {
+            return Some(block);
         }
+        // higher client ids first; an exhausted or removed client is dropped from the order
+        while let Some(client) = self.clients.last() {
+            if let Some(block) = self
+                .store
+                .clients
+                .get_mut(client)
+                .and_then(|b| b.pop_front())
+            {
+                return Some(block);
+            }
+            self.clients.pop();
+        }
+        None
     }
 
     /// Switch iterator to blocks belonging to `missing` client.
@@ -907,37 +922,29 @@ impl<'a> BlockPicker<'a> {
         missing_clock: impl Fn(&ClientID) -> u32,
     ) -> Option<Block> {
         self.stack.push(stack_head);
-        match self.store.clients.get_mut(missing) {
-            Some(struct_refs)
-                if !struct_refs.is_empty() && !self.stack.iter().any(|s| s.client() == missing) =>
-            {
-                let stack_head = struct_refs.pop_front();
-                stack_head
-            }
-            _ => {
-                // This update message causally depends on another update message that doesn't exist yet
-                self.missing.set_min(*missing, missing_clock(missing));
-                for item in self.stack.drain(..) {
-                    let client = *item.client();
-                    let mut unapplicable_blocks = match self.store.clients.remove(&client) {
-                        Some(blocks) => blocks,
-                        None => match &mut self.latest {
-                            Some((latest_client, blocks)) if *latest_client == client => {
-                                std::mem::take(blocks)
-                            }
-                            // item was the last item on clientsStructRefs and the field was
-                            // already cleared. Add item to restStructs and continue
-                            _ => VecDeque::new(),
-                        },
-                    };
-                    unapplicable_blocks.push_front(item);
-                    self.unapplicable
-                        .clients
-                        .insert(client, unapplicable_blocks);
-                }
-                self.next()
-            }
+        let on_stack = self.stack.iter().any(|s| s.client() == missing);
+        let next = if on_stack {
+            None
+        } else {
+            self.store
+                .clients
+                .get_mut(missing)
+                .and_then(|b| b.pop_front())
+        };
+        if next.is_some() {
+            return next;
         }
+        // This update message causally depends on another update message that doesn't exist yet
+        self.missing.set_min(*missing, missing_clock(missing));
+        for item in self.stack.drain(..) {
+            // the rest of this client's blocks can't be applied either; removing the client from
+            // `store` tells the caller that nothing of it was integrated
+            let client = *item.client();
+            let mut blocks = self.store.clients.remove(&client).unwrap_or_default();
+            blocks.push_front(item);
+            self.unapplicable.clients.insert(client, blocks);
+        }
+        self.next()
     }
 
     fn pending(self) -> Option<PendingUpdate> {
@@ -967,6 +974,10 @@ struct Memo<I: Iterator + ?Sized> {
 impl<I: Iterator> Memo<I> {
     fn current(&self) -> Option<&I::Item> {
         self.current.as_ref()
+    }
+
+    fn current_mut(&mut self) -> Option<&mut I::Item> {
+        self.current.as_mut()
     }
 
     fn take(&mut self) -> Option<I::Item> {
@@ -1073,8 +1084,9 @@ mod test {
 
     use crate::block::{Block, BlockRange, ClientID, Item, ItemContent};
     use crate::encoding::read::Cursor;
+    use crate::transaction::TransactionMut;
     use crate::types::{Delta, TypePtr};
-    use crate::update::{BlockSet, Update};
+    use crate::update::{BlockSet, Update, BLOCK_GC_REF_NUMBER, BLOCK_SKIP_REF_NUMBER};
     use crate::updates::decoder::{Decode, DecoderV1};
     use crate::updates::encoder::Encode;
     use crate::{
@@ -1489,6 +1501,80 @@ mod test {
         assert_eq!(apply_updates(&[&d, &b, &e, &a]), "");
     }
 
+    fn inserts(txn: &TransactionMut) -> Vec<(u32, u32)> {
+        let range = txn.insert_set().get(&ClientID::new(1)).unwrap();
+        range.ranges().map(|r| (r.start, r.len() as u32)).collect()
+    }
+
+    #[test]
+    fn issue_763() {
+        // ref: https://github.com/y-crdt/y-crdt/issues/763
+        // client 1, clock 102: one deleted item, integrated behind a Skip of 0..102
+        let ahead = [1, 1, 1, 102, 1, 1, 2, b'f', 1, 1, 1, 1, 1, 1, 63];
+        // client 1, clock 70: 196 deleted clocks around the one above
+        let around = [1, 1, 1, 70, 1, 1, 2, b'f', 1, 0xc4, 1, 1, 1, 0];
+        let doc = Doc::with_client_id(1);
+        let mut txn = doc.transact_mut();
+        txn.apply_update(Update::decode_v1(&ahead).unwrap())
+            .unwrap();
+        txn.apply_update(Update::decode_v1(&around).unwrap())
+            .unwrap();
+        assert!(txn.store().pending.is_none());
+        assert_eq!(inserts(&txn), [(70, 196)]);
+    }
+
+    #[test]
+    fn apply_update_around_known_content() {
+        /// Encodes dependency-free GC structs of client 1, with Skips in between.
+        fn gc_update(ranges: &[(u32, u32)]) -> Vec<u8> {
+            use crate::encoding::write::Write;
+            use crate::updates::encoder::{Encoder, EncoderV1};
+            let mut blocks = Vec::new();
+            let mut clock = ranges[0].0;
+            for &(start, len) in ranges {
+                if start > clock {
+                    blocks.push((BLOCK_SKIP_REF_NUMBER, start - clock));
+                }
+                blocks.push((BLOCK_GC_REF_NUMBER, len));
+                clock = start + len;
+            }
+            let mut enc = EncoderV1::new();
+            enc.write_var(1u32); // number of clients
+            enc.write_var(blocks.len() as u32);
+            enc.write_client(ClientID::new(1));
+            enc.write_var(ranges[0].0);
+            for (info, len) in blocks {
+                enc.write_info(info);
+                enc.write_len(len);
+            }
+            enc.write_var(0u32); // empty delete set
+            enc.to_vec()
+        }
+
+        fn check(updates: &[&[(u32, u32)]], expected: &[(u32, u32)]) {
+            let doc = Doc::with_client_id(2);
+            let mut txn = doc.transact_mut();
+            for ranges in updates {
+                let update = Update::decode_v1(&gc_update(ranges)).unwrap();
+                txn.apply_update(update).unwrap();
+            }
+            assert!(txn.store().pending.is_none(), "pending after {:?}", updates);
+            assert_eq!(inserts(&txn), expected, "after {:?}", updates);
+        }
+
+        // the reported case: the known range lies inside the only block of the update
+        check(&[&[(102, 1)], &[(70, 196)]], &[(70, 196)]);
+        // several known ranges inside the same block
+        check(&[&[(102, 1)], &[(150, 10)], &[(70, 196)]], &[(70, 196)]);
+        // known ranges that exceed the update on both ends
+        check(&[&[(60, 20)], &[(250, 30)], &[(70, 196)]], &[(60, 220)]);
+        // updates that consist of several blocks
+        check(
+            &[&[(80, 5), (100, 5)], &[(70, 20), (95, 30)]],
+            &[(70, 20), (95, 30)],
+        );
+    }
+
     #[test]
     fn update_state_vector_with_skips() {
         let mut update = Update::new();
@@ -1645,8 +1731,11 @@ mod test {
     }
 
     mod malformed_input {
+        use crate::block::{BLOCK_GC_REF_NUMBER, BLOCK_SKIP_REF_NUMBER};
+        use crate::encoding::read::{Error, MalformedKind};
         use crate::updates::decoder::Decode;
-        use crate::{Doc, ReadTxn, StateVector, Text, Transact, Update};
+        use crate::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+        use std::assert_matches;
 
         const TEXT: &str = "hello world, this is a yrs document";
 
@@ -1690,6 +1779,38 @@ mod test {
                     let _ = std::panic::catch_unwind(|| decode_and_apply(&bad));
                 }
             }
+        }
+        #[test]
+        fn empty_client_listing() {
+            let doc = Doc::with_client_id(5);
+            let text = doc.get_or_insert_text("text");
+            text.insert(&mut doc.transact_mut(), 0, "a");
+            // client 5 with no blocks, then with only a zero-length string item
+            let no_blocks = [1, 0, 5, 0, 0];
+            let zero_len = [1, 1, 5, 0, 0x04, 1, 4, b't', b'e', b'x', b't', 0, 0];
+            for bin in [&no_blocks[..], &zero_len[..]] {
+                let update = Update::decode_v1(bin).unwrap();
+                doc.transact_mut().apply_update(update).unwrap();
+            }
+            assert_eq!(text.get_string(&doc.transact()), "a");
+        }
+
+        #[test]
+        fn zero_length_gc_block_is_rejected() {
+            let bytes = [1, 1, 96, 0, BLOCK_GC_REF_NUMBER, 0, 0];
+            assert_matches!(
+                Update::decode_v1(&bytes),
+                Err(Error::Malformed(MalformedKind::EmptyBlock))
+            );
+        }
+
+        #[test]
+        fn zero_length_skip_block_is_rejected() {
+            let bytes = [1, 1, 96, 0, BLOCK_SKIP_REF_NUMBER, 0, 0];
+            assert_matches!(
+                Update::decode_v1(&bytes),
+                Err(Error::Malformed(MalformedKind::EmptyBlock))
+            );
         }
     }
 }

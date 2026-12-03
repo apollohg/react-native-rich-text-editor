@@ -26,7 +26,7 @@
 +        let ItemContent::String(value) = &item.content else {
 +            return None;
 +        };
-+        if value.len(OffsetKind::Utf16) != item.len() as usize
++        if value.len_utf16() != item.len() as usize
 +            || branch.content_len != item.len()
 +        {
 +            return None;

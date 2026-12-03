@@ -111,6 +111,7 @@ pub enum RenderElement {
         language: Option<String>,
         depth: u16,
         list_context: Option<Box<ListContext>>,
+        is_container: bool,
     },
     /// End of a block-level container.
     BlockEnd,
@@ -177,12 +178,14 @@ impl Clone for RenderElement {
                 language,
                 depth,
                 list_context,
+                is_container,
             } => Self::BlockStart {
                 text_align: *text_align,
                 node_type: node_type.clone(),
                 language: language.clone(),
                 depth: *depth,
                 list_context: list_context.clone(),
+                is_container: *is_container,
             },
             Self::BlockEnd => Self::BlockEnd,
         }

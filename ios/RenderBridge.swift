@@ -192,10 +192,11 @@ final class RenderBridge {
             switch element {
             case let .table(tableId): result.append(["type": "table", "tableId": tableId])
             case .blockEnd: result.append(["type": "blockEnd"])
-            case let .blockStart(nodeType, language, depth, context, textAlign):
+            case let .blockStart(nodeType, language, depth, context, textAlign, isContainer):
                 var value: [String: Any] = ["type": "blockStart", "nodeType": nodeType, "depth": depth]
                 value["language"] = language
                 value["textAlign"] = textAlign
+                if isContainer { value["isContainer"] = true }
                 if let context {
                     guard let parsed = object(context) else { return nil }
                     value["listContext"] = parsed
@@ -542,7 +543,7 @@ final class RenderBridge {
                 let depth = jsonUInt8(element["depth"])
                 let listContext = element["listContext"] as? [String: Any]
                 let isListItemContainer = isListItemNodeType(nodeType) && listContext != nil
-                let isTransparentLayoutContainer = isTransparentContainer(nodeType)
+                let isContainer = element["isContainer"] as? Bool ?? false
                 var ctx = BlockContext(
                     nodeType: nodeType,
                     depth: depth,
@@ -551,7 +552,8 @@ final class RenderBridge {
                     markerPending: isListItemContainer,
                     language: element["language"] as? String,
                     sourceElementIndex: elementIndex,
-                    textAlign: element["textAlign"] as? String
+                    textAlign: element["textAlign"] as? String,
+                    isContainer: isContainer
                 )
                 let nestedListItemContainer =
                     isListItemContainer && (theme?.list?.itemSpacing != nil)
@@ -559,7 +561,7 @@ final class RenderBridge {
                             isListItemNodeType($0.nodeType) && $0.listContext != nil
                         })
 
-                if !isListItemContainer && !isTransparentLayoutContainer {
+                if !isListItemContainer && !isContainer {
                     if !isFirstBlock {
                         applyPendingTrailingParagraphSpacing(
                             in: result,
@@ -607,7 +609,7 @@ final class RenderBridge {
                 if theme?.styleSheet != nil, isListItemContainer,
                    (listContext?["isFirst"] as? Bool) == true || (listContext?["index"] as? NSNumber)?.intValue == 1 {
                     let listName = (listContext?["kind"] as? String) == "task" ? "taskList" : ((listContext?["ordered"] as? Bool) == true ? "orderedList" : "bulletList")
-                    blockStack.append(BlockContext(nodeType: listName, depth: depth, listContext: nil, styleStart: result.length))
+                    blockStack.append(BlockContext(nodeType: listName, depth: depth, listContext: nil, styleStart: result.length, isContainer: true))
                 }
                 ctx.styleStart = result.length
 

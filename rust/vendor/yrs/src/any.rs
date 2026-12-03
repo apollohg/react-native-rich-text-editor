@@ -188,8 +188,8 @@ impl Any {
                 // TYPE 118: Map
                 encoder.write_u8(118);
                 encoder.write_var(map.len() as u64);
-                for (key, value) in map.as_ref() {
-                    encoder.write_string(&key);
+                for (key, value) in sorted_entries(map) {
+                    encoder.write_string(key);
                     value.encode(encoder);
                 }
             }
@@ -232,6 +232,12 @@ impl Any {
             _ => None,
         }
     }
+}
+
+pub(crate) fn sorted_entries(map: &HashMap<String, Any>) -> Vec<(&String, &Any)> {
+    let mut entries: Vec<_> = map.iter().collect();
+    entries.sort_unstable_by_key(|(key, _)| *key);
+    entries
 }
 
 impl std::fmt::Display for Any {

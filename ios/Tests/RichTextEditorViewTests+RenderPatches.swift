@@ -354,7 +354,7 @@ extension RichTextEditorViewTests {
         let input = EditorTextView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         input.theme = try siblingMarginTheme()
         let elements: [[String: Any]] = [
-            ["type": "blockStart", "nodeType": "blockquote", "depth": 0],
+            ["type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true],
             ["type": "blockStart", "nodeType": "paragraph", "depth": 1],
             ["type": "textRun", "text": "Wrapped café é 東京 😀 styled text that changes lines when the real container becomes narrow.", "marks": ["bold"]],
             ["type": "blockEnd"], ["type": "blockEnd"]
@@ -445,7 +445,7 @@ extension RichTextEditorViewTests {
         XCTAssertEqual(input.layoutManager.numberOfGlyphs, 0)
         input.theme = try siblingMarginTheme(styleOverrides: ["blockquote": ["borderLeftColor": "#00ff00ff"]])
         input.textStorage.setAttributedString(RenderBridge.renderElements(fromArray: [
-            ["type": "blockStart", "nodeType": "blockquote", "depth": 0],
+            ["type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true],
             ["type": "blockStart", "nodeType": "paragraph", "depth": 1],
             ["type": "textRun", "text": "New themed 東京", "marks": ["italic"]],
             ["type": "blockEnd"], ["type": "blockEnd"]

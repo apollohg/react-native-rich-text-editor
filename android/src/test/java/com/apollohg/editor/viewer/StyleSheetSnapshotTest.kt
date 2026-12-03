@@ -103,7 +103,7 @@ class StyleSheetSnapshotTest {
                 """"depth":0},{"type":"textRun",""" +
                 """"text":"One shared stylesheet controls typography,""" +
                 """ spacing and block appearance.","marks":[]},{"type":"blockEnd"},""" +
-                """{"type":"blockStart","nodeType":"blockquote","depth":0},""" +
+                """{"type":"blockStart","nodeType":"blockquote","depth":0,"isContainer":true},""" +
                 """{"type":"blockStart","nodeType":"paragraph","depth":1},""" +
                 """{"type":"textRun",""" +
                 """"text":"A wrapped quotation with its own continuous background and asymmetric border.","marks":[]},{"type":"blockEnd"},{"type":"blockEnd"},{"type":"blockStart","nodeType":"codeBlock","depth":0,"language":"rust"},{"type":"textRun","text":"fn main() {\n    println!(\"Hello\");\n}","marks":[]},{"type":"blockEnd"}]"""

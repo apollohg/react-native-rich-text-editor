@@ -227,8 +227,8 @@ final class ViewerTableTests: XCTestCase {
 
     func testBackgroundCellEligibilityMatchesLoweredContent() throws {
         let document = ViewerDocument(semanticKey: "eligibility", blocks: [], isEmpty: true, retainedBytes: 0)
-        let paragraph = FfiViewerElement.blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil)
-        let image = FfiViewerElement.blockStart(nodeType: "image", language: nil, depth: 0, listContextJson: nil, textAlign: nil)
+        let paragraph = FfiViewerElement.blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false)
+        let image = FfiViewerElement.blockStart(nodeType: "image", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false)
         let text = FfiViewerElement.textRun(text: "café 🦀 العربية", marks: [])
         let variants: [(String, [FfiViewerElement])] = [
             ("empty", []), ("plain", [paragraph, text, .blockEnd]),

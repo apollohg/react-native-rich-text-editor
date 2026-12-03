@@ -90,7 +90,8 @@ internal fun legacyViewerTables(records: Map<String, JSONObject>): Map<String, F
                         element.string("language"),
                         depth.toUShort(),
                         context,
-                        element.string("textAlign")
+                        element.string("textAlign"),
+                        element.optBoolean("isContainer")
                     )
                 }
 

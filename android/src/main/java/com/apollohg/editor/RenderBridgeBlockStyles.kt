@@ -413,6 +413,3 @@ internal fun RenderBridge.columnContainerDepth(blockStack: List<BlockContext>): 
     blockStack.count {
         it.nodeType == "columns" || it.nodeType == "column"
     }.toFloat()
-
-internal fun RenderBridge.isTransparentContainer(nodeType: String): Boolean = nodeType in
-    setOf("blockquote", "columns", "column", "bulletList", "orderedList", "taskList")

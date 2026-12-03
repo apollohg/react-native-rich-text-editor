@@ -199,11 +199,20 @@ private fun validRenderElement(value: Any?): Boolean {
 
         "blockStart" -> onlyKeys(
             jsonObject,
-            setOf("type", "nodeType", "depth", "listContext", "language", "textAlign")
+            setOf(
+                "type",
+                "nodeType",
+                "depth",
+                "listContext",
+                "language",
+                "textAlign",
+                "isContainer"
+            )
         ) &&
             jsonObject.opt("nodeType") is String &&
             scalarField(jsonObject, "depth") != null &&
             (!jsonObject.has("listContext") || validListContext(jsonObject.opt("listContext"))) &&
+            (!jsonObject.has("isContainer") || jsonObject.opt("isContainer") is Boolean) &&
             (!jsonObject.has("textAlign") || validTextAlignment(jsonObject.opt("textAlign"))) &&
             (
                 !jsonObject.has("language") || jsonObject.isNull("language") ||

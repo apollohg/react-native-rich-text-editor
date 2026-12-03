@@ -1,4 +1,5 @@
 import CoreText
+import Network
 import XCTest
 
 extension RenderBridgeTests {
@@ -15,6 +16,47 @@ extension RenderBridgeTests {
         defer { socket.cancel(code: .goingAway, reason: nil) }
 
         XCTAssertEqual(socket.maximumMessageSizeForTesting, 64 * 1_024 * 1_024)
+    }
+
+    func testNativeCollaborationSocketSendsTheProtocolHeaderOnlyForRequestedProtocols() throws {
+        XCTAssertNil(try collaborationHandshakeProtocolHeader(protocols: []))
+        XCTAssertEqual(try collaborationHandshakeProtocolHeader(protocols: ["yjs", "auth"]), "yjs, auth")
+    }
+
+    private func collaborationHandshakeProtocolHeader(protocols: [String]) throws -> String? {
+        let headerName = "sec-websocket-protocol:"
+        let listener = try NWListener(using: .tcp, on: .any)
+        let queue = DispatchQueue(label: "collaboration-handshake")
+        let listening = expectation(description: "handshake listener is ready")
+        let received = expectation(description: "handshake request arrives")
+        received.assertForOverFulfill = false
+        var request: String?
+        listener.stateUpdateHandler = { if case .ready = $0 { listening.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 8_192) { data, _, _, _ in
+                if request == nil { request = data.flatMap { String(data: $0, encoding: .utf8) } }
+                connection.cancel()
+                received.fulfill()
+            }
+        }
+        listener.start(queue: queue)
+        defer { listener.cancel() }
+        wait(for: [listening], timeout: 5)
+        let port = try XCTUnwrap(listener.port).rawValue
+        let socket = NativeCollaborationSocket(
+            url: try XCTUnwrap(URL(string: "ws://127.0.0.1:\(port)/room")),
+            protocols: protocols,
+            callbacks: CollaborationSocketCallbacks(didOpen: { _ in }, didClose: { _, _ in }, didFail: {})
+        )
+        defer { socket.cancel(code: .goingAway, reason: nil) }
+        socket.resume()
+        wait(for: [received], timeout: 5)
+        let handshake = try XCTUnwrap(queue.sync { request })
+        XCTAssertTrue(handshake.hasPrefix("GET /room "), handshake)
+        return handshake.components(separatedBy: "\r\n")
+            .first { $0.lowercased().hasPrefix(headerName) }
+            .map { $0.dropFirst(headerName.count).trimmingCharacters(in: .whitespaces) }
     }
 
     func testNativeCollaborationSocketInvalidatesSessionAfterCleanClose() {

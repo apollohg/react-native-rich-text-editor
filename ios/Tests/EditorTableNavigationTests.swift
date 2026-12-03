@@ -58,6 +58,36 @@ final class EditorTableNavigationTests: XCTestCase {
         XCTAssertEqual(try adapter.tableCellTexts(), [["Xone", "!two"]])
     }
 
+    func testSchemaDeclaredContainerRendersAndEditsBesideATable() throws {
+        let config = tableConfig.replacingOccurrences(
+            of: #"{"name":"text","content":"""#,
+            with: #"{"name":"callout","content":"paragraph+","group":"block","role":"block"},{"name":"text","content":"""#
+        )
+        let callout = #"{"type":"callout","content":[{"type":"paragraph","content":[{"type":"text","text":"Inside"}]}]}"#
+        let table = #"{"type":"table","content":[{"type":"table_row","content":[{"type":"table_cell","content":[{"type":"paragraph","content":[{"type":"text","text":"cell"}]},\#(callout)]}]}]}"#
+        let before = #"{"type":"paragraph","content":[{"type":"text","text":"Before"}]}"#
+        let after = #"{"type":"paragraph","content":[{"type":"text","text":"After"}]}"#
+        for (blocks, expected) in [
+            ([before, callout, after], "Before\nInside\nAfter"),
+            ([before, callout, table, after], "Before\nInside\n\u{200B}\nAfter"),
+            ([callout, table, after], "Inside\n\u{200B}\nAfter")
+        ] {
+            let document = #"{"type":"doc","content":[\#(blocks.joined(separator: ","))]}"#
+            let fixture = try makeFixture(config: config, document: document, size: Self.editorSize, windowed: true)
+            defer { fixture.close() }
+            let textView = fixture.view.textView
+            XCTAssertEqual(textView.textStorage.string, expected)
+            let insideEnd = NSMaxRange((textView.textStorage.string as NSString).range(of: "Inside"))
+            select(NSRange(location: insideEnd, length: 0), in: textView)
+            textView.insertText("!")
+            XCTAssertEqual(textView.textStorage.string, expected.replacingOccurrences(of: "Inside", with: "Inside!"))
+            guard blocks.contains(table) else { continue }
+            let tableID = try fixture.adapter.editableTableID()
+            XCTAssertTrue(fixture.view.bindTableCell(tableID: tableID, cellIndex: 0, contentRect: .zero))
+            XCTAssertEqual(fixture.view.activeTextInput.textStorage.string, "cell\nInside")
+        }
+    }
+
     func testHardwareTabMovesFromSelectedTextToNextCellAndTypingEditsTarget() throws {
         let document = TableInputTestSchema.twoCellDocument
         let fixture = try makeFixture(config: tableConfig, document: document, size: Self.editorSize, windowed: true)

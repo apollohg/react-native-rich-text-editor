@@ -384,10 +384,6 @@ extension RenderBridge {
         }
     }
 
-    static func isTransparentContainer(_ nodeType: String) -> Bool {
-        nodeType == "blockquote" || nodeType == "columns" || nodeType == "column" || ["bulletList", "orderedList", "taskList"].contains(EditorStyleSheet.element(nodeType))
-    }
-
     static func resolvedFont(
         for blockStack: [BlockContext],
         baseFont: UIFont,

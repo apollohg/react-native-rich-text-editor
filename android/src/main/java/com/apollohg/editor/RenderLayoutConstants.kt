@@ -67,7 +67,8 @@ data class BlockContext(
     val language: String? = null,
     val sourceElementIndex: Int? = null,
     var contentStart: Int = 0,
-    val textAlign: String? = null
+    val textAlign: String? = null,
+    val isContainer: Boolean = false
 )
 
 data class AtomRenderConfiguration(

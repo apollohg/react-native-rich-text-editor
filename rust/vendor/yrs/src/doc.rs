@@ -299,8 +299,10 @@ impl Doc {
         /// changes are encoded using lib0 v1 encoding and can be decoded using [Update::decode_v1]
         /// if necessary or passed to remote peers right away. This callback is triggered on
         /// function commit.
-        observe_update_v1, unobserve_update_v1,
-        update_v1_events, FnMut(&TransactionMut, &UpdateEvent)
+        observe_update_v1,
+        unobserve_update_v1,
+        update_v1_events,
+        FnMut(&TransactionMut, &UpdateEvent)
     );
 
     define_doc_observer!(
@@ -308,15 +310,19 @@ impl Doc {
         /// changes are encoded using lib0 v2 encoding and can be decoded using [Update::decode_v2]
         /// if necessary or passed to remote peers right away. This callback is triggered on
         /// function commit.
-        observe_update_v2, unobserve_update_v2,
-        update_v2_events, FnMut(&TransactionMut, &UpdateEvent)
+        observe_update_v2,
+        unobserve_update_v2,
+        update_v2_events,
+        FnMut(&TransactionMut, &UpdateEvent)
     );
 
     define_doc_observer!(
         /// Subscribe callback function to updates on the `Doc`. The callback will receive state
         /// updates and deletions when a document transaction is committed.
-        observe_transaction_cleanup, unobserve_transaction_cleanup,
-        transaction_cleanup_events, FnMut(&TransactionMut, &TransactionCleanupEvent)
+        observe_transaction_cleanup,
+        unobserve_transaction_cleanup,
+        transaction_cleanup_events,
+        FnMut(&TransactionMut, &TransactionCleanupEvent)
     );
 
     define_doc_observer!(
@@ -330,22 +336,28 @@ impl Doc {
         /// Subscribe a callback that fires after the transaction body completes but before
         /// type-level observers are triggered. This is used by attribution managers to update
         /// their internal state before any observer reads attribution data.
-        observe_before_observer_calls, unobserve_before_observer_calls,
-        before_observer_calls_events, FnMut(&TransactionMut)
+        observe_before_observer_calls,
+        unobserve_before_observer_calls,
+        before_observer_calls_events,
+        FnMut(&TransactionMut)
     );
 
     define_doc_observer!(
         /// Subscribe callback function, that will be called whenever a subdocuments inserted in
         /// this [Doc] will request a load.
-        observe_subdocs, unobserve_subdocs,
-        subdocs_events, FnMut(&TransactionMut, &SubdocsEvent)
+        observe_subdocs,
+        unobserve_subdocs,
+        subdocs_events,
+        FnMut(&TransactionMut, &SubdocsEvent)
     );
 
     define_doc_observer!(
         /// Subscribe callback function, that will be called whenever a [Doc::destroy] has been
         /// called.
-        observe_destroy, unobserve_destroy,
-        destroy_events, FnMut(&TransactionMut, &Doc)
+        observe_destroy,
+        unobserve_destroy,
+        destroy_events,
+        FnMut(&TransactionMut, &Doc)
     );
 
     /// Sends a load request to a parent document. Works only if current document is a sub-document
@@ -636,6 +648,7 @@ impl DocAddr {
 #[cfg(test)]
 mod test {
     use crate::block::{Block, BlockRange, ClientID, ItemContent};
+    use crate::encoding::read::MalformedKind;
     use crate::error::Error;
     use crate::test_utils::{exchange_updates, Blocks};
     use crate::transaction::{ReadTxn, TransactionMut};
@@ -757,7 +770,7 @@ mod test {
         let binary = encoder.to_vec();
 
         // decode an update incoming from A and integrate it at B
-        let update = Update::decode_v1(binary.as_slice()).unwrap();
+        let mut update = Update::decode_v1(binary.as_slice()).unwrap();
         let pending = update.integrate(&mut t2).unwrap();
 
         assert!(pending.0.is_none());
@@ -1128,6 +1141,32 @@ mod test {
         d2.transact_mut().apply_update(update).unwrap();
 
         assert_eq!(txt2.get_string(&d2.transact()), "hello".to_string());
+    }
+
+    #[test]
+    fn snapshot_splitting_text_after_first_char() {
+        // https://github.com/y-crdt/y-crdt/issues/771
+        let d1 = Doc::with_options(Options {
+            client_id: ClientID::new(1),
+            skip_gc: true,
+            ..Options::default()
+        });
+        let txt1 = d1.get_or_insert_text("text");
+        txt1.insert(&mut d1.transact_mut(), 0, "h");
+        let snapshot = d1.transact_mut().snapshot();
+        txt1.insert(&mut d1.transact_mut(), 1, "llo");
+
+        let mut encoder = EncoderV1::new();
+        d1.transact_mut()
+            .encode_state_from_snapshot(&snapshot, &mut encoder)
+            .unwrap();
+        let update = Update::decode_v1(&encoder.to_vec()).unwrap();
+
+        let d2 = Doc::with_client_id(2);
+        let txt2 = d2.get_or_insert_text("text");
+        d2.transact_mut().apply_update(update).unwrap();
+
+        assert_eq!(txt2.get_string(&d2.transact()), "h".to_string());
     }
 
     #[test]
@@ -1918,6 +1957,87 @@ mod test {
     }
 
     #[test]
+    fn out_of_order_updates_replay_pending_when_skip_is_filled() {
+        let d1 = Doc::with_client_id(1);
+        let a = d1.get_or_insert_text("a");
+        let b = d1.get_or_insert_text("b");
+        let insert = |txt: &TextRef, index: u32, chunk: &str| {
+            let mut txn = d1.transact_mut();
+            txt.insert(&mut txn, index, chunk);
+            txn.encode_update_v1()
+        };
+        let updates = [
+            insert(&a, 0, "A"), // U1: A (1#0)
+            insert(&a, 1, "B"), // U2: B (1#1), depends on U1
+            insert(&b, 0, "C"), // U3: C (1#2), independent
+        ];
+
+        // For U2 -> U3 -> U1: U2 is pending, U3 is integrated behind a skip over 1#0..1#1,
+        // then U1 fills that skip without advancing client's clock. U2 must still be applied.
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let d2 = Doc::with_client_id(2);
+            let a = d2.get_or_insert_text("a");
+            let b = d2.get_or_insert_text("b");
+            let mut txn = d2.transact_mut();
+            for i in order {
+                txn.apply_update(Update::decode_v1(&updates[i]).unwrap())
+                    .unwrap();
+            }
+            assert_eq!(a.get_string(&txn), "AB", "order: {:?}", order);
+            assert_eq!(b.get_string(&txn), "C", "order: {:?}", order);
+            assert!(!txn.has_missing_updates(), "order: {:?}", order);
+        }
+    }
+
+    #[test]
+    fn failed_retry_keeps_pending_update_dependencies() {
+        let d1 = Doc::with_client_id(1);
+        let d2 = Doc::with_client_id(2);
+        let d3 = Doc::with_client_id(3);
+        let insert_after = |doc: &Doc, after: &str, chunk: &str| {
+            let txt = doc.get_or_insert_text("t");
+            let mut txn = doc.transact_mut();
+            let index = txt.get_string(&txn).find(after).map_or(0, |i| i as u32 + 1);
+            txt.insert(&mut txn, index, chunk);
+            txn.encode_update_v1()
+        };
+        let apply = |doc: &Doc, updates: &[&Vec<u8>]| {
+            let mut txn = doc.transact_mut();
+            for u in updates {
+                txn.apply_update(Update::decode_v1(u).unwrap()).unwrap();
+            }
+        };
+
+        let a = insert_after(&d2, "", "a"); // 2#0
+        apply(&d1, &[&a]);
+        let b = insert_after(&d1, "a", "b"); // 1#0, waits for a
+        let c = insert_after(&d1, "b", "c"); // 1#1, never delivered
+        let x = insert_after(&d3, "", "x"); // 3#0, never delivered
+        apply(&d2, &[&x]);
+        let y = insert_after(&d2, "x", "y"); // 2#1, waits for x forever
+        apply(&d3, &[&a, &b, &c]);
+        let z = insert_after(&d3, "c", "z"); // 3#1, waits for c forever
+
+        for order in [[&a, &b, &y, &z], [&b, &y, &z, &a]] {
+            let d4 = Doc::with_client_id(4);
+            let txt = d4.get_or_insert_text("t");
+            let mut txn = d4.transact_mut();
+            for u in order {
+                txn.apply_update(Update::decode_v1(u).unwrap()).unwrap();
+            }
+            assert_eq!(txt.get_string(&txn), "ab");
+            assert!(txn.has_missing_updates()); // y and z
+        }
+    }
+
+    #[test]
     fn encoding_buffer_overflow_errors() {
         assert_matches!(
             Update::decode_v1(&vec![
@@ -1925,7 +2045,9 @@ mod test {
                 0x01, 0x00, 0x00, 0x00, 0xed, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0xfe, 0xb8, 0xc2,
                 0xe9, 0xad, 0x87, 0xd9, 0x12, 0x00, 0x00, 0x01, 0x01, 0xff, 0xed, 0xf6,
             ]),
-            Err(crate::encoding::read::Error::EndOfBuffer(_))
+            Err(crate::encoding::read::Error::Malformed(
+                MalformedKind::EmptyBlock
+            ))
         );
 
         assert_matches!(

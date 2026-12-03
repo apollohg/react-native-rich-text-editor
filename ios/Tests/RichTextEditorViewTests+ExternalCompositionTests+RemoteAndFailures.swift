@@ -110,6 +110,40 @@ extension RichTextEditorViewTests {
         XCTAssertEqual(spy.receivedUpdates.count, 1)
     }
 
+    func testAttributedMarkedTextKeepsEveryCharacterWhenACollaboratorEditsItsParagraph() throws {
+        let editorId = makeV2Editor()
+        defer { destroyV2Editor(id: editorId) }
+        let adapter = try XCTUnwrap(EditorV2Registry.adapter(forLegacyId: editorId))
+        _ = EditorV2Shadow.setHtml(id: editorId, html: "<p>Target</p><p>Tail.</p>")
+        let view = NativeEditorExpoView()
+        view.setEditorId(editorId)
+        let textView = view.richTextView.textView
+        setCollapsedSelection(in: textView, utf16Offset: 6)
+        textView.setAttributedMarkedText(
+            NSAttributedString(string: "にほ"),
+            selectedRange: NSRange(location: 2, length: 0)
+        )
+
+        let external = editorV2ApplyCommand(
+            editorId: adapter.editorId,
+            requestJson: #"{"version":1,"requestId":"991104","baseDocumentRevision":"\#(adapter.baseDocumentRevision)","command":{"type":"insertText","text":"Z"}}"#
+        )
+        XCTAssertNil(external.error)
+        XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>ZTarget</p><p>Tail.</p>")
+        NativeEditorViewRegistry.shared.applyRemoteCommitRefresh(editorId: editorId)
+        XCTAssertEqual(textView.textStorage.string, "Targetにほ\nTail.")
+
+        textView.setAttributedMarkedText(
+            NSAttributedString(string: "にほんご"),
+            selectedRange: NSRange(location: 4, length: 0)
+        )
+        textView.unmarkText()
+
+        XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>ZTargetにほんご</p><p>Tail.</p>")
+        XCTAssertEqual(textView.textStorage.string, "ZTargetにほんご\nTail.")
+        XCTAssertEqual(textView.selectedRange, NSRange(location: 11, length: 0))
+    }
+
     func testExternalTextCompositionRemoteFirstNoOpAdoptsRenderWithoutLocalUpdate() throws {
         let creation = editorV2Create(
             configJson: #"{"initialization":{"type":"localEmpty"},"policy":{"inputFilter":"[0-9]"}}"#,

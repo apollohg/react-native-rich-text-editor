@@ -89,7 +89,7 @@ extension RenderBridgeTests {
         ) {
             let runs = fontResolutionRuns(prefix: prefix, fontSize: fontSize, quoted: quoted, heading: heading)
             var elements: [[String: Any]] = []
-            if quoted { elements.append(["type": "blockStart", "nodeType": "blockquote", "depth": 0]) }
+            if quoted { elements.append(["type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true]) }
             elements.append(["type": "blockStart", "nodeType": nodeType, "depth": quoted ? 1 : 0])
             elements.append(contentsOf: runs.map { ["type": "textRun", "text": $0.text, "marks": $0.marks] })
             elements.append(["type": "blockEnd"])
@@ -460,7 +460,7 @@ extension RenderBridgeTests {
         ])
         let result = RenderBridge.renderElements(fromJSON: """
         [
-        {"type":"blockStart","nodeType":"blockquote","depth":0},
+        {"type":"blockStart","nodeType":"blockquote","depth":0,"isContainer":true},
         {"type":"blockStart","nodeType":"listItem","depth":1,"listContext":{"ordered":false,"index":1,"isFirst":true,"isLast":true}},
         {"type":"blockStart","nodeType":"paragraph","depth":1},
         {"type":"textRun","text":"nested","marks":["bold"]},
@@ -800,7 +800,7 @@ extension RenderBridgeTests {
     func testParagraphStyle_firstLevelListInsideBlockquoteAddsListIndentInsideQuote() {
         let json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "listItem", "depth": 1,
             "listContext": {"ordered": false, "index": 1, "total": 1, "start": 1, "isFirst": true, "isLast": true}},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 2},
@@ -863,7 +863,7 @@ extension RenderBridgeTests {
     func testRender_blockquoteAppliesBorderAttributesAndTextTheme() {
         let json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "Quoted", "marks": []},
             {"type": "blockEnd"},
@@ -926,7 +926,7 @@ extension RenderBridgeTests {
     func testRender_blockquoteDoesNotInsertExtraLeadingParagraphBreak() {
         let json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "Hello", "marks": []},
             {"type": "blockEnd"},
@@ -1057,7 +1057,7 @@ extension RenderBridgeTests {
         {"version":1,"styles":{"paragraph":{"marginBottom":12},"blockquote":{"marginTop":20,"marginBottom":14,"paddingTop":3,"paddingBottom":5}}}
         """))
         let elements: [[String: Any]] = ["First", "Second"].flatMap { text in [
-            ["type": "blockStart", "nodeType": "blockquote", "depth": 0],
+            ["type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true],
             ["type": "blockStart", "nodeType": "paragraph", "depth": 1],
             ["type": "textRun", "text": text, "marks": []],
             ["type": "blockEnd"], ["type": "blockEnd"]
@@ -1082,7 +1082,7 @@ extension RenderBridgeTests {
             for quoteDepth in [0, 2] {
                 let context = "\(nodeType), quote depth \(quoteDepth)"
                 var elements: [[String: Any]] = (0..<quoteDepth).map {
-                    ["type": "blockStart", "nodeType": "blockquote", "depth": $0]
+                    ["type": "blockStart", "nodeType": "blockquote", "depth": $0, "isContainer": true]
                 }
                 elements += [
                     ["type": "blockStart", "nodeType": "paragraph", "depth": quoteDepth],
@@ -1139,7 +1139,7 @@ extension RenderBridgeTests {
         {"version":1,"styles":{"paragraph":{"marginBottom":12,"paddingBottom":3,"borderBottomWidth":2},"blockquote":{"paddingBottom":7,"marginBottom":11}}}
         """))
         let rendered = RenderBridge.renderElements(fromArray: [
-            ["type": "blockStart", "nodeType": "blockquote", "depth": 0],
+            ["type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true],
             ["type": "blockStart", "nodeType": "paragraph", "depth": 1],
             ["type": "textRun", "text": "First", "marks": []],
             ["type": "blockEnd"],
@@ -1170,9 +1170,11 @@ extension RenderBridgeTests {
             var child: [String: Any] = ["type": "blockStart", "nodeType": nodeType, "depth": 1]
             if nodeType == "listItem" {
                 child["listContext"] = ["ordered": false, "index": 1, "isFirst": true, "isLast": true]
+            } else {
+                child["isContainer"] = true
             }
             let rendered = RenderBridge.renderElements(fromArray: [
-                ["type": "blockStart", "nodeType": "blockquote", "depth": 0], child,
+                ["type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true], child,
                 ["type": "blockStart", "nodeType": "paragraph", "depth": 2],
                 ["type": "textRun", "text": "Nested", "marks": []],
                 ["type": "blockEnd"], ["type": "blockEnd"], ["type": "blockEnd"]
@@ -1414,7 +1416,7 @@ extension RenderBridgeTests {
         let rendered = RenderBridge.renderElements(fromArray: [
             ["type": "blockStart", "nodeType": "paragraph", "depth": 0],
             ["type": "textRun", "text": "Before", "marks": []], ["type": "blockEnd"],
-            ["type": "blockStart", "nodeType": "blockquote", "depth": 0],
+            ["type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true],
             ["type": "blockStart", "nodeType": "paragraph", "depth": 1],
             ["type": "textRun", "text": "Quote", "marks": []], ["type": "blockEnd"], ["type": "blockEnd"]
         ], baseFont: baseFont, textColor: textColor, theme: theme)
@@ -1476,7 +1478,7 @@ extension RenderBridgeTests {
         let headingText = "Border only"
         let distantParagraphCount = 2_000
         var elements: [[String: Any]] = [
-            ["type": "blockStart", "nodeType": "blockquote", "depth": 0],
+            ["type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true],
             ["type": "blockStart", "nodeType": "codeBlock", "depth": 1],
             ["type": "textRun", "text": "Wrapped café e\u{301} 東京 😀 code with enough text to occupy several visible lines.", "marks": []],
             ["type": "blockEnd"],

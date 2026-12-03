@@ -31,6 +31,7 @@ internal fun inputElements(
                 ).put("nodeType", element.nodeType).put("depth", element.depth.toInt())
                 element.textAlign?.let { value.put("textAlign", it) }
                 element.language?.let { value.put("language", it) }
+                if (element.isContainer) value.put("isContainer", true)
                 element.listContextJson?.let { value.put("listContext", JSONObject(it)) }
             }
 
