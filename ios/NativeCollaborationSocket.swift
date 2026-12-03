@@ -67,7 +67,9 @@ final class NativeCollaborationSocket: NSObject, CollaborationSocket, URLSession
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-        task = session.webSocketTask(with: url, protocols: protocols)
+        task = protocols.isEmpty
+            ? session.webSocketTask(with: url)
+            : session.webSocketTask(with: url, protocols: protocols)
         task.maximumMessageSize = Self.maximumMessageBytes
     }
 
