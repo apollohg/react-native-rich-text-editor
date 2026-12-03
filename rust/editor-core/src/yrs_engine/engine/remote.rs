@@ -341,6 +341,7 @@ impl YrsDocumentEngine {
                     &self.schema,
                     &PositionMap::build(&candidate_document, &self.schema),
                     &candidate_render_blocks.table_projection_index,
+                    Some(&current.document),
                 );
                 let mut next = current
                     .after_document_change(

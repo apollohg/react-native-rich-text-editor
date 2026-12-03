@@ -492,6 +492,7 @@ pub(super) fn surviving_selection<T: ReadTxn>(
     schema: &Schema,
     position_map: &PositionMap,
     table_index: &TableProjectionIndex,
+    previous_document: Option<&Document>,
 ) -> Selection {
     let surviving =
         |point: &RelativePoint| surviving_relative_point_to_doc_pos(txn, fragment, point, schema);
@@ -529,10 +530,13 @@ pub(super) fn surviving_selection<T: ReadTxn>(
         }
         _ => {}
     }
+    let change = previous_document.map_or_else(StepMap::empty, |previous| {
+        StepMap::between(previous, document)
+    });
     affinity_aware_mapped_selection(
         &legacy,
         relative,
-        &StepMap::empty(),
+        &change,
         document,
         schema,
         Some(position_map),

@@ -732,6 +732,7 @@ impl YrsDocumentEngine {
                     &self.schema,
                     &self.resource_limits,
                 ),
+                None,
             );
             operation_result_to_relative(&txn, &fragment, &surviving, &self.schema, None)
         };

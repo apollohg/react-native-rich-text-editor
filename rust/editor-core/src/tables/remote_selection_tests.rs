@@ -540,11 +540,11 @@ struct ProseRemoval {
     removed_from: u32,
     removed_to: u32,
     local_caret: u32,
-    base_caret: u32,
+    mapped_caret: u32,
 }
 
 #[test]
-fn remote_prose_joins_and_range_deletes_keep_the_base_fallback() {
+fn remote_prose_joins_and_range_deletes_keep_the_caret_beside_its_text() {
     for case in [
         ProseRemoval {
             name: "join, caret inside the joined paragraph",
@@ -552,7 +552,7 @@ fn remote_prose_joins_and_range_deletes_keep_the_base_fallback() {
             removed_from: SECOND_PARAGRAPH_START,
             removed_to: SECOND_PARAGRAPH_START,
             local_caret: 8,
-            base_caret: 8,
+            mapped_caret: 6,
         },
         ProseRemoval {
             name: "join, caret at the end of the joined paragraph",
@@ -560,7 +560,7 @@ fn remote_prose_joins_and_range_deletes_keep_the_base_fallback() {
             removed_from: SECOND_PARAGRAPH_START,
             removed_to: SECOND_PARAGRAPH_START,
             local_caret: 13,
-            base_caret: 12,
+            mapped_caret: 11,
         },
         ProseRemoval {
             name: "join, caret past the shortened paragraph",
@@ -568,7 +568,7 @@ fn remote_prose_joins_and_range_deletes_keep_the_base_fallback() {
             removed_from: SECOND_PARAGRAPH_START,
             removed_to: SECOND_PARAGRAPH_START,
             local_caret: 8,
-            base_caret: 7,
+            mapped_caret: 6,
         },
         ProseRemoval {
             name: "range delete across three paragraphs",
@@ -576,7 +576,7 @@ fn remote_prose_joins_and_range_deletes_keep_the_base_fallback() {
             removed_from: INSIDE_FIRST_PARAGRAPH,
             removed_to: 12,
             local_caret: 6,
-            base_caret: 5,
+            mapped_caret: 3,
         },
         ProseRemoval {
             name: "range delete ending in the third paragraph",
@@ -584,7 +584,7 @@ fn remote_prose_joins_and_range_deletes_keep_the_base_fallback() {
             removed_from: INSIDE_FIRST_PARAGRAPH,
             removed_to: 17,
             local_caret: 8,
-            base_caret: 8,
+            mapped_caret: 3,
         },
     ] {
         let (mut local, mut remote) = peers(&prose_paragraphs(case.paragraphs));
@@ -593,8 +593,8 @@ fn remote_prose_joins_and_range_deletes_keep_the_base_fallback() {
         exchange(&mut remote, &mut local);
         assert_eq!(
             resolved_caret(&local.engine),
-            Some((case.base_caret, case.base_caret)),
-            "{}: prose removals without table structure keep the pre-table fallback in {removed}",
+            Some((case.mapped_caret, case.mapped_caret)),
+            "{}: the caret must stay beside the text it was in: {removed}",
             case.name,
         );
     }

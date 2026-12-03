@@ -7,6 +7,7 @@ use crate::yrs_engine::{
     ResolvedSelection, RevisionedPosition, RevisionedRange, SelectionInput, SelectionIntent,
     TransactionOrigin, TypedCommand, TypedTransaction, YrsDocumentEngine, YrsEngineConfig,
 };
+use yrs::updates::decoder::Decode;
 use yrs::{
     diff_updates_v1, encode_state_vector_from_update_v1, ReadTxn, Text, Transact, WriteTxn,
     XmlFragment,
@@ -908,3 +909,5 @@ include!("yrs_engine_remote_update_test/staging.rs");
 include!("yrs_engine_remote_update_test/replay_determinism.rs");
 
 include!("yrs_engine_remote_update_test/tables.rs");
+
+include!("yrs_engine_remote_update_test/block_replacement.rs");

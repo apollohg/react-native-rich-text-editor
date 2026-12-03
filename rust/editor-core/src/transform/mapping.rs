@@ -1,3 +1,5 @@
+use crate::model::{Document, Node};
+
 /// A position mapping that tracks how document positions shift after steps.
 ///
 /// Each entry represents a single insertion or deletion:
@@ -42,6 +44,19 @@ impl StepMap {
         Self {
             ranges: vec![(pos, deleted, inserted)],
         }
+    }
+
+    pub(crate) fn between(before: &Document, after: &Document) -> Self {
+        let Some(start) = first_difference(before.root(), after.root()) else {
+            return Self::empty();
+        };
+        let (before_end, after_end) = last_difference(before.root(), after.root());
+        let overlap = start.saturating_sub(before_end.min(after_end));
+        Self::from_replace(
+            start,
+            before_end + overlap - start,
+            after_end + overlap - start,
+        )
     }
 
     /// Map an old position through this step map to get the new position.
@@ -106,5 +121,80 @@ impl StepMap {
 
     pub(crate) fn append(&mut self, other: &StepMap) {
         self.ranges.extend_from_slice(&other.ranges);
+    }
+}
+
+fn same_markup(left: &Node, right: &Node) -> bool {
+    left.node_type() == right.node_type()
+        && left.marks() == right.marks()
+        && crate::boundary::json_objects_equal_stack_safe(left.attrs(), right.attrs())
+}
+
+fn matching_chars(left: impl Iterator<Item = char>, right: impl Iterator<Item = char>) -> u32 {
+    left.zip(right)
+        .take_while(|(left, right)| left == right)
+        .count() as u32
+}
+
+fn first_difference(before: &Node, after: &Node) -> Option<u32> {
+    let (mut before, mut after) = (before, after);
+    let mut position = 0;
+    loop {
+        let shared = before.child_count().min(after.child_count());
+        let Some((left, right)) = (0..shared)
+            .filter_map(|index| before.child(index).zip(after.child(index)))
+            .find(|(left, right)| {
+                let equal = left == right;
+                if equal {
+                    position += left.node_size();
+                }
+                !equal
+            })
+        else {
+            return (before.child_count() != after.child_count()).then_some(position);
+        };
+        if !same_markup(left, right) {
+            return Some(position);
+        }
+        if let (Some(left), Some(right)) = (left.text_str(), right.text_str()) {
+            return Some(position + matching_chars(left.chars(), right.chars()));
+        }
+        position += 1;
+        (before, after) = (left, right);
+    }
+}
+
+fn last_difference(before: &Node, after: &Node) -> (u32, u32) {
+    let (mut before, mut after) = (before, after);
+    let (mut before_end, mut after_end) = (before.content_size(), after.content_size());
+    loop {
+        let (before_count, after_count) = (before.child_count(), after.child_count());
+        let Some((left, right)) = (1..=before_count.min(after_count))
+            .filter_map(|offset| {
+                before
+                    .child(before_count - offset)
+                    .zip(after.child(after_count - offset))
+            })
+            .find(|(left, right)| {
+                let equal = left == right;
+                if equal {
+                    before_end -= left.node_size();
+                    after_end -= right.node_size();
+                }
+                !equal
+            })
+        else {
+            return (before_end, after_end);
+        };
+        if !same_markup(left, right) {
+            return (before_end, after_end);
+        }
+        if let (Some(left), Some(right)) = (left.text_str(), right.text_str()) {
+            let shared = matching_chars(left.chars().rev(), right.chars().rev());
+            return (before_end - shared, after_end - shared);
+        }
+        before_end -= 1;
+        after_end -= 1;
+        (before, after) = (left, right);
     }
 }
