@@ -928,6 +928,30 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
     /// UITextView display the composing text normally (with its underline
     /// decoration). The text is NOT sent to Rust during composition.
     override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+        updateMarkedText(markedText, selectedRange: selectedRange) {
+            super.setMarkedText(markedText, selectedRange: selectedRange)
+        }
+    }
+
+    override func setAttributedMarkedText(_ markedText: NSAttributedString?, selectedRange: NSRange) {
+        guard let markedText else {
+            setMarkedText(nil, selectedRange: selectedRange)
+            return
+        }
+        guard !isApplyingRustState else {
+            super.setAttributedMarkedText(markedText, selectedRange: selectedRange)
+            return
+        }
+        updateMarkedText(markedText.string, selectedRange: selectedRange) {
+            super.setAttributedMarkedText(markedText, selectedRange: selectedRange)
+        }
+    }
+
+    private func updateMarkedText(
+        _ markedText: String?,
+        selectedRange: NSRange,
+        applyToTextView: () -> Void
+    ) {
         ensureInternalTextViewDelegate()
         if markedText != nil {
             guard hasAuthorizedNativeInputOwner() else { return }
@@ -949,9 +973,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
             // instead of calling unmarkText().
             let composedText = validatedTrackedMarkedTextForCommit()
             let replacementRange = trackedMarkedTextReplacementRange()
-            performTransientTextMutation {
-                super.setMarkedText(nil, selectedRange: selectedRange)
-            }
+            performTransientTextMutation(applyToTextView)
             clearMarkedTextTracking()
             if shouldCommitMarkedText(composedText, replacementRange: replacementRange) {
                 _ = commitMarkedText(composedText ?? "", replacementRange: replacementRange)
@@ -961,9 +983,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
             return
         }
 
-        performTransientTextMutation {
-            super.setMarkedText(markedText, selectedRange: selectedRange)
-        }
+        performTransientTextMutation(applyToTextView)
         refreshMarkedTextCompositionText(fallback: markedText)
     }
 

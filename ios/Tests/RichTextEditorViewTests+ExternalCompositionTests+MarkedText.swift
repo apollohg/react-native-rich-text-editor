@@ -289,4 +289,43 @@ extension RichTextEditorViewTests {
         XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>Hello world</p>")
     }
 
+    func testAttributedMarkedTextCommitsAtTheCaretOfItsOwnParagraph() {
+        let editorId = makeV2Editor()
+        defer { destroyV2Editor(id: editorId) }
+
+        let textView = EditorTextView(frame: CGRect(x: 0, y: 0, width: 320, height: 120))
+        textView.bindEditor(id: editorId, initialHTML: "<p>Target</p><p>Tail.</p>")
+        setCollapsedSelection(in: textView, utf16Offset: 6)
+
+        for composing in ["に", "にほ", "にほんご"] {
+            textView.setAttributedMarkedText(
+                NSAttributedString(string: composing, attributes: [.underlineStyle: NSUnderlineStyle.thick.rawValue]),
+                selectedRange: NSRange(location: composing.utf16.count, length: 0)
+            )
+            XCTAssertEqual(textView.textStorage.string, "Target\(composing)\nTail.")
+            XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>Target</p><p>Tail.</p>")
+        }
+        textView.unmarkText()
+
+        XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>Targetにほんご</p><p>Tail.</p>")
+        XCTAssertEqual(textView.textStorage.string, "Targetにほんご\nTail.")
+        XCTAssertEqual(textView.selectedRange, NSRange(location: 10, length: 0))
+        XCTAssertEqual(textView.reconciliationCount, 0)
+    }
+
+    func testSetAttributedMarkedTextNilCommitsVisibleComposition() {
+        let editorId = makeV2Editor()
+        defer { destroyV2Editor(id: editorId) }
+
+        let textView = EditorTextView(frame: CGRect(x: 0, y: 0, width: 320, height: 120))
+        textView.bindEditor(id: editorId, initialHTML: "<p>Hello world</p>")
+        setCollapsedSelection(in: textView, utf16Offset: 6)
+
+        textView.setAttributedMarkedText(NSAttributedString(string: "にほ"), selectedRange: NSRange(location: 2, length: 0))
+        textView.setAttributedMarkedText(nil, selectedRange: NSRange(location: 0, length: 0))
+
+        XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>Hello にほworld</p>")
+        XCTAssertEqual(textView.textStorage.string, "Hello にほworld")
+        XCTAssertEqual(textView.authorizedTextForTesting(), "Hello にほworld")
+    }
 }
