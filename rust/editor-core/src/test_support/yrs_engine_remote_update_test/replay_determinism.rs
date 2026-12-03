@@ -240,3 +240,66 @@ fn repeated_undo_and_redo_over_multiple_restored_blocks_replays_faithfully() {
         );
     }
 }
+
+const LINKED_TEXT: &str = "linked";
+const LINK_ATTRIBUTES: [(&str, Option<&str>); 5] = [
+    ("href", Some("https://example.com")),
+    ("target", Some("_blank")),
+    ("rel", Some("noopener noreferrer nofollow")),
+    ("class", None),
+    ("title", None),
+];
+
+fn peer_paragraph_with_link(attribute_count: usize) -> Vec<u8> {
+    let link = LINK_ATTRIBUTES
+        .into_iter()
+        .take(attribute_count)
+        .map(|(name, value)| {
+            (
+                name.to_owned(),
+                value.map_or(yrs::Any::Null, yrs::Any::from),
+            )
+        })
+        .collect::<std::collections::HashMap<String, yrs::Any>>();
+    let peer = yrs::Doc::new();
+    let mut txn = peer.transact_mut();
+    let fragment = txn.get_or_insert_xml_fragment("prosemirror");
+    let paragraph = fragment.insert(&mut txn, 0, yrs::XmlElementPrelim::empty("paragraph"));
+    let text = paragraph.insert(&mut txn, 0, yrs::XmlTextPrelim::new(""));
+    text.insert_with_attributes(
+        &mut txn,
+        0,
+        LINKED_TEXT,
+        yrs::types::Attrs::from([("link".into(), yrs::Any::from(link))]),
+    );
+    txn.encode_state_as_update_v1(&yrs::StateVector::default())
+}
+
+#[test]
+fn undo_beside_a_remote_mark_with_several_attributes_removes_only_the_local_text() {
+    for attribute_count in 1..=LINK_ATTRIBUTES.len() {
+        for run in 0..REPLAY_CONVERGENCE_RUNS {
+            let mut local = engine(InitializationMode::AwaitRemote);
+            local
+                .apply_remote_update_v1(220, &peer_paragraph_with_link(attribute_count))
+                .unwrap();
+            let before = local.document_json();
+            let end = LINKED_TEXT.len() as u32;
+            select_text(&mut local, 221, end, end);
+            local
+                .apply_command(222, TypedCommand::InsertText { text: "!".into() })
+                .unwrap()
+                .unwrap();
+            let undone = local.undo(223);
+            assert!(
+                matches!(undone, Ok(Some(_))),
+                "undo beside a link with {attribute_count} attributes failed on run {run}: {undone:?}",
+            );
+            assert_eq!(
+                local.document_json(),
+                before,
+                "undo beside a link with {attribute_count} attributes must keep the link on run {run}",
+            );
+        }
+    }
+}

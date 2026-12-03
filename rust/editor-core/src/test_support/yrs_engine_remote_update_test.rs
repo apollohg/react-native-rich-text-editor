@@ -7,7 +7,10 @@ use crate::yrs_engine::{
     ResolvedSelection, RevisionedPosition, RevisionedRange, SelectionInput, SelectionIntent,
     TransactionOrigin, TypedCommand, TypedTransaction, YrsDocumentEngine, YrsEngineConfig,
 };
-use yrs::{diff_updates_v1, encode_state_vector_from_update_v1};
+use yrs::{
+    diff_updates_v1, encode_state_vector_from_update_v1, ReadTxn, Text, Transact, WriteTxn,
+    XmlFragment,
+};
 
 fn point(offset: u32) -> RevisionedPosition {
     RevisionedPosition {
