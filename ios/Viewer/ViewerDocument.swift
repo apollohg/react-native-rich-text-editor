@@ -515,7 +515,7 @@ struct ViewerDocument {
                     throw ProseViewerError.hostContract(message: "The compiler returned a dangling semantic table reference.")
                 }
                 appendRenderableLeaf(nodeType: "table", inlines: [], isBlockAtom: true, table: table, frameTable: frameTable)
-            case let .blockStart(nodeType: nodeType, language: language, depth: depth, listContextJson: listContextJSON, textAlign: textAlign):
+            case let .blockStart(nodeType: nodeType, language: language, depth: depth, listContextJson: listContextJSON, textAlign: textAlign, isContainer: _):
                 let listContext = Self.listContext(from: listContextJSON)
                 let parentIdentity = stack.last?.styleIdentity ?? -1
                 if listContext != nil, listStyleGroups[parentIdentity] == nil {
@@ -678,7 +678,7 @@ struct ViewerDocument {
         var plain = true
         for element in cell.elements {
             switch element {
-            case let .blockStart(nodeType, _, _, _, _):
+            case let .blockStart(nodeType, _, _, _, _, _):
                 if nodeType == "image" { plain = false }
                 depth += 1
             case .blockEnd:

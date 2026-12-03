@@ -733,6 +733,7 @@ fn generate_block_inner(
                     .map(str::to_owned),
                 depth,
                 list_context: list_context.map(Box::new),
+                is_container: false,
             });
             *pos += 1;
             for j in 0..node.child_count() {
@@ -763,6 +764,7 @@ fn generate_block_inner(
                     .map(str::to_owned),
                 depth,
                 list_context: None,
+                is_container: false,
             });
             *pos += 1;
             if node.child_count() == 0 {
@@ -808,6 +810,7 @@ fn generate_block_inner(
                     .map(str::to_owned),
                 depth,
                 list_context: None,
+                is_container: true,
             });
             *pos += 1;
             for j in 0..node.child_count() {

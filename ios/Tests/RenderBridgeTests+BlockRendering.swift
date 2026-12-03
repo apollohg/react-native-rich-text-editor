@@ -4,7 +4,7 @@ import XCTest
 extension RenderBridgeTests {
     func testNativeCellPreservesHardBreakAndVoidBlockAlongsideOpaqueAtom() throws {
         let elements: [FfiViewerElement] = [
-            .blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil),
+            .blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false),
             .textRun(text: "x", marks: []),
             .inlineAtom(nodeType: "hardBreak", docPos: 3, attrsJson: "{}", label: "hardBreak"),
             .inlineAtom(nodeType: "mention", docPos: 4, attrsJson: "{}", label: "Ada"), .blockEnd,
@@ -63,7 +63,7 @@ extension RenderBridgeTests {
     func testRender_codeBlock_honorsContextualFontFamily() throws {
         let json = """
         [
-            {"type":"blockStart","nodeType":"blockquote","depth":0},
+            {"type":"blockStart","nodeType":"blockquote","depth":0,"isContainer":true},
             {"type":"blockStart","nodeType":"codeBlock","depth":1},
             {"type":"textRun","text":"plain","marks":[]},
             {"type":"textRun","text":"marked","marks":["bold","italic"]},
@@ -243,7 +243,7 @@ extension RenderBridgeTests {
     func testRender_trailingHardBreakPlaceholderKeepsBlockquoteBorderAttributes() {
         let json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "A", "marks": []},
             {"type": "voidInline", "nodeType": "hardBreak", "docPos": 2},
@@ -619,9 +619,9 @@ extension RenderBridgeTests {
     func testNativeTableCellAlignmentSurvivesPreparedWireAndResets() throws {
         for alignment in ["left", "center", "right"] {
             let elements: [FfiViewerElement] = [
-                .blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: alignment),
+                .blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: alignment, isContainer: false),
                 .textRun(text: "שלום", marks: []), .blockEnd,
-                .blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil),
+                .blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false),
                 .textRun(text: "reset", marks: []), .blockEnd
             ]
             let input = try XCTUnwrap(RenderBridge.inputElements(elements, voidElementIndices: [], cellDocStart: 10))

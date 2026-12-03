@@ -127,6 +127,7 @@ interface RenderElementFields {
     listContext?: ListContext;
     language?: string;
     textAlign?: TextAlign | null;
+    isContainer?: boolean;
 }
 
 /** One piece of the flattened render stream the engine produces for a document. */

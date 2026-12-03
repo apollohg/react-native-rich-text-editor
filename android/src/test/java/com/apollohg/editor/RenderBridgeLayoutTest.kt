@@ -93,7 +93,7 @@ internal class RenderBridgeLayoutTest : RenderBridgeTestFixture() {
     fun `render - blockquote applies quote span and blockquote text style`() {
         val json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "Quoted", "marks": []},
             {"type": "blockEnd"},
@@ -131,7 +131,7 @@ internal class RenderBridgeLayoutTest : RenderBridgeTestFixture() {
     fun `render - blockquote does not insert extra leading paragraph break`() {
         val json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "Hello", "marks": []},
             {"type": "blockEnd"},
@@ -151,7 +151,7 @@ internal class RenderBridgeLayoutTest : RenderBridgeTestFixture() {
     fun `render - consecutive blockquote paragraphs share one quote span`() {
         val json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "Hello", "marks": []},
             {"type": "blockEnd"},
@@ -173,7 +173,7 @@ internal class RenderBridgeLayoutTest : RenderBridgeTestFixture() {
     fun `trailing blockquote hard break preserves quote span into following paragraph`() {
         val json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "Hello", "marks": []},
             {"type": "voidInline", "nodeType": "hardBreak", "docPos": 6},
@@ -195,7 +195,7 @@ internal class RenderBridgeLayoutTest : RenderBridgeTestFixture() {
     fun `trailing blockquote hard break appends placeholder with quote styling`() {
         val json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "A", "marks": []},
             {"type": "voidInline", "nodeType": "hardBreak", "docPos": 2},
@@ -226,7 +226,7 @@ internal class RenderBridgeLayoutTest : RenderBridgeTestFixture() {
     fun `render - blockquote span ends before separator newline to plain paragraph`() {
         val json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "Hello", "marks": []},
             {"type": "blockEnd"},
@@ -256,7 +256,7 @@ internal class RenderBridgeLayoutTest : RenderBridgeTestFixture() {
             {"type": "blockStart", "nodeType": "paragraph", "depth": 0},
             {"type": "textRun", "text": "Intro", "marks": []},
             {"type": "blockEnd"},
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
             {"type": "textRun", "text": "Quote", "marks": []},
             {"type": "blockEnd"},

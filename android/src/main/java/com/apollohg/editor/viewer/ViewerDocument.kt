@@ -694,7 +694,7 @@ internal class PlainTableCellDocument private constructor(
 
     fun materialize(): ViewerDocument {
         val elements = buildList {
-            add(FfiViewerElement.BlockStart("paragraph", language, depth, null, textAlign))
+            add(FfiViewerElement.BlockStart("paragraph", language, depth, null, textAlign, false))
             originalText?.let { add(FfiViewerElement.TextRun(it, emptyList())) }
             add(FfiViewerElement.BlockEnd)
         }

@@ -259,7 +259,7 @@ internal fun RenderBridge.appendElements(
                     val container = org.json.JSONObject().put(
                         "type",
                         "blockStart"
-                    ).put("nodeType", listName).put("depth", depth)
+                    ).put("nodeType", listName).put("depth", depth).put("isContainer", true)
                     appendElements(
                         state,
                         JSONArray().put(
@@ -276,7 +276,7 @@ internal fun RenderBridge.appendElements(
                     )
                 }
                 val isListItemContainer = isListItemNodeType(nodeType) && listContext != null
-                val isTransparentContainer = isTransparentContainer(nodeType)
+                val isContainer = element.optBoolean("isContainer")
                 val nestedListItemContainer =
                     isListItemContainer &&
                         state.blockStack.any {
@@ -289,7 +289,7 @@ internal fun RenderBridge.appendElements(
                         ?: (if (listContext != null) theme?.list?.itemSpacing else null)
                 }
 
-                if (!isListItemContainer && !isTransparentContainer) {
+                if (!isListItemContainer && !isContainer) {
                     if (!state.isFirstBlock) {
                         val spacingPx = ((state.nextBlockSpacingBefore ?: 0f) * density).toInt()
                         val nextBlockStack = state.blockStack + BlockContext(
@@ -346,12 +346,13 @@ internal fun RenderBridge.appendElements(
                         EditorTextAlignment.fromWireValue(it) != null
                     },
                     sourceElementIndex = if (observeSourceElements &&
-                        !isListItemNodeType(nodeType) && !isTransparentContainer
+                        !isListItemNodeType(nodeType) && !isContainer
                     ) {
                         i
                     } else {
                         null
-                    }
+                    },
+                    isContainer = isContainer
                 )
                 state.blockStack.add(ctx)
 
@@ -552,7 +553,7 @@ internal fun RenderBridge.appendElements(
                         endedBlock.sourceElementIndex != null &&
                         endedBlock.contentStart == state.result.length &&
                         !isListItemNodeType(endedBlock.nodeType) &&
-                        !isTransparentContainer(endedBlock.nodeType)
+                        !endedBlock.isContainer
                     ) {
                         state.result.append(LayoutConstants.SYNTHETIC_PLACEHOLDER_CHARACTER)
                     }
@@ -601,7 +602,7 @@ internal fun RenderBridge.appendElements(
                                 state.result.length,
                                 flags
                             )
-                            if (empty && !isTransparentContainer(endedBlock.nodeType) &&
+                            if (empty && !endedBlock.isContainer &&
                                 !isListItemNodeType(endedBlock.nodeType)
                             ) {
                                 val style = EditorTextStyle(
@@ -632,7 +633,7 @@ internal fun RenderBridge.appendElements(
                         endedBlock.nodeType,
                         state.blockStack.any { it.nodeType == "blockquote" }
                     )?.textAlign
-                    if (alignment != null && !isTransparentContainer(endedBlock.nodeType)) {
+                    if (alignment != null && !endedBlock.isContainer) {
                         state.result.applyPhysicalTextAlignment(
                             alignment,
                             endedBlock.renderStart,

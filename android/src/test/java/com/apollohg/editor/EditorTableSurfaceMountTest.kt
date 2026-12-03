@@ -165,8 +165,9 @@ internal class EditorTableSurfaceMountTest {
 
     private fun withAttachedMountedView(
         document: String,
+        configJSON: String = config,
         block: (RichTextEditorView, EditorV2Adapter) -> Unit
-    ) = withMountedView(document) { view, adapter, _ ->
+    ) = withMountedView(document, configJSON) { view, adapter, _ ->
         val activityController = Robolectric.buildActivity(Activity::class.java).setup()
         try {
             activityController.get().setContentView(view)
@@ -174,6 +175,46 @@ internal class EditorTableSurfaceMountTest {
             block(view, adapter)
         } finally {
             activityController.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun `schema declared container renders and edits beside a table`() {
+        val calloutConfig = config.replace(
+            """{"name":"text","content":""""",
+            """{"name":"callout","content":"paragraph+","group":"block","role":"block"},""" +
+                """{"name":"text","content":"""""
+        )
+        fun paragraph(text: String) =
+            """{"type":"paragraph","content":[{"type":"text","text":"$text"}]}"""
+        val callout = """{"type":"callout","content":[${paragraph("Inside")}]}"""
+        val table = """{"type":"table","content":[{"type":"table_row","content":[""" +
+            """{"type":"table_cell","content":[${paragraph("cell")},$callout]}]}]}"""
+        val cases = listOf(
+            listOf(paragraph("Before"), callout, paragraph("After")) to "Before\nInside\nAfter",
+            listOf(paragraph("Before"), callout, table, paragraph("After")) to
+                "Before\nInside\n\u200B\nAfter",
+            listOf(callout, table, paragraph("After")) to "Inside\n\u200B\nAfter"
+        )
+        for ((blocks, expected) in cases) {
+            withAttachedMountedView(
+                document = """{"type":"doc","content":[${blocks.joinToString(",")}]}""",
+                configJSON = calloutConfig
+            ) { view, _ ->
+                val input = view.editorEditText
+                assertEquals(expected, input.text.toString())
+                val insideEnd = input.text.toString().indexOf("Inside") + "Inside".length
+                input.setSelection(insideEnd)
+                requireNotNull(input.onCreateInputConnection(EditorInfo())).commitText("!", 1)
+                assertEquals(
+                    expected.replace("Inside", "Inside!"),
+                    input.text.toString()
+                )
+                if (table in blocks) {
+                    tapFirstCell(view)
+                    assertEquals("cell\nInside", view.activeTextInput.text.toString())
+                }
+            }
         }
     }
 

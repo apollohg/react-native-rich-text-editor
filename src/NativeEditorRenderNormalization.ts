@@ -81,10 +81,13 @@ function validLeafRenderElement(value: unknown): value is RenderElement {
                     'listContext',
                     'language',
                     'textAlign',
+                    'isContainer',
                 ]) &&
                 typeof value.nodeType === 'string' &&
                 nativeEditorV2U32(value.depth) != null &&
                 (value.textAlign == null || isTextAlign(value.textAlign)) &&
+                (value.isContainer === undefined ||
+                    typeof value.isContainer === 'boolean') &&
                 (value.language === undefined ||
                     typeof value.language === 'string') &&
                 (value.listContext === undefined ||

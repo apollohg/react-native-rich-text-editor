@@ -3264,7 +3264,8 @@ sealed class FfiViewerElement {
         val `language`: kotlin.String?,
         val `depth`: kotlin.UShort,
         val `listContextJson`: kotlin.String?,
-        val `textAlign`: kotlin.String?) : FfiViewerElement() {
+        val `textAlign`: kotlin.String?,
+        val `isContainer`: kotlin.Boolean) : FfiViewerElement() {
         companion object
     }
 
@@ -3307,6 +3308,7 @@ public object FfiConverterTypeFfiViewerElement : FfiConverterRustBuffer<FfiViewe
                 FfiConverterUShort.read(buf),
                 FfiConverterOptionalString.read(buf),
                 FfiConverterOptionalString.read(buf),
+                FfiConverterBoolean.read(buf),
                 )
             6 -> FfiViewerElement.BlockEnd
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -3358,6 +3360,7 @@ public object FfiConverterTypeFfiViewerElement : FfiConverterRustBuffer<FfiViewe
                 + FfiConverterUShort.allocationSize(value.`depth`)
                 + FfiConverterOptionalString.allocationSize(value.`listContextJson`)
                 + FfiConverterOptionalString.allocationSize(value.`textAlign`)
+                + FfiConverterBoolean.allocationSize(value.`isContainer`)
             )
         }
         is FfiViewerElement.BlockEnd -> {
@@ -3404,6 +3407,7 @@ public object FfiConverterTypeFfiViewerElement : FfiConverterRustBuffer<FfiViewe
                 FfiConverterUShort.write(value.`depth`, buf)
                 FfiConverterOptionalString.write(value.`listContextJson`, buf)
                 FfiConverterOptionalString.write(value.`textAlign`, buf)
+                FfiConverterBoolean.write(value.`isContainer`, buf)
                 Unit
             }
             is FfiViewerElement.BlockEnd -> {

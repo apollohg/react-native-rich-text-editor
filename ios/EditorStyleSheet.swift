@@ -437,7 +437,7 @@ extension RenderBridge {
         let sheet = theme?.styleSheet
         var start = min(context.styleStart, result.length)
         while start < result.length, result.attribute(RenderBridgeAttributes.blockBoundary, at: start, effectiveRange: nil) != nil { start += 1 }
-        if sheet != nil || context.textAlign != nil, start == result.length, !isTransparentContainer(context.nodeType), !isListItemNodeType(context.nodeType) {
+        if sheet != nil || context.textAlign != nil, start == result.length, !context.isContainer, !isListItemNodeType(context.nodeType) {
             var attributes = applyBlockStyle(to: defaultAttributes(baseFont: resolvedFont(for: ancestors + [context], baseFont: baseFont, theme: theme), textColor: resolvedTextColor(for: ancestors + [context], textColor: textColor, theme: theme)), blockStack: ancestors + [context], theme: theme)
             attributes[RenderBridgeAttributes.syntheticPlaceholder] = true
             result.append(NSAttributedString(string: "\u{200B}", attributes: attributes))
@@ -459,7 +459,7 @@ extension RenderBridge {
         let nsString = result.string as NSString
         let first = NSIntersectionRange(nsString.paragraphRange(for: NSRange(location: start, length: 0)), range)
         let last = NSIntersectionRange(nsString.paragraphRange(for: NSRange(location: result.length - 1, length: 0)), range)
-        let isContainer = isTransparentContainer(context.nodeType) || isListItemNodeType(context.nodeType)
+        let isContainer = context.isContainer || isListItemNodeType(context.nodeType)
         for (target, leading) in [(first, true), (last, false)] {
             result.enumerateAttribute(.paragraphStyle, in: target) { value, subrange, _ in
                 let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()

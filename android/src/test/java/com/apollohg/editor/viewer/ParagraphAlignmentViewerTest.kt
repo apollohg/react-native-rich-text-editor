@@ -26,7 +26,14 @@ internal class ParagraphAlignmentViewerTest {
         val parent = ViewerDocument("parent", emptyList(), false, 0)
         for (align in listOf("left", "center", "right", null)) {
             val elements = mutableListOf<uniffi.editor_core.FfiViewerElement>(
-                uniffi.editor_core.FfiViewerElement.BlockStart("paragraph", null, 0u, null, align),
+                uniffi.editor_core.FfiViewerElement.BlockStart(
+                    "paragraph",
+                    null,
+                    0u,
+                    null,
+                    align,
+                    false
+                ),
                 uniffi.editor_core.FfiViewerElement.TextRun("العربية", emptyList()),
                 uniffi.editor_core.FfiViewerElement.BlockEnd
             )

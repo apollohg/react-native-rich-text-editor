@@ -119,6 +119,7 @@ fn test_plain_paragraph() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "Hello".to_string(),
@@ -153,6 +154,7 @@ fn test_formatted_text_partial_bold() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "H".to_string(),
@@ -194,6 +196,7 @@ fn test_multiple_marks_bold_italic() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "text".to_string(),
@@ -225,6 +228,7 @@ fn test_two_paragraphs() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "First".to_string(),
@@ -237,6 +241,7 @@ fn test_two_paragraphs() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "Second".to_string(),
@@ -348,6 +353,7 @@ fn test_bullet_list_two_items() {
                     kind: None,
                     checked: None,
                 })),
+                is_container: false,
             },
             RenderElement::BlockStart {
                 text_align: None,
@@ -355,6 +361,7 @@ fn test_bullet_list_two_items() {
                 language: None,
                 depth: 1,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "Item 1".to_string(),
@@ -378,6 +385,7 @@ fn test_bullet_list_two_items() {
                     kind: None,
                     checked: None,
                 })),
+                is_container: false,
             },
             RenderElement::BlockStart {
                 text_align: None,
@@ -385,6 +393,7 @@ fn test_bullet_list_two_items() {
                 language: None,
                 depth: 1,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "Item 2".to_string(),
@@ -430,6 +439,7 @@ fn test_ordered_list_start_3() {
                 kind: None,
                 checked: None,
             })),
+            is_container: false,
         },
         "First item in ordered list starting at 3 should have index=3"
     );
@@ -467,6 +477,7 @@ fn test_ordered_list_start_3() {
                 kind: None,
                 checked: None,
             })),
+            is_container: false,
         },
         "Second item in ordered list starting at 3 should have index=4"
     );
@@ -498,6 +509,7 @@ fn test_ordered_list_start_requires_exact_u32() {
                 kind: None,
                 checked: None,
             })),
+            is_container: false,
         },
         "u32::MAX must remain exact in ordered-list render output"
     );
@@ -533,6 +545,7 @@ fn test_hard_break_in_paragraph() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "He".to_string(),
@@ -575,6 +588,7 @@ fn test_horizontal_rule_between_paragraphs() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "Above".to_string(),
@@ -592,6 +606,7 @@ fn test_horizontal_rule_between_paragraphs() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "Below".to_string(),
@@ -620,6 +635,7 @@ fn test_empty_paragraph() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "\u{200B}".to_string(),
@@ -660,6 +676,7 @@ fn test_incremental_regenerate_first_block_only() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "Modified".to_string(),
@@ -721,6 +738,7 @@ fn test_incremental_middle_block() {
                 language: None,
                 depth: 0,
                 list_context: None,
+                is_container: false,
             },
             RenderElement::TextRun {
                 text: "B".to_string(),
@@ -762,6 +780,7 @@ fn test_list_item_paragraph_depth() {
                 kind: None,
                 checked: None,
             })),
+            is_container: false,
         },
         "listItem should be at depth 0"
     );
@@ -773,6 +792,7 @@ fn test_list_item_paragraph_depth() {
             language: None,
             depth: 1,
             list_context: None,
+            is_container: false,
         },
         "paragraph inside listItem should be at depth 1"
     );
@@ -894,6 +914,7 @@ fn test_ordered_list_default_start() {
                 kind: None,
                 checked: None,
             })),
+            is_container: false,
         },
         "Ordered list with no start attr should default start to 1"
     );
@@ -1147,5 +1168,48 @@ fn generate_treats_a_null_ordered_list_start_as_absent() {
         indexes,
         vec![1, 2],
         "a null start means absent in this codebase and must default to one"
+    );
+}
+
+#[test]
+fn only_blocks_that_hold_other_blocks_are_containers() {
+    let schema = crate::schema::Schema::from_json(&serde_json::json!({
+        "nodes": [
+            {"name": "doc", "content": "block+", "role": "doc"},
+            {"name": "paragraph", "content": "inline*", "group": "block", "role": "textBlock"},
+            {"name": "callout", "content": "paragraph+", "group": "block", "role": "block"},
+            {"name": "text", "content": "", "group": "inline", "role": "text"}
+        ],
+        "marks": []
+    }))
+    .unwrap();
+    let callout = Node::element(
+        "callout".to_string(),
+        HashMap::new(),
+        Fragment::from(vec![paragraph(vec![])]),
+    );
+    let blocks = render_blocks(
+        &Document::new(doc(vec![callout, paragraph(vec![text("After")])])),
+        &schema,
+    );
+    let containers = blocks
+        .iter()
+        .flatten()
+        .filter_map(|element| match element {
+            RenderElement::BlockStart {
+                node_type,
+                is_container,
+                ..
+            } => Some((node_type.as_str(), *is_container)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        containers,
+        [
+            ("callout", true),
+            ("paragraph", false),
+            ("paragraph", false)
+        ]
     );
 }

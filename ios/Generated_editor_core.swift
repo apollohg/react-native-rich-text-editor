@@ -3253,7 +3253,7 @@ public enum FfiViewerElement {
     )
     case blockAtom(nodeType: String, docPos: UInt32, attrsJson: String, label: String
     )
-    case blockStart(nodeType: String, language: String?, depth: UInt16, listContextJson: String?, textAlign: String?
+    case blockStart(nodeType: String, language: String?, depth: UInt16, listContextJson: String?, textAlign: String?, isContainer: Bool
     )
     case blockEnd
 }
@@ -3285,7 +3285,7 @@ public struct FfiConverterTypeFfiViewerElement: FfiConverterRustBuffer {
         case 4: return .blockAtom(nodeType: try FfiConverterString.read(from: &buf), docPos: try FfiConverterUInt32.read(from: &buf), attrsJson: try FfiConverterString.read(from: &buf), label: try FfiConverterString.read(from: &buf)
         )
 
-        case 5: return .blockStart(nodeType: try FfiConverterString.read(from: &buf), language: try FfiConverterOptionString.read(from: &buf), depth: try FfiConverterUInt16.read(from: &buf), listContextJson: try FfiConverterOptionString.read(from: &buf), textAlign: try FfiConverterOptionString.read(from: &buf)
+        case 5: return .blockStart(nodeType: try FfiConverterString.read(from: &buf), language: try FfiConverterOptionString.read(from: &buf), depth: try FfiConverterUInt16.read(from: &buf), listContextJson: try FfiConverterOptionString.read(from: &buf), textAlign: try FfiConverterOptionString.read(from: &buf), isContainer: try FfiConverterBool.read(from: &buf)
         )
 
         case 6: return .blockEnd
@@ -3325,13 +3325,14 @@ public struct FfiConverterTypeFfiViewerElement: FfiConverterRustBuffer {
             FfiConverterString.write(label, into: &buf)
 
 
-        case let .blockStart(nodeType,language,depth,listContextJson,textAlign):
+        case let .blockStart(nodeType,language,depth,listContextJson,textAlign,isContainer):
             writeInt(&buf, Int32(5))
             FfiConverterString.write(nodeType, into: &buf)
             FfiConverterOptionString.write(language, into: &buf)
             FfiConverterUInt16.write(depth, into: &buf)
             FfiConverterOptionString.write(listContextJson, into: &buf)
             FfiConverterOptionString.write(textAlign, into: &buf)
+            FfiConverterBool.write(isContainer, into: &buf)
 
 
         case .blockEnd:

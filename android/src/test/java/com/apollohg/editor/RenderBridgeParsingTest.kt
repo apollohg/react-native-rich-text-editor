@@ -390,7 +390,7 @@ internal class RenderBridgeParsingTest : RenderBridgeTestFixture() {
             {"type":"blockEnd"}
         """.trimIndent()
         return if (quoted) {
-            """[{"type":"blockStart","nodeType":"blockquote","depth":0},$block,{"type":"blockEnd"}]"""
+            """[{"type":"blockStart","nodeType":"blockquote","depth":0,"isContainer":true},$block,{"type":"blockEnd"}]"""
         } else {
             "[$block]"
         }

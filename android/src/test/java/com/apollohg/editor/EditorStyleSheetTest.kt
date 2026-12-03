@@ -50,7 +50,7 @@ class EditorStyleSheetTest {
             )!!
             val rendered = RenderBridge.buildSpannable(
                 """[
-                {"type":"blockStart","nodeType":"blockquote","depth":0},
+                {"type":"blockStart","nodeType":"blockquote","depth":0,"isContainer":true},
                 {"type":"blockStart","nodeType":"listItem","depth":1,"listContext":{"ordered":false,"index":1,"isFirst":true,"isLast":true}},
                 {"type":"blockStart","nodeType":"paragraph","depth":1},
                 {"type":"textRun","text":"nested","marks":[]},
@@ -194,7 +194,7 @@ class EditorStyleSheetTest {
         )!!
         val rendered = RenderBridge.buildSpannable(
             """[
-            {"type":"blockStart","nodeType":"blockquote","depth":0},
+            {"type":"blockStart","nodeType":"blockquote","depth":0,"isContainer":true},
             {"type":"blockStart","nodeType":"taskItem","depth":1,"listContext":{"kind":"task","checked":true,"isFirst":true,"isLast":true}},
             {"type":"blockStart","nodeType":"paragraph","depth":1},
             {"type":"textRun","text":"marked","marks":["bold"]},
@@ -245,7 +245,7 @@ class EditorStyleSheetTest {
         )!!
         val rendered = RenderBridge.buildSpannable(
             """[
-            {"type":"blockStart","nodeType":"blockquote","depth":0},
+            {"type":"blockStart","nodeType":"blockquote","depth":0,"isContainer":true},
             {"type":"blockStart","nodeType":"listItem","depth":1,"listContext":{"ordered":false,"index":1,"isFirst":true,"isLast":true}},
             {"type":"blockStart","nodeType":"paragraph","depth":1},
             {"type":"textRun","text":"nested","marks":["bold"]},

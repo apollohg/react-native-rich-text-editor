@@ -24,7 +24,7 @@ class EditorBlockSpacingTest {
         )!!
         val text = RenderBridge.buildSpannable(
 
-            """[{"type":"blockStart","nodeType":"blockquote","depth":0},""" +
+            """[{"type":"blockStart","nodeType":"blockquote","depth":0,"isContainer":true},""" +
                 """{"type":"blockStart","nodeType":"paragraph","depth":1},""" +
                 """{"type":"textRun","text":"Quoted text","marks":[]},""" +
                 """{"type":"blockEnd"},{"type":"blockEnd"}]""",
@@ -168,7 +168,7 @@ class EditorBlockSpacingTest {
             """n","text":"$value","marks":[]},{"type":"blockEnd"},"""
 
     private fun quote(children: String) =
-        """{"type":"blockStart","nodeType":"blockquote"},$children{"type":"blockEnd"},"""
+        """{"type":"blockStart","nodeType":"blockquote","isContainer":true},$children{"type":"blockEnd"},"""
 
     private fun render(
         elements: String,

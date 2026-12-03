@@ -320,7 +320,12 @@ internal abstract class RichTextEditorViewTestFixture : NativeEditorExpoViewTest
     }
 
     protected fun blockquoteRenderBlock(text: String): JSONArray = JSONArray().apply {
-        put(JSONObject().put("type", "blockStart").put("nodeType", "blockquote").put("depth", 0))
+        put(
+            JSONObject().put(
+                "type",
+                "blockStart"
+            ).put("nodeType", "blockquote").put("depth", 0).put("isContainer", true)
+        )
         put(JSONObject().put("type", "blockStart").put("nodeType", "paragraph").put("depth", 1))
         put(JSONObject().put("type", "textRun").put("text", text).put("marks", JSONArray()))
         put(JSONObject().put("type", "blockEnd"))

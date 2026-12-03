@@ -69,6 +69,7 @@ pub(crate) fn render_element_bytes(element: &RenderElement) -> usize {
             .saturating_add(text_align.map_or(0, |align| string_bytes(align.as_str())))
             .saturating_add(2)
             .saturating_add(1)
+            .saturating_add(1)
             .saturating_add(list_context.as_ref().map_or(0, |context| {
                 18usize.saturating_add(context.kind.as_ref().map_or(0, |kind| string_bytes(kind)))
             })),

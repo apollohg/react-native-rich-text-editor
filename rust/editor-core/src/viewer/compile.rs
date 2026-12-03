@@ -310,12 +310,14 @@ pub(crate) fn viewer_leaf_element(
             language,
             depth,
             list_context,
+            is_container,
         } => FfiViewerElement::BlockStart {
             text_align: text_align.map(|align| align.as_str().to_owned()),
             node_type,
             language,
             depth,
             list_context_json: list_context.as_deref().map(canonical_list_context_json),
+            is_container,
         },
         RenderElement::BlockEnd => FfiViewerElement::BlockEnd,
     }
@@ -455,6 +457,7 @@ fn hash_element(digest: &mut Sha256, element: &FfiViewerElement) {
             language,
             depth,
             list_context_json,
+            is_container: _,
         } => {
             digest.update([3]);
             hash_string(digest, node_type);

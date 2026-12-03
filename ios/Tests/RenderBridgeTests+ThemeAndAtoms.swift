@@ -92,7 +92,7 @@ extension RenderBridgeTests {
         ])
         let result = RenderBridge.renderElements(fromJSON: """
         [
-            {"type":"blockStart","nodeType":"blockquote","depth":0},
+            {"type":"blockStart","nodeType":"blockquote","depth":0,"isContainer":true},
             {"type":"blockStart","nodeType":"taskItem","depth":1,"listContext":{"kind":"task","checked":true,"isFirst":true,"isLast":true}},
             {"type":"blockStart","nodeType":"paragraph","depth":1},
             {"type":"textRun","text":"marked","marks":["bold"]},
@@ -698,7 +698,7 @@ extension RenderBridgeTests {
         {"type":"blockEnd"}
         """
         return quoted
-            ? "[{\"type\":\"blockStart\",\"nodeType\":\"blockquote\",\"depth\":0},\(block),{\"type\":\"blockEnd\"}]"
+            ? "[{\"type\":\"blockStart\",\"nodeType\":\"blockquote\",\"depth\":0,\"isContainer\":true},\(block),{\"type\":\"blockEnd\"}]"
             : "[\(block)]"
     }
 

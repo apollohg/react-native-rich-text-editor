@@ -836,6 +836,7 @@ fn serialize_render_element(
             language,
             depth,
             list_context,
+            is_container,
         } => {
             let mut obj = serde_json::json!({
                 "type": "blockStart",
@@ -847,6 +848,9 @@ fn serialize_render_element(
             }
             if let Some(language) = language {
                 obj["language"] = serde_json::Value::String(language.clone());
+            }
+            if *is_container {
+                obj["isContainer"] = serde_json::Value::Bool(true);
             }
             if let Some(ctx) = list_context {
                 obj["listContext"] = serde_json::json!({

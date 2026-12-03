@@ -273,7 +273,7 @@ internal class RenderBridgeListsTest : RenderBridgeTestFixture() {
     fun `render - nested list item inside blockquote indents more than parent item`() {
         val json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "listItem", "depth": 1, "listContext": {"ordered": false, "index": 1, "total": 2, "start": 1, "isFirst": true, "isLast": false}},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 2},
             {"type": "textRun", "text": "Parent", "marks": []},
@@ -311,7 +311,7 @@ internal class RenderBridgeListsTest : RenderBridgeTestFixture() {
     fun `render - first level list inside blockquote keeps extra list indent`() {
         val json = """
         [
-            {"type": "blockStart", "nodeType": "blockquote", "depth": 0},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
             {"type": "blockStart", "nodeType": "listItem", "depth": 1, "listContext": {"ordered": false, "index": 1, "total": 1, "start": 1, "isFirst": true, "isLast": true}},
             {"type": "blockStart", "nodeType": "paragraph", "depth": 2},
             {"type": "textRun", "text": "Quoted item", "marks": []},
