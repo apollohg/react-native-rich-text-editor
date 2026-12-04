@@ -426,7 +426,8 @@ internal fun RenderBridge.appendElements(
                             }
                         )
                     }
-                    val markerBaseSize = markerTextStyle.fontSize?.times(density) ?: baseFontSize
+                    val markerBaseSize =
+                        markerTextStyle.fontSize?.times(theme.fontDensity(density)) ?: baseFontSize
                     val resolvedMarkerBaseSize = if (isTask) {
                         markerBaseSize * LayoutConstants.TASK_LIST_MARKER_FONT_SCALE
                     } else {
@@ -519,7 +520,7 @@ internal fun RenderBridge.appendElements(
                         val markerWidth = if (theme?.styleSheet != null) {
                             (bulletRadius * 2f) + markerGapPx
                         } else {
-                            calculateMarkerWidth(density)
+                            calculateMarkerWidth(theme.fontDensity(density))
                         }
                         state.result.setSpan(
                             CenteredBulletSpan(
@@ -539,7 +540,7 @@ internal fun RenderBridge.appendElements(
                         start = markerStart,
                         end = markerEnd,
                         lineHeight = markerTextStyle.lineHeight,
-                        density = density
+                        fontDensity = theme.fontDensity(density)
                     )
                 }
                 ctx.contentStart = state.result.length
@@ -606,7 +607,7 @@ internal fun RenderBridge.appendElements(
                                 !isListItemNodeType(endedBlock.nodeType)
                             ) {
                                 val style = EditorTextStyle(
-                                    fontSize = baseFontSize / density,
+                                    fontSize = baseFontSize / theme.fontDensity(density),
                                     color = textColor
                                 )
                                     .mergedWith(
@@ -618,7 +619,7 @@ internal fun RenderBridge.appendElements(
                                         )
                                     )
                                 state.result.setSpan(
-                                    EditorResolvedTextSpan(style, density),
+                                    EditorResolvedTextSpan(style, theme.fontDensity(density)),
                                     start,
                                     start,
                                     flags

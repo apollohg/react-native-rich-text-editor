@@ -5,6 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object LayoutConstants {
+    const val DEFAULT_TEXT_SIZE_DP: Float = 16f
+
     /** Base indentation per depth level (pixels at base scale). */
     const val INDENT_PER_DEPTH: Float = 24f
 

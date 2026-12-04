@@ -56,7 +56,7 @@ internal fun EditorEditText.buildPlaceholderLayout(availableWidth: Int): StaticL
             setSpan(
                 EditorResolvedTextSpan(
                     sheet.resolveText("placeholder"),
-                    resources.displayMetrics.density
+                    fontDensity
                 ),
                 0,
                 length,
@@ -106,7 +106,7 @@ internal fun EditorEditText.resolvedPlaceholderPaint(): TextPaint {
     val textStyle =
         theme?.styleSheet?.resolveText("placeholder") ?: theme?.effectiveTextStyle("paragraph")
     val resolvedTextSize =
-        textStyle?.fontSize?.times(resources.displayMetrics.density) ?: baseFontSize
+        textStyle?.fontSize?.times(fontDensity) ?: baseFontSize
     val resolvedTypeface = resolvePlaceholderTypeface(textStyle)
 
     return TextPaint(paint).apply {
@@ -115,14 +115,14 @@ internal fun EditorEditText.resolvedPlaceholderPaint(): TextPaint {
         typeface = resolvedTypeface
         textStyle?.letterSpacing?.let {
             letterSpacing =
-                it * resources.displayMetrics.density / textSize
+                it * fontDensity / textSize
         }
         if (theme?.styleSheet != null &&
             textStyle != null
         ) {
             EditorResolvedTextSpan(
                 textStyle,
-                resources.displayMetrics.density
+                fontDensity
             ).updateDrawState(this)
         }
     }

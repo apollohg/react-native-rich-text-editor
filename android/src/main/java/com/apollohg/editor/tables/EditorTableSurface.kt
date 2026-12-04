@@ -1471,7 +1471,7 @@ internal class EditorTableSurface(private val host: RichTextEditorView) :
             val index = adapter.tableIndex
             val density = input.resources.displayMetrics.density
             val base = EditorTextStyle(
-                fontSize = input.baseFontSize / density,
+                fontSize = input.baseFontSize / input.fontDensity,
                 color = input.baseTextColor
             )
             val theme = input.theme?.copy(text = base.mergedWith(input.theme?.text))
@@ -1479,6 +1479,7 @@ internal class EditorTableSurface(private val host: RichTextEditorView) :
             val preparedTheme = PreparedProseTheme.resolve(
                 null,
                 density,
+                fontScale = theme.fontScale,
                 semanticGeneration = "editor-table",
                 editorTheme = theme
             )

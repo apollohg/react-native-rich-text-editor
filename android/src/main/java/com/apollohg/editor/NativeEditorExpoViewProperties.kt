@@ -12,8 +12,19 @@ private fun NativeEditorExpoView.forEachTextInput(block: (EditorEditText) -> Uni
     tableCellTextInput?.let(block)
 }
 
+private fun NativeEditorExpoView.themeNeedsApplication(themeJson: String?): Boolean =
+    lastThemeJson != themeJson || richTextView.appliedFontScale != richTextView.fontScale
+
+internal fun NativeEditorExpoView.reapplyThemeForFontScale() =
+    setThemeJsonImpl(if (hasPendingTheme) pendingThemeJson else lastThemeJson)
+
+internal fun NativeEditorExpoView.setAllowFontScalingImpl(allowFontScaling: Boolean) {
+    richTextView.allowsFontScaling = allowFontScaling
+    reapplyThemeForFontScale()
+}
+
 internal fun NativeEditorExpoView.setThemeJsonImpl(themeJson: String?) {
-    if (lastThemeJson == themeJson && !hasPendingTheme) return
+    if (!themeNeedsApplication(themeJson) && !hasPendingTheme) return
     pendingThemeJson = themeJson
     hasPendingTheme = true
     pendingThemeRetry.bind(richTextView.editorId)
@@ -26,7 +37,7 @@ internal fun NativeEditorExpoView.setImageLoadingPolicyJsonImpl(policyJson: Stri
 }
 
 internal fun NativeEditorExpoView.applyThemeJson(themeJson: String?) {
-    if (lastThemeJson == themeJson) return
+    if (!themeNeedsApplication(themeJson)) return
     val theme = EditorTheme.fromJson(themeJson)
     require(themeJson.isNullOrBlank() || theme != null) {
         "Invalid editor theme version or payload shape."

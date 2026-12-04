@@ -29,6 +29,56 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 internal class NativeEditorExpoViewRenderingTest : NativeEditorExpoViewTestFixture() {
     @Test
+    fun `editor text follows the system font scale unless font scaling is disabled`() {
+        val expoContext = testExpoContext(RuntimeEnvironment.getApplication())
+        val view = NativeEditorExpoView(expoContext.context, expoContext.appContext)
+        val editText = view.richTextView.editorEditText
+        val density = editText.resources.displayMetrics.density
+        editText.placeholderText = "Write"
+        view.setThemeJson("""{"text":{"fontSize":15},"headings":{"h1":{"fontSize":30}}}""")
+        editText.applyRenderJSON(
+            """
+            [
+              {"type":"blockStart","nodeType":"h1","depth":0},
+              {"type":"textRun","text":"Title","marks":[]},
+              {"type":"blockEnd"},
+              {"type":"blockStart","nodeType":"paragraph","depth":0},
+              {"type":"textRun","text":"Body","marks":[]},
+              {"type":"blockEnd"}
+            ]
+            """.trimIndent()
+        )
+        fun sizesInDp(): List<Float> {
+            val text = editText.text as android.text.Spanned
+            fun sizeAt(needle: String): Float {
+                val index = text.indexOf(needle)
+                return text.getSpans(index, index + 1, android.text.style.AbsoluteSizeSpan::class.java)
+                    .last().size.toFloat()
+            }
+            return listOf(
+                sizeAt("Title"),
+                sizeAt("Body"),
+                editText.baseFontSize,
+                editText.resolvedPlaceholderPaint().textSize
+            ).map { Math.round(it / density * 10) / 10f }
+        }
+        val unscaled = listOf(30f, 15f, 16f, 15f)
+        val doubled = listOf(60f, 30f, 32f, 30f)
+
+        assertEquals("title, body, base and placeholder at the default text size", unscaled, sizesInDp())
+
+        RuntimeEnvironment.setFontScale(2f)
+        view.dispatchConfigurationChanged(view.resources.configuration)
+        assertEquals("a live system text size change rescales every size", doubled, sizesInDp())
+
+        view.setAllowFontScaling(false)
+        assertEquals("opting out restores the theme sizes", unscaled, sizesInDp())
+
+        view.setAllowFontScaling(true)
+        assertEquals("opting back in follows the system size again", doubled, sizesInDp())
+    }
+
+    @Test
     fun `theme update applies when preflight is ready`() {
         val expoContext = testExpoContext(RuntimeEnvironment.getApplication())
         val view = NativeEditorExpoView(expoContext.context, expoContext.appContext)

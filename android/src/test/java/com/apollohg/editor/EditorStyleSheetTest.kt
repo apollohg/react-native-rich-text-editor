@@ -753,6 +753,7 @@ class EditorStyleSheetTest {
         val metrics = android.graphics.Paint.FontMetricsInt()
         EditorMentionSpan(
             EditorElementStyle(EditorTextStyle(fontSize = 19f, lineHeight = 40f), EditorBoxStyle()),
+            1f,
             1f
         ).getSize(paint, "Ada", 0, 3, metrics)
         assertEquals(40, metrics.descent - metrics.ascent)

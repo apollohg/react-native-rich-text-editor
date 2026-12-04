@@ -446,6 +446,17 @@ class RichTextEditorView @JvmOverloads constructor(
     private var imageResizingEnabled = true
     private var theme: EditorTheme? = null
     private var baseBackgroundColor: Int = Color.WHITE
+    private var configuredTextSizePx: Float =
+        LayoutConstants.DEFAULT_TEXT_SIZE_DP * resources.displayMetrics.density
+    var allowsFontScaling = true
+    val fontScale: Float
+        get() = if (allowsFontScaling) {
+            resources.configuration.fontScale
+        } else {
+            EditorTheme.UNSCALED_FONT_SCALE
+        }
+    val appliedFontScale: Float
+        get() = editorEditText.theme?.fontScale ?: EditorTheme.UNSCALED_FONT_SCALE
     private var viewportBottomInsetPx: Int = 0
     private var lastAtomViewportHeight = -1
     internal var onAtomLayoutChange: ((Float, List<AtomLayoutPosition>) -> Unit)? = null
@@ -547,15 +558,17 @@ class RichTextEditorView @JvmOverloads constructor(
         addView(editorViewport, createContainerLayoutParams())
         updateScrollContainerAppearance()
         updateScrollContainerInsets()
+        applyScaledTheme()
     }
 
     fun configure(
-        textSizePx: Float = 16f * resources.displayMetrics.density,
+        textSizePx: Float = LayoutConstants.DEFAULT_TEXT_SIZE_DP * resources.displayMetrics.density,
         textColor: Int = Color.BLACK,
         backgroundColor: Int = Color.WHITE
     ) {
         baseBackgroundColor = backgroundColor
-        editorEditText.setBaseStyle(textSizePx, textColor, backgroundColor)
+        configuredTextSizePx = textSizePx
+        editorEditText.setBaseStyle(textSizePx * fontScale, textColor, backgroundColor)
         updateScrollContainerAppearance()
         refreshOverlays()
     }
@@ -563,7 +576,7 @@ class RichTextEditorView @JvmOverloads constructor(
     fun applyTheme(theme: EditorTheme?) {
         this.theme = theme
         val previousScrollY = editorScrollView.scrollY
-        editorEditText.applyTheme(theme)
+        applyScaledTheme()
         updateScrollContainerAppearance()
         updateScrollContainerInsets()
         if (heightBehavior == EditorHeightBehavior.FIXED) {
@@ -579,6 +592,16 @@ class RichTextEditorView @JvmOverloads constructor(
             }
         }
         refreshOverlays()
+    }
+
+    private fun applyScaledTheme() {
+        val fontScale = fontScale
+        editorEditText.setBaseStyle(
+            configuredTextSizePx * fontScale,
+            editorEditText.baseTextColor,
+            baseBackgroundColor
+        )
+        editorEditText.applyTheme(EditorTheme.scaled(theme, fontScale))
     }
 
     fun applyAtomRenderConfiguration(configuration: AtomRenderConfiguration?): Boolean {

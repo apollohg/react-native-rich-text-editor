@@ -111,7 +111,7 @@ internal fun EditorEditText.applyTransientComposingTextStyleForEditorImpl() {
         theme?.effectiveTextStyle("paragraph")
     }
     val resolvedTextSize =
-        textStyle?.fontSize?.times(resources.displayMetrics.density) ?: baseFontSize
+        textStyle?.fontSize?.times(fontDensity) ?: baseFontSize
     val resolvedTextColor = textStyle?.color ?: baseTextColor
 
     editable.setSpan(

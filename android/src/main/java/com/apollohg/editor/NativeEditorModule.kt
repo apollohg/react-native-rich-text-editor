@@ -603,6 +603,9 @@ class NativeEditorModule : Module() {
             Prop("allowImageResizing") { view: NativeEditorExpoView, allowImageResizing: Boolean ->
                 view.setAllowImageResizing(allowImageResizing)
             }
+            Prop("allowFontScaling") { view: NativeEditorExpoView, allowFontScaling: Boolean ->
+                view.setAllowFontScaling(allowFontScaling)
+            }
             Prop("tableEditMenuEnabled") { view: NativeEditorExpoView, enabled: Boolean ->
                 view.setTableEditMenuEnabled(enabled)
             }

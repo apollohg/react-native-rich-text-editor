@@ -680,4 +680,144 @@ internal class RenderBridgeLayoutTest : RenderBridgeTestFixture() {
         assertEquals("intro\n".length, host.getSpanStart(spans[0]))
         assertEquals(host.length, host.getSpanEnd(spans[0]))
     }
+
+    private data class FontScaleSample(
+        val titleSizePx: Int,
+        val bodySizePx: Int,
+        val bodyLineHeightPx: Int?,
+        val quoteIndentPx: Int
+    )
+
+    private val fontScaleDocument = """
+        [
+            {"type": "blockStart", "nodeType": "h1", "depth": 0},
+            {"type": "textRun", "text": "Title", "marks": []},
+            {"type": "blockEnd"},
+            {"type": "blockStart", "nodeType": "blockquote", "depth": 0, "isContainer": true},
+            {"type": "blockStart", "nodeType": "paragraph", "depth": 1},
+            {"type": "textRun", "text": "Body", "marks": []},
+            {"type": "blockEnd"},
+            {"type": "blockEnd"}
+        ]
+    """.trimIndent()
+
+    private fun appliedLineHeightPx(text: Spanned, index: Int): Int? {
+        val span = text.getSpans(index, index + 1, FixedLineHeightSpan::class.java).singleOrNull()
+            ?: return null
+        val metrics = Paint.FontMetricsInt().apply {
+            ascent = -10
+            descent = 2
+        }
+        span.chooseHeight(text, index, index + 1, 0, 0, metrics)
+        return metrics.descent - metrics.ascent
+    }
+
+    private fun fontScaleSample(theme: EditorTheme?, density: Float): FontScaleSample {
+        val result = RenderBridge.buildSpannable(
+            fontScaleDocument,
+            baseFontSize * density,
+            textColor,
+            theme,
+            density
+        )
+        val title = result.indexOf("Title")
+        val body = result.indexOf("Body")
+        fun sizeAt(index: Int) = result.getSpans(index, index + 1, AbsoluteSizeSpan::class.java)
+            .last().size
+        return FontScaleSample(
+            titleSizePx = sizeAt(title),
+            bodySizePx = sizeAt(body),
+            bodyLineHeightPx = appliedLineHeightPx(result, body),
+            quoteIndentPx = result.getSpans(body, body + 1, BlockquoteSpan::class.java)
+                .single().getLeadingMargin(true)
+        )
+    }
+
+    @Test
+    fun `theme font scale scales text sizes and line heights but not indents`() {
+        val density = 2f
+        val fontScale = 2f
+        val theme = EditorTheme.fromJson(
+            """
+            {
+              "text": { "fontSize": 15 },
+              "paragraph": { "lineHeight": 20 },
+              "headings": { "h1": { "fontSize": 30 } },
+              "blockquote": { "indent": 20 }
+            }
+            """.trimIndent()
+        )!!
+
+        val unscaled = fontScaleSample(theme, density)
+        val scaled = fontScaleSample(EditorTheme.scaled(theme, fontScale), density)
+
+        assertEquals(
+            "unscaled theme sizes convert with density alone",
+            FontScaleSample(60, 30, 40, 40),
+            unscaled
+        )
+        assertEquals(
+            "font scale multiplies text sizes and line heights; the quote indent stays put",
+            FontScaleSample(120, 60, 80, 40),
+            scaled
+        )
+    }
+
+    @Test
+    fun `font scale without a theme scales default heading sizes`() {
+        val density = 2f
+        val unscaled = fontScaleSample(null, density)
+        val scaled = fontScaleSample(EditorTheme.scaled(null, 2f), density)
+
+        assertEquals("default h1 is 32 at density 2", 64, unscaled.titleSizePx)
+        assertEquals("default h1 doubles with font scale 2", 128, scaled.titleSizePx)
+    }
+
+    @Test
+    fun `font scale scales style sheet text metrics`() {
+        val density = 2f
+        val theme = EditorTheme.fromJson(
+            """{"version":1,"styles":{"text":{"fontSize":15,"lineHeight":22,"letterSpacing":3},"h1":{"fontSize":30}}}"""
+        )!!
+        fun resolvedMetrics(theme: EditorTheme): List<Float> {
+            val result = RenderBridge.buildSpannable(
+                fontScaleDocument,
+                baseFontSize * density,
+                textColor,
+                theme,
+                density
+            )
+            fun measured(index: Int): TextPaint {
+                val paint = TextPaint()
+                result.getSpans(index, index + 1, EditorResolvedTextSpan::class.java)
+                    .forEach { it.updateMeasureState(paint) }
+                return paint
+            }
+            val title = measured(result.indexOf("Title"))
+            val bodyIndex = result.indexOf("Body")
+            val body = measured(bodyIndex)
+            val bodyLineHeight = result.getSpans(
+                bodyIndex,
+                bodyIndex + 1,
+                EditorResolvedTextSpan::class.java
+            ).last().lineHeightPx!!.toFloat()
+            return listOf(
+                title.textSize,
+                body.textSize,
+                bodyLineHeight,
+                body.letterSpacing * body.textSize
+            ).map { Math.round(it * 100) / 100f }
+        }
+
+        assertEquals(
+            "title size, body size, body line height and letter spacing at scale 1",
+            listOf(60f, 30f, 44f, 6f),
+            resolvedMetrics(theme)
+        )
+        assertEquals(
+            "every text metric doubles at font scale 2",
+            listOf(120f, 60f, 88f, 12f),
+            resolvedMetrics(EditorTheme.scaled(theme, 2f)!!)
+        )
+    }
 }

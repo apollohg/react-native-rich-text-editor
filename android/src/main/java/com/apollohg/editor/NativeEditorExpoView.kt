@@ -1,6 +1,7 @@
 package com.apollohg.editor
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Point
 import android.graphics.RectF
 import android.os.Handler
@@ -413,6 +414,9 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
 
     fun setThemeJson(themeJson: String?) = setThemeJsonImpl(themeJson)
 
+    fun setAllowFontScaling(allowFontScaling: Boolean) =
+        setAllowFontScalingImpl(allowFontScaling)
+
     fun setImageLoadingPolicyJson(policyJson: String?) = setImageLoadingPolicyJsonImpl(policyJson)
 
     fun setHeightBehavior(rawHeightBehavior: String) = setHeightBehaviorImpl(rawHeightBehavior)
@@ -519,6 +523,11 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
     fun blur() = blurImpl()
 
     fun getCaretRectJson(): String? = getCaretRectJsonImpl()
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        reapplyThemeForFontScale()
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
