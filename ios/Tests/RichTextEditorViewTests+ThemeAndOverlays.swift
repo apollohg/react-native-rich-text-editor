@@ -379,6 +379,53 @@ extension RichTextEditorViewTests {
         XCTAssertEqual(try sizes().body, nominal.body, accuracy: 0.01, "returning to the default text size restores nominal text")
     }
 
+    func testVoiceOverReadsHeadingsListMarkersAndTaskStateWithoutPlaceholders() throws {
+        let editorId = makeV2Editor(configJson: #"{"schema":{"nodes":["#
+            + #"{"name":"doc","content":"block+","role":"doc"},"#
+            + #"{"name":"paragraph","content":"inline*","group":"block","role":"textBlock"},"#
+            + #"{"name":"h1","content":"inline*","group":"block","role":"textBlock"},"#
+            + #"{"name":"bulletList","content":"listItem+","group":"block","role":"list"},"#
+            + #"{"name":"orderedList","content":"listItem+","group":"block","role":"list","attrs":{"start":{"default":1}}},"#
+            + #"{"name":"listItem","content":"paragraph block*","role":"listItem"},"#
+            + #"{"name":"taskList","content":"taskItem+","group":"block","role":"list"},"#
+            + #"{"name":"taskItem","content":"paragraph block*","role":"listItem","attrs":{"checked":{"default":false}}},"#
+            + #"{"name":"horizontalRule","group":"block","role":"block","isVoid":true},"#
+            + #"{"name":"text","group":"inline","role":"text"}"#
+            + #"],"marks":[]},"initialization":{"type":"localEmpty"}}"#)
+        defer { destroyV2Editor(id: editorId) }
+        let adapter = try XCTUnwrap(EditorV2Registry.adapter(forLegacyId: editorId))
+        func paragraph(_ text: String) -> String {
+            #"{"type":"paragraph","content":[{"type":"text","text":"\#(text)"}]}"#
+        }
+        func item(_ type: String, _ text: String, checked: Bool? = nil) -> String {
+            let attrs = checked.map { #","attrs":{"checked":\#($0)}"# } ?? ""
+            return #"{"type":"\#(type)"\#(attrs),"content":[\#(paragraph(text))]}"#
+        }
+        let document = #"{"type":"doc","content":["#
+            + #"{"type":"h1","content":[{"type":"text","text":"Title"}]},"#
+            + #"{"type":"bulletList","content":[\#(item("listItem", "Bullet one"))]},"#
+            + #"{"type":"orderedList","content":[\#(item("listItem", "First")),\#(item("listItem", "Second"))]},"#
+            + #"{"type":"taskList","content":[\#(item("taskItem", "Done task", checked: true)),\#(item("taskItem", "Open task", checked: false))]},"#
+            + #"{"type":"horizontalRule"},{"type":"paragraph"},"#
+            + #"{"type":"paragraph","content":[{"type":"text","text":"See "},{"type":"futureInline"}]}"#
+            + "]}"
+        let view = RichTextEditorView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        view.bindEditor(id: editorId, initialUpdateJSON: try XCTUnwrap(adapter.initialUpdateJSON()))
+        XCTAssertTrue(view.textView.applyUpdateJSON(try XCTUnwrap(adapter.setContentJson(document))))
+
+        let spoken = try XCTUnwrap(view.textView.accessibilityAttributedValue)
+        XCTAssertEqual(
+            spoken.string,
+            "Title\n• Bullet one\n1. First\n2. Second\nchecked Done task\nunchecked Open task\n\n\nSee [futureInline]",
+            "VoiceOver must hear list markers and task state, no placeholder characters, and unknown nodes by their type"
+        )
+        XCTAssertEqual(view.textView.accessibilityValue, spoken.string)
+        let headingLevel = spoken.attribute(.accessibilityTextHeadingLevel, at: 0, effectiveRange: nil) as? Int
+        XCTAssertEqual(headingLevel, 1, "heading text must carry its level for the VoiceOver rotor")
+        let bodyLocation = (spoken.string as NSString).range(of: "First").location
+        XCTAssertNil(spoken.attribute(.accessibilityTextHeadingLevel, at: bodyLocation, effectiveRange: nil), "body text is not a heading")
+    }
+
     func testVersionedThemeClearingPreservesDocumentAndSelection() throws {
         let editorId = makeV2Editor()
         defer { destroyV2Editor(id: editorId) }

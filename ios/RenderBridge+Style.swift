@@ -222,6 +222,7 @@ extension RenderBridge {
             blockTextStyle: blockTextStyle
         )
         mutableAttrs[RenderBridgeAttributes.blockNodeType] = currentBlock.nodeType
+        mutableAttrs[.accessibilityTextHeadingLevel] = EditorNodeTypes.headingLevels[currentBlock.nodeType]
         mutableAttrs[RenderBridgeAttributes.blockDepth] = currentBlock.depth
         if let listContext = currentBlock.listContext {
             mutableAttrs[RenderBridgeAttributes.listContext] = listContext

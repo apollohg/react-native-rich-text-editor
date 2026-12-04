@@ -571,12 +571,7 @@ fn scalar_to_doc_intra_block_metered(
 }
 
 fn inline_void_render_work(node: &Node) -> Option<usize> {
-    let label_len = node
-        .attrs()
-        .get("label")
-        .and_then(serde_json::Value::as_str)
-        .filter(|label| !label.is_empty())
-        .map_or(node.node_type().len(), str::len);
+    let label_len = render::inline_atom_label_text(node.node_type(), node.attrs()).len();
     let trigger_len = if node.node_type() == "mention" {
         node.attrs()
             .get("mentionSuggestionChar")

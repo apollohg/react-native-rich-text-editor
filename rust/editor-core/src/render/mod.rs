@@ -460,21 +460,31 @@ pub fn mention_label_with_trigger(
     }
 }
 
+pub fn inline_atom_label_text<'a>(
+    node_type: &'a str,
+    attrs: &'a std::collections::HashMap<String, serde_json::Value>,
+) -> &'a str {
+    attrs
+        .get("label")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            (node_type == "__opaque_json")
+                .then(|| attrs.get("original_type").and_then(|value| value.as_str()))
+                .flatten()
+        })
+        .unwrap_or(node_type)
+}
+
 pub fn inline_atom_label(
     node_type: &str,
     attrs: &std::collections::HashMap<String, serde_json::Value>,
 ) -> String {
-    let label = attrs
-        .get("label")
-        .and_then(|value| value.as_str())
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| node_type.to_string());
-
+    let label = inline_atom_label_text(node_type, attrs);
     if node_type == "mention" {
-        mention_label_with_trigger(&label, attrs)
+        mention_label_with_trigger(label, attrs)
     } else {
-        label
+        label.to_string()
     }
 }
 

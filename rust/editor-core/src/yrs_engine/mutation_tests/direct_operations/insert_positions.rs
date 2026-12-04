@@ -524,22 +524,22 @@ fn existing_unknown_block_wire_tree_is_one_semantic_atom_for_follow_up_text() {
                     "content": [{ "type": "text", "text": "wire-only" }]
                 }]
             },
-            { "type": "paragraph", "content": [{ "type": "text", "text": "B" }] }
+            { "type": "paragraph", "content": [{ "type": "text", "text": "Z" }] }
         ]
     });
     let schema = tiptap_schema();
-    let b = rendered_scalar_offset(&source, &schema, "B");
+    let z = rendered_scalar_offset(&source, &schema, "Z");
     let (actual, expected, _, _, _) = compile_and_execute(
         source,
         vec![TypedOperation::InsertText {
-            at: point_for_test(b),
+            at: point_for_test(z),
             text: "X".into(),
             marks: vec![],
         }],
     );
     assert_eq!(actual, expected);
     assert_eq!(actual["content"][0]["type"], "mysteryBlock");
-    assert_eq!(actual["content"][1]["content"][0]["text"], "XB");
+    assert_eq!(actual["content"][1]["content"][0]["text"], "XZ");
 }
 
 #[test]
