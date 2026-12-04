@@ -125,7 +125,8 @@ jobs:
         run: npm --prefix scripts/table-interop ci
 
       - name: Install Chromium
-        run: npm --prefix scripts/table-interop exec -- playwright install --with-deps chromium
+        timeout-minutes: 10
+        run: npm --prefix scripts/table-interop exec -- playwright install chromium
 
       - name: Typecheck interop suite
         run: npm --prefix scripts/table-interop run typecheck
