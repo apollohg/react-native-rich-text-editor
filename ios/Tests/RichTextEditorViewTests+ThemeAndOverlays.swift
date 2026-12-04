@@ -349,14 +349,23 @@ extension RichTextEditorViewTests {
         view.richTextView.textView.applyUpdateJSON(EditorV2Shadow.getCurrentState(id: editorId), notifyDelegate: false)
         view.setThemeJson(#"{"text":{"fontSize":15}}"#)
         let textView = view.richTextView.textView
-        func sizes() throws -> (title: CGFloat, body: CGFloat, placeholder: CGFloat) {
+        struct TextSizes {
+            let title: CGFloat
+            let body: CGFloat
+            let placeholder: CGFloat
+        }
+        func sizes() throws -> TextSizes {
             let text = textView.textStorage.string as NSString
             func size(of word: String) throws -> CGFloat {
                 let location = text.range(of: word).location
                 XCTAssertNotEqual(location, NSNotFound, "\(word) must be rendered")
                 return try XCTUnwrap(textView.textStorage.attribute(.font, at: location, effectiveRange: nil) as? UIFont).pointSize
             }
-            return (try size(of: "Title"), try size(of: "Body"), try XCTUnwrap(textView.placeholderLabel.font).pointSize)
+            return TextSizes(
+                title: try size(of: "Title"),
+                body: try size(of: "Body"),
+                placeholder: try XCTUnwrap(textView.placeholderLabel.font).pointSize
+            )
         }
 
         let nominal = try sizes()

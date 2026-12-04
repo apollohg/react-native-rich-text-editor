@@ -414,8 +414,7 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
 
     fun setThemeJson(themeJson: String?) = setThemeJsonImpl(themeJson)
 
-    fun setAllowFontScaling(allowFontScaling: Boolean) =
-        setAllowFontScalingImpl(allowFontScaling)
+    fun setAllowFontScaling(allowFontScaling: Boolean) = setAllowFontScalingImpl(allowFontScaling)
 
     fun setImageLoadingPolicyJson(policyJson: String?) = setImageLoadingPolicyJsonImpl(policyJson)
 

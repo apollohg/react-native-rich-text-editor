@@ -52,7 +52,11 @@ internal class NativeEditorExpoViewRenderingTest : NativeEditorExpoViewTestFixtu
             val text = editText.text as android.text.Spanned
             fun sizeAt(needle: String): Float {
                 val index = text.indexOf(needle)
-                return text.getSpans(index, index + 1, android.text.style.AbsoluteSizeSpan::class.java)
+                return text.getSpans(
+                    index,
+                    index + 1,
+                    android.text.style.AbsoluteSizeSpan::class.java
+                )
                     .last().size.toFloat()
             }
             return listOf(
@@ -65,7 +69,11 @@ internal class NativeEditorExpoViewRenderingTest : NativeEditorExpoViewTestFixtu
         val unscaled = listOf(30f, 15f, 16f, 15f)
         val doubled = listOf(60f, 30f, 32f, 30f)
 
-        assertEquals("title, body, base and placeholder at the default text size", unscaled, sizesInDp())
+        assertEquals(
+            "title, body, base and placeholder at the default text size",
+            unscaled,
+            sizesInDp()
+        )
 
         RuntimeEnvironment.setFontScale(2f)
         view.dispatchConfigurationChanged(view.resources.configuration)
