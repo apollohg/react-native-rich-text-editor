@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.3.0] - 2026-12-04
+
+### Added
+
+- Editor text now follows the system text size (Dynamic Type on iOS, font size on Android). Set `allowFontScaling={false}` to opt out (#58).
+
+### Fixed
+
+- VoiceOver now announces headings, list markers and task state, and no longer reads placeholder characters. Unknown nodes are labelled with their own type instead of `[__opaque_json]` (#59).
+- Fixed Japanese and other CJK keyboards on iOS committing text past the caret (#53).
+- Fixed the caret jumping to a later block when a collaborator replaces or rewraps the caret's block (#54).
+- Fixed undo failing when a mark has several attributes, such as Tiptap links (#55).
+- Fixed the iOS editor going blank when a custom container node is used in a document with a table (#56).
+- Fixed iOS collaboration sockets sending an empty `Sec-WebSocket-Protocol` header that servers reject (#57).
+- Fixed text after a deleted line break being lost when splitting a block.
+
 ## [2.2.5] - 2026-11-26
 
 ### Fixed
@@ -846,6 +862,7 @@ This is a hard cutover to shared native document, collaboration, and viewer boun
 - Controlled and uncontrolled content modes (HTML and JSON).
 - Undo/redo history.
 
+[2.3.0]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.5...2.3.0
 [2.2.5]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.4...2.2.5
 [2.2.4]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.3...2.2.4
 [2.2.3]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.2...2.2.3
