@@ -1,7 +1,11 @@
 import Foundation
 
 enum EditorNodeTypes {
-    static let headingTypes: Set<String> = ["heading", "h1", "h2", "h3", "h4", "h5", "h6"]
+    private static let maximumHeadingLevel = 6
+    static let headingLevels: [String: Int] = Dictionary(
+        uniqueKeysWithValues: (1...maximumHeadingLevel).map { ("h\($0)", $0) }
+    )
+    static let headingTypes = Set(headingLevels.keys).union(["heading"])
 
     static func listItemType(for listType: String) -> String {
         switch listType {

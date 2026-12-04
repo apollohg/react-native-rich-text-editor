@@ -100,7 +100,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
             placeholderLabel.textColor = theme?.placeholderColor ?? .placeholderText
             if let sheet = theme?.styleSheet {
                 var attributes: [NSAttributedString.Key: Any] = [.font: resolvedDefaultFont(), .foregroundColor: theme?.placeholderColor ?? UIColor.placeholderText]
-                EditorStyleSheet.applyText(sheet.resolvedValues("placeholder", ancestors: []), to: &attributes)
+                EditorStyleSheet.applyText(sheet.resolvedValues("placeholder", ancestors: []), to: &attributes, scale: EditorTheme.fontScale(of: theme))
                 placeholderLabel.attributedText = NSAttributedString(string: placeholder, attributes: attributes)
             } else { placeholderLabel.attributedText = nil; placeholderLabel.text = placeholder }
             styleContentView.box = theme?.styleSheet?.box("content")

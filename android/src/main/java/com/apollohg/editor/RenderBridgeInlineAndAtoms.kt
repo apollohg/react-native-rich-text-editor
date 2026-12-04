@@ -71,10 +71,10 @@ internal fun RenderBridge.appendStyledText(
         builder.setSpan(
             EditorResolvedTextSpan(
                 EditorTextStyle(
-                    fontSize = baseFontSize / density,
+                    fontSize = baseFontSize / theme.fontDensity(density),
                     color = textColor
                 ).mergedWith(style).mergedWith(EditorTextStyle(color = explicitColor)),
-                density
+                theme.fontDensity(density)
             ),
             start,
             end,
@@ -143,7 +143,8 @@ internal fun RenderBridge.appendStyledText(
     val linkTheme = if (isLink) theme?.links else null
     val effectiveTextStyle = textStyle?.mergedWith(linkTheme?.asTextStyle())
         ?: linkTheme?.asTextStyle()
-    val resolvedTextSize = effectiveTextStyle?.fontSize?.times(density) ?: baseFontSize
+    val resolvedTextSize =
+        effectiveTextStyle?.fontSize?.times(theme.fontDensity(density)) ?: baseFontSize
     val resolvedTextColor = explicitColor ?: if (isLink) {
         effectiveTextStyle?.color ?: LayoutConstants.DEFAULT_LINK_COLOR
     } else {
@@ -497,7 +498,10 @@ internal fun RenderBridge.appendOpaqueInlineAtom(
     builder.append(text)
     val end = builder.length
     if (isMention && theme?.styleSheet != null) {
-        val base = EditorTextStyle(fontSize = baseFontSize / density, color = textColor)
+        val base = EditorTextStyle(
+            fontSize = baseFontSize / theme.fontDensity(density),
+            color = textColor
+        )
             .mergedWith(
                 theme.styleSheet.resolveText(
                     blockStack.lastOrNull()?.nodeType ?: "paragraph",
@@ -516,7 +520,8 @@ internal fun RenderBridge.appendOpaqueInlineAtom(
                         it.nodeType
                     }
                 ),
-                density
+                density,
+                theme.fontDensity(density)
             ),
             start,
             end,
@@ -560,7 +565,7 @@ internal fun RenderBridge.appendOpaqueInlineAtom(
     )
     builder.setSpan(
         AbsoluteSizeSpan(
-            (inlineTextStyle.fontSize?.times(density) ?: baseFontSize).toInt(),
+            (inlineTextStyle.fontSize?.times(theme.fontDensity(density)) ?: baseFontSize).toInt(),
             false
         ),
         start,

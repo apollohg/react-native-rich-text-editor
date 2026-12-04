@@ -112,7 +112,7 @@ internal fun RenderBridge.applyBlockStyle(
                 theme,
                 quoteDepth > 0
             ).lineHeight
-    applyLineHeightSpan(builder, start, end, lineHeight, density)
+    applyLineHeightSpan(builder, start, end, lineHeight, theme.fontDensity(density))
 }
 
 private fun renderedListMarkerWidth(builder: Spanned, paragraphStart: Int): Int {
@@ -136,13 +136,13 @@ internal fun RenderBridge.applyLineHeightSpan(
     start: Int,
     end: Int,
     lineHeight: Float?,
-    density: Float
+    fontDensity: Float
 ) {
     if (lineHeight == null || lineHeight <= 0 || start >= end) {
         return
     }
     builder.setSpan(
-        FixedLineHeightSpan((lineHeight * density).toInt()),
+        FixedLineHeightSpan((lineHeight * fontDensity).toInt()),
         start,
         end,
         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
@@ -401,8 +401,8 @@ internal fun RenderBridge.consumePendingListMarker(
     return null
 }
 
-internal fun RenderBridge.calculateMarkerWidth(density: Float): Float =
-    LayoutConstants.LIST_MARKER_WIDTH * density
+internal fun RenderBridge.calculateMarkerWidth(fontDensity: Float): Float =
+    LayoutConstants.LIST_MARKER_WIDTH * fontDensity
 
 internal fun RenderBridge.blockquoteDepth(blockStack: List<BlockContext>): Float =
     blockStack.count {

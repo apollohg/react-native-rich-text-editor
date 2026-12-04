@@ -2,9 +2,13 @@ import ExpoModulesCore
 import UIKit
 
 extension NativeEditorExpoView {
+    func themeNeedsApplication(_ themeJson: String?) -> Bool {
+        lastThemeJSON != themeJson || richTextView.appliedFontScale != richTextView.fontScale
+    }
+
     func setThemeJson(_ themeJson: String?) {
         desiredThemeJSON = themeJson
-        guard lastThemeJSON != themeJson else {
+        guard themeNeedsApplication(themeJson) else {
             clearPendingThemeRetry()
             return
         }
@@ -197,6 +201,15 @@ extension NativeEditorExpoView {
 
     func setAllowImageResizing(_ allowImageResizing: Bool) {
         richTextView.allowImageResizing = allowImageResizing
+    }
+
+    func setAllowFontScaling(_ allowFontScaling: Bool) {
+        richTextView.allowsFontScaling = allowFontScaling
+        setThemeJson(desiredThemeJSON)
+    }
+
+    @objc func fontEnvironmentDidInvalidate(_ notification: Notification) {
+        setThemeJson(desiredThemeJSON)
     }
 
     func setTableDirection(_ tableDirection: String?) {

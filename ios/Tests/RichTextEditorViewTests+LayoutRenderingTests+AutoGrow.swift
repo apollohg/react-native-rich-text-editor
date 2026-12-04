@@ -149,7 +149,7 @@ extension RichTextEditorViewTests {
             ]
         ])
 
-        textView.applyTheme(theme)
+        textView.applyTheme(theme, baseFont: textView.baseFont)
 
         let attrs = textView.textStorage.attributes(at: 0, effectiveRange: nil)
         let font = attrs[.font] as? UIFont
@@ -165,7 +165,7 @@ extension RichTextEditorViewTests {
         let textView = EditorTextView(frame: CGRect(x: 0, y: 0, width: 320, height: 120))
         textView.applyTheme(EditorTheme(dictionary: [
             "text": ["color": "#112233"]
-        ]))
+        ]), baseFont: textView.baseFont)
         textView.applyUpdateJSON("""
         {
         "renderBlocks": [[
@@ -178,7 +178,7 @@ extension RichTextEditorViewTests {
 
         textView.applyTheme(EditorTheme(dictionary: [
             "text": ["color": "#DDEEFF"]
-        ]))
+        ]), baseFont: textView.baseFont)
         textView.applyUpdateJSON("""
         {
         "renderPatch": {

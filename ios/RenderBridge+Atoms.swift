@@ -20,7 +20,7 @@ extension RenderBridge {
         theme: EditorTheme? = nil
     ) -> [NSAttributedString.Key: Any] {
         if let sheet = theme?.styleSheet {
-            return sheet.inlineAttributes(marks, base: defaultAttributes(baseFont: baseFont, textColor: textColor))
+            return sheet.inlineAttributes(marks, base: defaultAttributes(baseFont: baseFont, textColor: textColor), scale: EditorTheme.fontScale(of: theme))
         }
         var attrs = defaultAttributes(baseFont: baseFont, textColor: textColor)
 
@@ -71,7 +71,7 @@ extension RenderBridge {
             }
         }
 
-        var resolvedFont = linkTheme?.resolvedFont(fallback: baseFont) ?? baseFont
+        var resolvedFont = linkTheme?.resolvedFont(fallback: baseFont, fontScale: EditorTheme.fontScale(of: theme)) ?? baseFont
 
         resolvedFont = ViewerFontEnvironment.shared.resolveFont(
             family: useMonospace ? "monospace" : nil,
@@ -241,11 +241,11 @@ extension RenderBridge {
             attrs[.foregroundColor] = node?.textColor ?? blockColor
             attrs[.backgroundColor] =
                 node?.backgroundColor ?? UIColor.systemBlue.withAlphaComponent(0.12)
-            if let mentionFont = mentionFont(from: blockFont, theme: node) {
+            if let mentionFont = mentionFont(from: blockFont, theme: node, fontScale: EditorTheme.fontScale(of: theme)) {
                 attrs[.font] = mentionFont
             }
             if let values = node?.style, !values.isEmpty {
-                EditorStyleSheet.applyText(values, to: &attrs)
+                EditorStyleSheet.applyText(values, to: &attrs, scale: EditorTheme.fontScale(of: theme))
                 var boxValues = values
                 boxValues["backgroundColor"] = values["backgroundColor"] ?? "#007aff1f"
                 attrs.removeValue(forKey: .backgroundColor)
@@ -288,10 +288,10 @@ extension RenderBridge {
         return NSAttributedString(string: "[\(label)]", attributes: attrs)
     }
 
-    private static func mentionFont(from baseFont: UIFont, theme: EditorMentionNodeTheme?)
+    private static func mentionFont(from baseFont: UIFont, theme: EditorMentionNodeTheme?, fontScale: CGFloat)
         -> UIFont? {
         guard let fontWeight = theme?.fontWeight else { return nil }
-        return EditorTextStyle(fontWeight: fontWeight).resolvedFont(fallback: baseFont)
+        return EditorTextStyle(fontWeight: fontWeight).resolvedFont(fallback: baseFont, fontScale: fontScale)
     }
 
 }

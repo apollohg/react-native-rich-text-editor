@@ -54,14 +54,14 @@ struct EditorTextStyle {
         )
     }
 
-    func resolvedFont(fallback: UIFont) -> UIFont {
+    func resolvedFont(fallback: UIFont, fontScale: CGFloat) -> UIFont {
         var attributes: [NSAttributedString.Key: Any] = [.font: fallback]
         var values: [String: Any] = [:]
         values["fontFamily"] = fontFamily
         values["fontSize"] = fontSize
         values["fontWeight"] = fontWeight
         values["fontStyle"] = fontStyle
-        EditorStyleSheet.applyText(values, to: &attributes)
+        EditorStyleSheet.applyText(values, to: &attributes, scale: fontScale)
         return attributes[.font] as? UIFont ?? fallback
     }
 
@@ -158,13 +158,13 @@ struct EditorLinkTheme {
         underline = dictionary["underline"] as? Bool
     }
 
-    func resolvedFont(fallback: UIFont) -> UIFont {
+    func resolvedFont(fallback: UIFont, fontScale: CGFloat) -> UIFont {
         EditorTextStyle(
             fontFamily: fontFamily,
             fontSize: fontSize,
             fontWeight: fontWeight,
             fontStyle: fontStyle
-        ).resolvedFont(fallback: fallback)
+        ).resolvedFont(fallback: fallback, fontScale: fontScale)
     }
 }
 
@@ -405,6 +405,9 @@ struct EditorContentInsets {
 }
 
 struct EditorTheme {
+    static let unscaledFontScale: CGFloat = 1
+
+    var fontScale = EditorTheme.unscaledFontScale
     var styleSheet: EditorStyleSheet?
     var styleSheetMentionOverrides: [String: Any]?
     var text: EditorTextStyle?
@@ -435,6 +438,17 @@ struct EditorTheme {
                   raw["styles"] == nil || raw["styles"] is [String: [String: Any]] else { return nil }
         }
         return EditorTheme(dictionary: raw)
+    }
+
+    static func scaled(_ theme: EditorTheme?, by fontScale: CGFloat) -> EditorTheme? {
+        guard theme != nil || fontScale != unscaledFontScale else { return nil }
+        var scaled = theme ?? EditorTheme(dictionary: [:])
+        scaled.fontScale = fontScale
+        return scaled
+    }
+
+    static func fontScale(of theme: EditorTheme?) -> CGFloat {
+        theme?.fontScale ?? unscaledFontScale
     }
 
     init(dictionary: [String: Any]) {

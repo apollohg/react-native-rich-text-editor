@@ -216,7 +216,7 @@ extension RichTextEditorViewTests {
 
         view.textView.applyTheme(EditorTheme(dictionary: [
             "textColor": "#123456"
-        ]))
+        ]), baseFont: view.textView.baseFont)
 
         XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>the </p>")
         XCTAssertEqual(view.textView.textStorage.string, "the ")

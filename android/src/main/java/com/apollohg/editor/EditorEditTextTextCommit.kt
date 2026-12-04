@@ -235,7 +235,7 @@ internal fun EditorEditText.applyOptimisticInlineSpans(
     }
     if (!hasSize) {
         val resolvedTextSize =
-            textStyle?.fontSize?.times(resources.displayMetrics.density) ?: baseFontSize
+            textStyle?.fontSize?.times(fontDensity) ?: baseFontSize
         editable.setSpan(
             AbsoluteSizeSpan(resolvedTextSize.toInt(), false),
             start,

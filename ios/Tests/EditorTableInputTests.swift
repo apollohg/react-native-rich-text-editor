@@ -4147,6 +4147,36 @@ final class EditorTableInputTests: XCTestCase {
         XCTAssertEqual(drawing.layout?.blocks.first?.tableSurface?.style.cellPadding, 14)
     }
 
+    func testRootTableCellTextFollowsTheEditorFontScale() throws {
+        let editorId = makeV2Editor(configJson: tableConfig)
+        defer { destroyV2Editor(id: editorId) }
+        let adapter = try XCTUnwrap(EditorV2Registry.adapter(forLegacyId: editorId))
+        let document = #"{"type":"doc","content":[{"type":"table","content":[{"type":"table_row","content":[{"type":"table_cell","content":[{"type":"paragraph","content":[{"type":"text","text":"cell"}]}]}]}]}]}"#
+        let view = RichTextEditorView(frame: CGRect(x: 0, y: 0, width: 320, height: 160))
+        view.bindEditor(id: editorId, initialUpdateJSON: try XCTUnwrap(adapter.initialUpdateJSON()))
+        XCTAssertTrue(view.textView.applyUpdateJSON(try XCTUnwrap(adapter.setContentJson(document))))
+        let theme = EditorTheme(dictionary: ["text": ["fontSize": 22]])
+        func cellFontSize() throws -> CGFloat {
+            XCTAssertTrue(view.applyTheme(theme))
+            let tableSurface = try XCTUnwrap(view.subviews.compactMap { $0 as? EditorTableSurface }.first)
+            let drawing = try XCTUnwrap(tableSurface.subviews.compactMap { $0 as? PreparedProseDrawingView }.first)
+            let cell = try XCTUnwrap(drawing.layout?.blocks.first?.tableSurface?.cells.first)
+            let line = try XCTUnwrap(cell.content.blocks.flatMap(\.fragments).first(where: { $0.kind == .text })?.line)
+            let run = try XCTUnwrap((CTLineGetGlyphRuns(line) as? [CTRun])?.first)
+            let font = try unwrapCoreTextAttribute((CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName], as: CTFont.self)
+            return CTFontGetSize(font)
+        }
+
+        let nominal = try cellFontSize()
+        let (fontScale, scaled) = try withContentSizeCategory(.accessibilityExtraLarge) {
+            (ViewerFontEnvironment.shared.currentFontScale(), try cellFontSize())
+        }
+
+        XCTAssertEqual(nominal, 22, accuracy: 0.01)
+        XCTAssertGreaterThan(fontScale, 1, "an accessibility text size must enlarge text")
+        XCTAssertEqual(scaled, nominal * fontScale, accuracy: 0.01, "cell text must scale with the editor's text")
+    }
+
     func testRootTableUsesHostInsetWidthOnce() throws {
         let editorId = makeV2Editor(configJson: tableConfig)
         defer { destroyV2Editor(id: editorId) }

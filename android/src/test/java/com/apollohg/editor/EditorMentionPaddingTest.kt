@@ -73,9 +73,9 @@ internal class EditorMentionPaddingTest : EditorV2AdapterTestFixture() {
         val paint = TextPaint().apply { textSize = 17f }
         val defaultMetrics = Paint.FontMetricsInt()
         val zeroMetrics = Paint.FontMetricsInt()
-        val defaultWidth = EditorMentionSpan(resolvedMentionStyle(base, null, null), 2f)
+        val defaultWidth = EditorMentionSpan(resolvedMentionStyle(base, null, null), 2f, 2f)
             .getSize(paint, "Ada", 0, 3, defaultMetrics)
-        val zeroWidth = EditorMentionSpan(resolvedMentionStyle(base, theme, null), 2f)
+        val zeroWidth = EditorMentionSpan(resolvedMentionStyle(base, theme, null), 2f, 2f)
             .getSize(paint, "Ada", 0, 3, zeroMetrics)
         assertEquals(16, defaultWidth - zeroWidth)
         assertEquals(4, zeroMetrics.ascent - defaultMetrics.ascent)

@@ -230,6 +230,12 @@ class NativeEditorExpoView: ExpoView, EditorTextViewDelegate, UIGestureRecognize
         }
         configureAccessoryToolbar()
 
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(fontEnvironmentDidInvalidate(_:)),
+            name: ViewerFontEnvironment.didInvalidateNotification,
+            object: ViewerFontEnvironment.shared
+        )
         for input in richTextView.textInputs {
             NotificationCenter.default.addObserver(
                 self,

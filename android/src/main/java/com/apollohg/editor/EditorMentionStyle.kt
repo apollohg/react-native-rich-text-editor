@@ -117,10 +117,11 @@ internal fun resolvedMentionStyle(
 
 internal class EditorMentionSpan(
     private val style: EditorElementStyle,
-    private val density: Float
+    private val density: Float,
+    private val fontDensity: Float
 ) : ReplacementSpan() {
     private fun paint(base: Paint): TextPaint = TextPaint(base).also {
-        EditorResolvedTextSpan(style.text, density).updateDrawState(it)
+        EditorResolvedTextSpan(style.text, fontDensity).updateDrawState(it)
     }
     override fun getSize(
         paint: Paint,
@@ -134,7 +135,7 @@ internal class EditorMentionSpan(
         fm?.let {
             resolved.getFontMetricsInt(it)
             val extra = (
-                (style.text.lineHeight?.times(density) ?: 0f).toInt() -
+                (style.text.lineHeight?.times(fontDensity) ?: 0f).toInt() -
                     (it.descent - it.ascent)
                 ).coerceAtLeast(0)
             it.ascent -= extra / 2
@@ -165,7 +166,7 @@ internal class EditorMentionSpan(
             val extra = (
                 (
                     style.text.lineHeight?.times(
-                        density
+                        fontDensity
                     ) ?: 0f
                     ).toInt() - (descent - ascent)
                 ).coerceAtLeast(0)

@@ -204,6 +204,8 @@ final class RichTextEditorView: UIView, UIGestureRecognizerDelegate {
         overlayScheduleSkip: 0,
         onHeightMayChange: 0
     )
+    var allowsFontScaling = true
+    private var configuredFont: UIFont
     var allowImageResizing = true {
         didSet {
             guard oldValue != allowImageResizing else { return }
@@ -742,12 +744,14 @@ final class RichTextEditorView: UIView, UIGestureRecognizerDelegate {
 
     override init(frame: CGRect) {
         textView = EditorTextView(frame: .zero, textContainer: nil)
+        configuredFont = textView.baseFont
         super.init(frame: frame)
         setupView()
     }
 
     required init?(coder: NSCoder) {
         textView = EditorTextView(frame: .zero, textContainer: nil)
+        configuredFont = textView.baseFont
         super.init(coder: coder)
         setupView()
     }
@@ -823,6 +827,8 @@ final class RichTextEditorView: UIView, UIGestureRecognizerDelegate {
         textView.addSubview(imageTapOverlayView)
         addSubview(imageResizeOverlayView)
         layoutManagedSubviews()
+        ViewerFontEnvironment.shared.refreshContentSizeCategory()
+        applyTheme(nil)
     }
 
     override var intrinsicContentSize: CGSize {
@@ -886,19 +892,36 @@ final class RichTextEditorView: UIView, UIGestureRecognizerDelegate {
         textColor: UIColor = .label,
         backgroundColor: UIColor = .systemBackground
     ) {
-        textView.baseFont = font
+        configuredFont = font
+        textView.baseFont = scaledConfiguredFont(by: EditorTheme.fontScale(of: textView.theme))
         textView.baseTextColor = textColor
         textView.baseBackgroundColor = backgroundColor
-        textView.font = font
+        textView.font = textView.baseFont
         textView.textColor = textColor
         textView.backgroundColor = backgroundColor
         tableSurface.invalidateAppearance()
         refreshTablePresentation()
     }
 
+    var fontScale: CGFloat {
+        allowsFontScaling ? ViewerFontEnvironment.shared.currentFontScale() : EditorTheme.unscaledFontScale
+    }
+
+    var appliedFontScale: CGFloat {
+        EditorTheme.fontScale(of: textView.theme)
+    }
+
+    private func scaledConfiguredFont(by fontScale: CGFloat) -> UIFont {
+        configuredFont.withSize(configuredFont.pointSize * fontScale)
+    }
+
     @discardableResult
     func applyTheme(_ theme: EditorTheme?) -> Bool {
-        guard textView.applyTheme(theme) else { return false }
+        let fontScale = fontScale
+        guard textView.applyTheme(
+            EditorTheme.scaled(theme, by: fontScale),
+            baseFont: scaledConfiguredFont(by: fontScale)
+        ) else { return false }
         let cornerRadius = theme?.borderRadius ?? 0
         layer.cornerRadius = cornerRadius
         clipsToBounds = cornerRadius > 0

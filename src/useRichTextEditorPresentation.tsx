@@ -99,6 +99,7 @@ export function useRichTextEditorPresentation(
         | 'autoCorrect'
         | 'keyboardType'
         | 'allowImageResizing'
+        | 'allowFontScaling'
         | 'tableDirection'
         | 'tableToolbar'
         | 'tableSelection'
@@ -192,6 +193,7 @@ export function useRichTextEditorPresentation(
         autoCorrect,
         keyboardType,
         allowImageResizing,
+        allowFontScaling,
         tableDirection,
         tableToolbar,
         tableSelection,
@@ -673,6 +675,7 @@ export function useRichTextEditorPresentation(
                 toolbarPlacement={toolbarPlacement}
                 heightBehavior={heightBehavior}
                 allowImageResizing={allowImageResizing}
+                allowFontScaling={allowFontScaling}
                 imageLoadingPolicyJson={imageLoadingPolicyJson}
                 themeJson={themeJson}
                 addonsJson={addonsJson}

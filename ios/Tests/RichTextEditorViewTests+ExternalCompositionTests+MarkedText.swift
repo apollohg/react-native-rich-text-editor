@@ -142,7 +142,7 @@ extension RichTextEditorViewTests {
 
         textView.setMarkedText("brave ", selectedRange: NSRange(location: 6, length: 0))
 
-        XCTAssertTrue(textView.applyTheme(EditorTheme(dictionary: ["textColor": "#123456"])))
+        XCTAssertTrue(textView.applyTheme(EditorTheme(dictionary: ["textColor": "#123456"]), baseFont: textView.baseFont))
         XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>Hello brave world</p>")
         XCTAssertEqual(textView.textStorage.string, "Hello brave world")
 
@@ -191,7 +191,7 @@ extension RichTextEditorViewTests {
 
         textView.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
 
-        XCTAssertTrue(textView.applyTheme(EditorTheme(dictionary: ["textColor": "#123456"])))
+        XCTAssertTrue(textView.applyTheme(EditorTheme(dictionary: ["textColor": "#123456"]), baseFont: textView.baseFont))
         XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>Hello </p>")
         XCTAssertEqual(textView.textStorage.string, "Hello ")
 

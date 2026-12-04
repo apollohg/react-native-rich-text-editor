@@ -167,6 +167,9 @@ class EditorEditText @JvmOverloads constructor(
     var theme: EditorTheme? = null
         internal set
 
+    internal val fontDensity: Float
+        get() = theme.fontDensity(resources.displayMetrics.density)
+
     internal var atomRenderConfiguration: AtomRenderConfiguration? = null
         internal set
     internal var atomHeightRenderApplyCount = 0

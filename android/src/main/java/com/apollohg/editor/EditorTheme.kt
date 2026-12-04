@@ -507,9 +507,17 @@ data class EditorTheme(
     val borderRadius: Float? = null,
     val contentInsets: EditorContentInsets? = null,
     val table: com.apollohg.editor.tables.TableStyle? = null,
-    val styleSheet: EditorStyleSheet? = null
+    val styleSheet: EditorStyleSheet? = null,
+    val fontScale: Float = UNSCALED_FONT_SCALE
 ) {
     companion object {
+        const val UNSCALED_FONT_SCALE = 1f
+
+        fun scaled(theme: EditorTheme?, fontScale: Float): EditorTheme? {
+            if (theme == null && fontScale == UNSCALED_FONT_SCALE) return null
+            return (theme ?: EditorTheme()).copy(fontScale = fontScale)
+        }
+
         fun fromJson(json: String?): EditorTheme? {
             if (json.isNullOrBlank()) return null
             val root = try {
@@ -665,3 +673,6 @@ internal fun JSONObject.optNullableFloat(key: String): Float? {
     if (!has(key) || isNull(key)) return null
     return optDouble(key).takeIf { !it.isNaN() }?.toFloat()
 }
+
+internal fun EditorTheme?.fontDensity(density: Float): Float =
+    density * (this?.fontScale ?: EditorTheme.UNSCALED_FONT_SCALE)

@@ -1579,3 +1579,32 @@ fn cached_textblocks_and_voids_allocate_exactly_their_render_elements() {
         );
     }
 }
+
+#[test]
+fn preserved_unknown_atoms_are_labelled_with_their_own_type() {
+    let schema = tiptap_schema();
+    let document = crate::serialize::json_in::from_prosemirror_json(
+        &serde_json::json!({
+            "type": "doc",
+            "content": [
+                {"type": "paragraph", "content": [{"type": "futureInline"}]},
+                {"type": "futureBlock"}
+            ]
+        }),
+        &schema,
+        crate::serialize::json_in::UnknownTypeMode::Preserve,
+    )
+    .expect("unknown nodes are preserved");
+
+    let labels = crate::render::generate::generate(&document, &schema)
+        .expect("the document renders")
+        .into_iter()
+        .filter_map(|element| match element {
+            RenderElement::OpaqueInlineAtom { label, .. }
+            | RenderElement::OpaqueBlockAtom { label, .. } => Some(label.to_string()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(labels, ["futureInline", "futureBlock"]);
+}
