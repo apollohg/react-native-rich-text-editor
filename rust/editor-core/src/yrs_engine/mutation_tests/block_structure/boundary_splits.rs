@@ -281,6 +281,16 @@ fn boundary_split_compositions_match_their_previews() {
             paragraphs(&[(3, Some(1)), (2, Some(3)), (4, None), (3, Some(2)), (2, Some(3))]),
             vec![replace(1, 33), join(38), insert_break(1)],
         ),
+        (
+            "a split inside text left by deleting an inserted hard break",
+            paragraphs(&[(4, Some(3))]),
+            vec![insert_break(1), delete(0, 1), boundary_split(2)],
+        ),
+        (
+            "a split after text left by deleting an inserted hard break",
+            paragraphs(&[(4, Some(3))]),
+            vec![insert_break(1), delete(0, 1), boundary_split(6)],
+        ),
     ];
     for (label, source, operations) in cases {
         let (actual, expected, _, _, _) = compile_and_execute(source.clone(), operations.clone());

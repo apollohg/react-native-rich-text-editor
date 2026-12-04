@@ -154,14 +154,14 @@ assert.match(
 assert.match(buildJob, /release-artifact\/\*\.tgz/);
 assertRustCache(buildJob, 'build-package');
 
-for (const jobName of ['rust', 'android-native', 'android', 'ios']) {
+for (const jobName of ['rust', 'tiptap-interop', 'android-native', 'android', 'ios']) {
   assertRustCache(requireCiJob(jobName), `CI ${jobName}`);
 }
 
 const ciAggregateJob = requireCiJob('js-and-android');
 assert.match(ciAggregateJob, /if: always\(\)/, 'The existing required check must report failures even when a dependency is skipped');
 const ciDependencies = ciAggregateJob.match(/needs: \[([^\]]+)\]/)?.[1].split(',').map((name) => name.trim());
-assert.deepEqual(ciDependencies, ['javascript', 'rust', 'android-native', 'android', 'android-rn076'],
+assert.deepEqual(ciDependencies, ['javascript', 'rust', 'tiptap-interop', 'android-native', 'android', 'android-rn076'],
   'The existing required check must cover every split JavaScript, Rust, and Android job');
 const aggregateScript = ciAggregateJob.match(/run: \|\n([\s\S]+)/)?.[1];
 assert.ok(aggregateScript, 'The aggregate check must validate dependency results');

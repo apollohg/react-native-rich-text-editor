@@ -94,6 +94,49 @@ jobs:
       - name: Run Rust tests
         run: npm run test:rust
 
+  tiptap-interop:
+    runs-on: linux-runner
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/table-interop/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@1.95.0
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          env-vars: ImageOS
+          workspaces: rust/editor-core
+          shared-key: editor-core
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: ${{ github.job }}-${{ hashFiles('rust/editor-core/src/**', 'rust/editor-core/tests/**', 'rust/editor-core/benches/**') }}
+
+      - name: Install interop dependencies
+        run: npm --prefix scripts/table-interop ci
+
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: npm --prefix scripts/table-interop exec -- playwright install chromium
+
+      - name: Typecheck interop suite
+        run: npm --prefix scripts/table-interop run typecheck
+
+      - name: Build Rust peer and check the harness
+        run: npm run test:tables:interop:plumbing
+
+      - name: Run Tiptap interop tests
+        run: npm run test:tables:interop
+
   android-native:
     runs-on: linux-runner
     timeout-minutes: 45
@@ -297,7 +340,7 @@ jobs:
 
   js-and-android:
     if: always()
-    needs: [javascript, rust, android-native, android, android-rn076]
+    needs: [javascript, rust, tiptap-interop, android-native, android, android-rn076]
     runs-on: linux-runner
     timeout-minutes: 5
     steps:

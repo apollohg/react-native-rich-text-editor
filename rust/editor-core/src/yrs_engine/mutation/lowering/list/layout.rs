@@ -342,6 +342,7 @@ impl MutationCompiler {
         let mut existing_starts = HashMap::new();
         let mut inline_prepared_starts = HashMap::new();
         let mut inline_prepared_elements = HashMap::new();
+        let mut inline_insert_indexes = HashMap::new();
         let mut missing_starts = HashMap::<BranchID, Vec<u32>>::new();
         let current_text_lengths = self
             .targets
@@ -413,6 +414,11 @@ impl MutationCompiler {
                         &mut semantic_text_offset,
                     )
                     .ok_or_else(|| invalid_action_range(self.request_id, operation_index))?;
+                }
+                if let StorageChildKind::PreparedChild { handle, .. } = storage {
+                    inline_insert_indexes
+                        .entry(handle.insert_id)
+                        .or_insert(semantic_index);
                 }
                 let text_length = match storage {
                     StorageChildKind::Text {
@@ -496,6 +502,16 @@ impl MutationCompiler {
                 return Err(invalid_action_range(self.request_id, operation_index));
             }
             missing_starts.insert(parent_id, boundaries);
+        }
+
+        for (insert_id, semantic_index) in inline_insert_indexes {
+            let insert = self
+                .prepared_inserts
+                .get_mut(insert_id)
+                .and_then(Option::as_mut)
+                .ok_or_else(|| invalid_action_range(self.request_id, operation_index))?;
+            insert.first_semantic_index = u32::try_from(semantic_index)
+                .map_err(|_| invalid_action_range(self.request_id, operation_index))?;
         }
 
         let mut prepared_starts = HashMap::new();
