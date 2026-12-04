@@ -45,6 +45,7 @@ export interface NativeEditorViewProps {
     toolbarPlacement: RichTextEditorToolbarPlacement;
     heightBehavior: RichTextEditorHeightBehavior;
     allowImageResizing: boolean;
+    allowFontScaling?: boolean;
     imageLoadingPolicyJson?: string;
     themeJson?: string;
     addonsJson?: string;

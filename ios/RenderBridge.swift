@@ -354,8 +354,8 @@ final class RenderBridge {
                 )
                 if let sheet = theme?.styleSheet {
                     var base = defaultAttributes(baseFont: blockFont, textColor: blockColor)
-                    EditorStyleSheet.applyText(sheet.textValues(blockStack.last?.nodeType ?? "paragraph", ancestors: blockStack.dropLast().map(\.nodeType)), to: &base)
-                    baseAttrs = sheet.inlineAttributes(marks, base: base, ancestors: blockStack.map(\.nodeType))
+                    EditorStyleSheet.applyText(sheet.textValues(blockStack.last?.nodeType ?? "paragraph", ancestors: blockStack.dropLast().map(\.nodeType)), to: &base, scale: EditorTheme.fontScale(of: theme))
+                    baseAttrs = sheet.inlineAttributes(marks, base: base, scale: EditorTheme.fontScale(of: theme), ancestors: blockStack.map(\.nodeType))
                 }
                 if isCodeBlock {
                     // Preserve explicit code families through the final monospace fallback.

@@ -340,6 +340,45 @@ extension RichTextEditorViewTests {
 }
 
 extension RichTextEditorViewTests {
+    func testEditorTextFollowsTheSystemTextSizeUnlessFontScalingIsDisabled() throws {
+        let editorId = makeV2Editor()
+        defer { destroyV2Editor(id: editorId) }
+        _ = EditorV2Shadow.setHtml(id: editorId, html: "<h1>Title</h1><p>Body</p>")
+        let view = NativeEditorExpoView()
+        view.setEditorId(editorId)
+        view.richTextView.textView.applyUpdateJSON(EditorV2Shadow.getCurrentState(id: editorId), notifyDelegate: false)
+        view.setThemeJson(#"{"text":{"fontSize":15}}"#)
+        let textView = view.richTextView.textView
+        func sizes() throws -> (title: CGFloat, body: CGFloat, placeholder: CGFloat) {
+            let text = textView.textStorage.string as NSString
+            func size(of word: String) throws -> CGFloat {
+                let location = text.range(of: word).location
+                XCTAssertNotEqual(location, NSNotFound, "\(word) must be rendered")
+                return try XCTUnwrap(textView.textStorage.attribute(.font, at: location, effectiveRange: nil) as? UIFont).pointSize
+            }
+            return (try size(of: "Title"), try size(of: "Body"), try XCTUnwrap(textView.placeholderLabel.font).pointSize)
+        }
+
+        let nominal = try sizes()
+        try withContentSizeCategory(.accessibilityExtraLarge) {
+            let fontScale = ViewerFontEnvironment.shared.currentFontScale()
+            XCTAssertGreaterThan(fontScale, 1, "an accessibility text size must enlarge text")
+            let scaled = try sizes()
+            XCTAssertEqual(scaled.title, nominal.title * fontScale, accuracy: 0.01, "headings follow a live text size change")
+            XCTAssertEqual(scaled.body, nominal.body * fontScale, accuracy: 0.01, "themed text follows a live text size change")
+            XCTAssertEqual(scaled.placeholder, nominal.placeholder * fontScale, accuracy: 0.01, "the placeholder follows the text size")
+
+            view.setAllowFontScaling(false)
+            let optedOut = try sizes()
+            XCTAssertEqual(optedOut.title, nominal.title, accuracy: 0.01, "opting out restores nominal headings")
+            XCTAssertEqual(optedOut.body, nominal.body, accuracy: 0.01, "opting out restores nominal text")
+
+            view.setAllowFontScaling(true)
+            XCTAssertEqual(try sizes().body, scaled.body, accuracy: 0.01, "opting back in follows the text size again")
+        }
+        XCTAssertEqual(try sizes().body, nominal.body, accuracy: 0.01, "returning to the default text size restores nominal text")
+    }
+
     func testVersionedThemeClearingPreservesDocumentAndSelection() throws {
         let editorId = makeV2Editor()
         defer { destroyV2Editor(id: editorId) }

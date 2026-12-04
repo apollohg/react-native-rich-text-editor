@@ -193,7 +193,7 @@ struct PreparedProseTheme {
             theme: editorTheme ?? EditorTheme(dictionary: [:]),
             baseFont: baseFont,
             defaultTextColor: textColor,
-            fontScale: 1,
+            fontScale: EditorTheme.fontScale(of: editorTheme),
             semanticGeneration: semanticGeneration,
             themeJSON: nil,
             styleIdentity: styleIdentity,

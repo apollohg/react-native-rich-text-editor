@@ -825,6 +825,9 @@ public class NativeEditorModule: BaseModule, @preconcurrency AnyModule {
             Prop("allowImageResizing") { (view: NativeEditorExpoView, allowImageResizing: Bool) in
                 view.setAllowImageResizing(allowImageResizing)
             }
+            Prop("allowFontScaling") { (view: NativeEditorExpoView, allowFontScaling: Bool) in
+                view.setAllowFontScaling(allowFontScaling)
+            }
             Prop("tableDirection") { (view: NativeEditorExpoView, tableDirection: String?) in
                 view.setTableDirection(tableDirection)
             }

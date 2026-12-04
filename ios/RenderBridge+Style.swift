@@ -73,7 +73,7 @@ extension RenderBridge {
             style.headIndent = horizontal.left + listInset
             style.firstLineHeadIndent = style.headIndent
             style.tailIndent = -horizontal.right
-            if let height = text.lineHeight { style.minimumLineHeight = height; style.maximumLineHeight = height }
+            if let height = text.lineHeight.map({ $0 * EditorTheme.fontScale(of: theme) }) { style.minimumLineHeight = height; style.maximumLineHeight = height }
             let values = sheet.textValues(context.nodeType, ancestors: ancestors)
             switch values["textAlign"] as? String {
             case "center": style.alignment = .center
@@ -128,7 +128,7 @@ extension RenderBridge {
             style.tailIndent = -horizontalPadding
         }
 
-        if let lineHeight = blockStyle?.lineHeight {
+        if let lineHeight = blockStyle?.lineHeight.map({ $0 * EditorTheme.fontScale(of: theme) }) {
             style.minimumLineHeight = lineHeight
             style.maximumLineHeight = lineHeight
         }
@@ -350,7 +350,7 @@ extension RenderBridge {
             )
             return ceil((label as NSString).size(withAttributes: [.font: baseFont.withSize(baseFont.pointSize * scale)]).width) + gap
         }
-        return LayoutConstants.listMarkerWidth
+        return LayoutConstants.listMarkerWidth * EditorTheme.fontScale(of: theme)
     }
 
     private static func resolvedTextStyle(
@@ -392,8 +392,10 @@ extension RenderBridge {
     ) -> UIFont {
         let start = PreparedProseInstrumentation.now()
         defer { PreparedProseInstrumentation.recordTableStage(.editorBlockFontResolution, start: start) }
-        return (blockTextStyle ?? resolvedTextStyle(for: blockStack, theme: theme))?.resolvedFont(fallback: baseFont)
-            ?? baseFont
+        return (blockTextStyle ?? resolvedTextStyle(for: blockStack, theme: theme))?.resolvedFont(
+            fallback: baseFont,
+            fontScale: EditorTheme.fontScale(of: theme)
+        ) ?? baseFont
     }
 
     static func resolvedTextColor(

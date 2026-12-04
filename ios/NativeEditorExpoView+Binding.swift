@@ -101,7 +101,7 @@ extension NativeEditorExpoView {
             toolbarState = .empty
             accessoryToolbar.apply(state: .empty)
         }
-        if desiredThemeJSON != lastThemeJSON {
+        if themeNeedsApplication(desiredThemeJSON) {
             setThemeJson(desiredThemeJSON)
         }
         if desiredAtomsJSON != lastAtomsJSON {

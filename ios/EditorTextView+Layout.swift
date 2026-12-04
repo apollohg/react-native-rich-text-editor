@@ -155,7 +155,7 @@ extension EditorTextView {
     }
 
     func resolvedDefaultFont() -> UIFont {
-        theme?.effectiveTextStyle(for: "paragraph").resolvedFont(fallback: baseFont)
+        theme?.effectiveTextStyle(for: "paragraph").resolvedFont(fallback: baseFont, fontScale: EditorTheme.fontScale(of: theme))
             ?? baseFont
     }
 

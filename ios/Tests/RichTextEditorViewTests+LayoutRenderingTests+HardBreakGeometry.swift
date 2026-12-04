@@ -238,7 +238,7 @@ extension RichTextEditorViewTests {
         ])
 
         let textView = EditorTextView(frame: CGRect(x: 0, y: 0, width: 220, height: 200))
-        textView.applyTheme(theme)
+        textView.applyTheme(theme, baseFont: textView.baseFont)
         textView.bindEditor(id: editorId, initialHTML: "<p>A</p>")
 
         EditorV2Shadow.setSelectionScalar(id: editorId, scalarAnchor: 1, scalarHead: 1)
@@ -280,7 +280,7 @@ extension RichTextEditorViewTests {
         ])
 
         let textView = EditorTextView(frame: CGRect(x: 0, y: 0, width: 220, height: 200))
-        textView.applyTheme(theme)
+        textView.applyTheme(theme, baseFont: textView.baseFont)
         textView.bindEditor(id: editorId, initialHTML: "<p>A</p>")
 
         EditorV2Shadow.setSelectionScalar(id: editorId, scalarAnchor: 1, scalarHead: 1)

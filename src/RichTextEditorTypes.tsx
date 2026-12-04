@@ -183,6 +183,7 @@ export interface RichTextEditorProps {
     imageLoadingPolicy?: EditorImageLoadingPolicy;
     /** Whether selected images show native resize handles. */
     allowImageResizing?: boolean;
+    allowFontScaling?: boolean;
     /** Revision notification without exporting content. Not emitted on initial readiness. */
     onDocumentChange?: (event: NativeEditorDocumentChangeEvent) => void;
     /** Called when content changes with the current HTML. */

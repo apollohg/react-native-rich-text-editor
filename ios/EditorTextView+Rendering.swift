@@ -70,9 +70,10 @@ extension EditorTextView {
     }
 
     @discardableResult
-    func applyTheme(_ theme: EditorTheme?) -> Bool {
+    func applyTheme(_ theme: EditorTheme?, baseFont: UIFont) -> Bool {
         if editorId != 0 {
             guard prepareForExternalEditorUpdate() else { return false }
+            self.baseFont = baseFont
             self.theme = theme
             let previousOffset = contentOffset
             let stateJSON = EditorV2Shadow.getCurrentState(id: editorId)
@@ -81,6 +82,7 @@ extension EditorTextView {
                 preserveScrollOffset(previousOffset)
             }
         } else {
+            self.baseFont = baseFont
             self.theme = theme
             refreshTypingAttributesForSelection()
         }

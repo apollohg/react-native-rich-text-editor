@@ -65,3 +65,19 @@ func nestedTablesDocumentSource(depth: Int, leafSource: String, columnWidth: Int
     return #"{"type":"doc","content":["# + String(repeating: tablePrefix, count: depth)
         + leafSource + String(repeating: tableSuffix, count: depth) + "]}"
 }
+
+func withContentSizeCategory<Result>(
+    _ category: UIContentSizeCategory,
+    _ body: () throws -> Result
+) rethrows -> Result {
+    func post(_ category: UIContentSizeCategory) {
+        NotificationCenter.default.post(
+            name: UIContentSizeCategory.didChangeNotification,
+            object: nil,
+            userInfo: [UIContentSizeCategory.newValueUserInfoKey: category]
+        )
+    }
+    post(category)
+    defer { post(UIApplication.shared.preferredContentSizeCategory) }
+    return try body()
+}

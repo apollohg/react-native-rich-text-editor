@@ -1031,3 +1031,98 @@ extension RenderBridgeTests {
     }
 
 }
+
+extension RenderBridgeTests {
+    private static let fontScaleDocument = """
+    [
+        {"type":"blockStart","nodeType":"h1","depth":0},
+        {"type":"textRun","text":"Title","marks":[]},
+        {"type":"blockEnd"},
+        {"type":"blockStart","nodeType":"paragraph","depth":0},
+        {"type":"textRun","text":"Body","marks":[]},
+        {"type":"textRun","text":"Bold","marks":["bold"]},
+        {"type":"blockEnd"},
+        {"type":"blockStart","nodeType":"orderedList","depth":0},
+        {"type":"blockStart","nodeType":"listItem","depth":1,
+        "listContext":{"ordered":true,"index":10,"total":10,"start":10,"isFirst":true,"isLast":true}},
+        {"type":"blockStart","nodeType":"paragraph","depth":2},
+        {"type":"textRun","text":"Item","marks":[]},
+        {"type":"blockEnd"},
+        {"type":"blockEnd"},
+        {"type":"blockEnd"}
+    ]
+    """
+
+    private struct FontScaleSample {
+        let titleSize: CGFloat
+        let bodySize: CGFloat
+        let boldSize: CGFloat
+        let bodyLineHeight: CGFloat
+        let bodyKern: CGFloat?
+        let itemHeadIndent: CGFloat
+        let itemMarkerWidth: CGFloat
+    }
+
+    private func fontScaleSample(themeJSON: String, fontScale: CGFloat) throws -> FontScaleSample {
+        let theme = EditorTheme.scaled(EditorTheme.from(json: themeJSON), by: fontScale)
+        let font = baseFont.withSize(baseFont.pointSize * fontScale)
+        let rendered = RenderBridge.renderElements(fromJSON: Self.fontScaleDocument, baseFont: font, textColor: textColor, theme: theme)
+        let text = rendered.string as NSString
+        func attributes(of word: String) -> [NSAttributedString.Key: Any] {
+            rendered.attributes(at: text.range(of: word).location, effectiveRange: nil)
+        }
+        func size(of word: String) throws -> CGFloat {
+            try XCTUnwrap(attributes(of: word)[.font] as? UIFont, "\(word) must have a font").pointSize
+        }
+        let body = try XCTUnwrap(attributes(of: "Body")[.paragraphStyle] as? NSParagraphStyle)
+        let item = try XCTUnwrap(attributes(of: "Item")[.paragraphStyle] as? NSParagraphStyle)
+        return FontScaleSample(
+            titleSize: try size(of: "Title"),
+            bodySize: try size(of: "Body"),
+            boldSize: try size(of: "Bold"),
+            bodyLineHeight: body.minimumLineHeight,
+            bodyKern: attributes(of: "Body")[.kern] as? CGFloat,
+            itemHeadIndent: item.headIndent,
+            itemMarkerWidth: try XCTUnwrap(attributes(of: "Item")[RenderBridgeAttributes.listMarkerWidth] as? CGFloat)
+        )
+    }
+
+    func testRender_fontScaleScalesLegacyThemeTextButNotIndents() throws {
+        let themeJSON = #"{"text":{"fontSize":15},"paragraph":{"lineHeight":20}}"#
+        let fontScale: CGFloat = 2
+        let nominal = try fontScaleSample(themeJSON: themeJSON, fontScale: EditorTheme.unscaledFontScale)
+        let scaled = try fontScaleSample(themeJSON: themeJSON, fontScale: fontScale)
+
+        XCTAssertEqual(nominal.titleSize, 32, "the default h1 size is the baseline")
+        XCTAssertEqual(scaled.titleSize, nominal.titleSize * fontScale, "default heading sizes follow the scale")
+        XCTAssertEqual(scaled.bodySize, nominal.bodySize * fontScale, "theme text sizes follow the scale")
+        XCTAssertEqual(scaled.boldSize, nominal.boldSize * fontScale, "marked text follows the scale")
+        XCTAssertEqual(scaled.bodyLineHeight, nominal.bodyLineHeight * fontScale, "fixed line heights follow the scale")
+        XCTAssertEqual(scaled.itemMarkerWidth, nominal.itemMarkerWidth * fontScale, "the marker gutter grows with the marker")
+        XCTAssertEqual(
+            scaled.itemHeadIndent - nominal.itemHeadIndent,
+            scaled.itemMarkerWidth - nominal.itemMarkerWidth,
+            "only the marker gutter widens: list indents stay nominal"
+        )
+    }
+
+    func testRender_fontScaleScalesStyleSheetText() throws {
+        let themeJSON = """
+        {"version":1,"styles":{
+            "text":{"fontSize":15,"lineHeight":22,"letterSpacing":1},
+            "h1":{"fontSize":30},
+            "bold":{"fontSize":18}
+        }}
+        """
+        let fontScale: CGFloat = 2
+        let nominal = try fontScaleSample(themeJSON: themeJSON, fontScale: EditorTheme.unscaledFontScale)
+        let scaled = try fontScaleSample(themeJSON: themeJSON, fontScale: fontScale)
+
+        XCTAssertEqual(scaled.titleSize, nominal.titleSize * fontScale, "heading rule sizes follow the scale")
+        XCTAssertEqual(scaled.bodySize, nominal.bodySize * fontScale, "text rule sizes follow the scale")
+        XCTAssertEqual(scaled.boldSize, nominal.boldSize * fontScale, "mark rule sizes follow the scale")
+        XCTAssertEqual(scaled.bodyLineHeight, nominal.bodyLineHeight * fontScale, "rule line heights follow the scale")
+        XCTAssertEqual(scaled.bodyKern, nominal.bodyKern.map { $0 * fontScale }, "letter spacing follows the scale")
+        XCTAssertGreaterThan(scaled.itemMarkerWidth, nominal.itemMarkerWidth, "the ordered marker is measured at the scaled size")
+    }
+}
