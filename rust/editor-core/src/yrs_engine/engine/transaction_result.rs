@@ -533,6 +533,21 @@ pub(super) fn surviving_selection<T: ReadTxn>(
     let change = previous_document.map_or_else(StepMap::empty, |previous| {
         StepMap::between(previous, document)
     });
+    if let (
+        Some(_),
+        RelativeSelection::Text { anchor, head },
+        Selection::Text {
+            anchor: previous_anchor,
+            head: previous_head,
+        },
+    ) = (previous_document, relative, &legacy)
+    {
+        let place = |position: u32, point: &RelativePoint| {
+            position_map
+                .backward_cursor_pos(map_position(&change, position, point.affinity), document)
+        };
+        return Selection::text(place(*previous_anchor, anchor), place(*previous_head, head));
+    }
     affinity_aware_mapped_selection(
         &legacy,
         relative,

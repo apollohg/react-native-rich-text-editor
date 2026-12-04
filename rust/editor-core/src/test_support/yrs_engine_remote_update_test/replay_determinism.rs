@@ -250,7 +250,7 @@ const LINK_ATTRIBUTES: [(&str, Option<&str>); 5] = [
     ("title", None),
 ];
 
-fn peer_paragraph_with_link(attribute_count: usize) -> Vec<u8> {
+fn link_mark(attribute_count: usize) -> yrs::types::Attrs {
     let link = LINK_ATTRIBUTES
         .into_iter()
         .take(attribute_count)
@@ -261,17 +261,16 @@ fn peer_paragraph_with_link(attribute_count: usize) -> Vec<u8> {
             )
         })
         .collect::<std::collections::HashMap<String, yrs::Any>>();
+    yrs::types::Attrs::from([("link".into(), yrs::Any::from(link))])
+}
+
+fn peer_paragraph_with_link(attribute_count: usize) -> Vec<u8> {
     let peer = yrs::Doc::new();
     let mut txn = peer.transact_mut();
     let fragment = txn.get_or_insert_xml_fragment("prosemirror");
     let paragraph = fragment.insert(&mut txn, 0, yrs::XmlElementPrelim::empty("paragraph"));
     let text = paragraph.insert(&mut txn, 0, yrs::XmlTextPrelim::new(""));
-    text.insert_with_attributes(
-        &mut txn,
-        0,
-        LINKED_TEXT,
-        yrs::types::Attrs::from([("link".into(), yrs::Any::from(link))]),
-    );
+    text.insert_with_attributes(&mut txn, 0, LINKED_TEXT, link_mark(attribute_count));
     txn.encode_state_as_update_v1(&yrs::StateVector::default())
 }
 
