@@ -1,4 +1,14 @@
 import groovy.json.JsonSlurper
+import org.tukaani.xz.XZInputStream
+
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'org.tukaani:xz:1.10'
+    }
+}
 
 plugins {
     id 'com.android.library'
@@ -23,6 +33,14 @@ def pinnedCargoScript = new File(repositoryRoot, 'rust/toolchain-cargo.sh').abso
 // Native Windows needs a Bash host for the checked-in pinned-Cargo wrapper;
 // macOS and Linux execute that wrapper directly.
 def hostCargoCommand = hostOsName.contains('windows') ? ['bash', pinnedCargoScript] : [pinnedCargoScript]
+def editorCoreLibraryName = 'libeditor_core.so'
+def editorCoreAbis = ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']
+def requestedArchitectures = project.findProperty('reactNativeArchitectures')?.toString()?.trim()
+def requestedEditorCoreAbis = requestedArchitectures ?
+    editorCoreAbis.intersect(requestedArchitectures.split(',')*.trim()) :
+    editorCoreAbis
+def compressedEditorCoreDirectory = new File(repositoryRoot, 'rust/android')
+def expandedEditorCoreDirectory = file("$buildDir/editor-core-jni")
 
 def newArchEnabled = project.findProperty('newArchEnabled')?.toString() == 'true'
 def unitTestMaxHeapSize = '2g'
@@ -79,6 +97,33 @@ tasks.register('buildHostEditorCore', Exec) {
         '--manifest-path', new File(repositoryRoot, 'rust/editor-core/Cargo.toml').absolutePath,
         '--release',
     ]))
+}
+
+tasks.register('expandEditorCoreLibraries') {
+    def compressedLibraries = requestedEditorCoreAbis.collectEntries { abi ->
+        [(abi): new File(compressedEditorCoreDirectory, "$abi/${editorCoreLibraryName}.xz")]
+    }
+    inputs.files(compressedLibraries.values()).withPropertyName('compressedLibraries')
+    outputs.dir(expandedEditorCoreDirectory)
+    doLast {
+        expandedEditorCoreDirectory.deleteDir()
+        compressedLibraries.each { abi, compressedLibrary ->
+            if (!compressedLibrary.isFile()) {
+                throw new GradleException(
+                    "Missing $compressedLibrary. In a source checkout, run npm run build:rust:android."
+                )
+            }
+            def library = new File(expandedEditorCoreDirectory, "$abi/$editorCoreLibraryName")
+            library.parentFile.mkdirs()
+            compressedLibrary.withInputStream { compressed ->
+                library.withOutputStream { it << new XZInputStream(compressed) }
+            }
+        }
+    }
+}
+
+tasks.matching { it.name ==~ /merge.*JniLibFolders/ }.configureEach {
+    dependsOn tasks.named('expandEditorCoreLibraries')
 }
 
 // Bypass AGP's Android artifact transform: it strips the raw JAR's host
@@ -173,9 +218,7 @@ android {
 
     sourceSets {
         main {
-            jniLibs.srcDirs = [
-                "${project.projectDir}/../rust/android"
-            ]
+            jniLibs.srcDirs = [expandedEditorCoreDirectory]
             java.srcDirs += [
                 "${project.projectDir}/../rust/bindings/kotlin"
             ]

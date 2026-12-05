@@ -116,7 +116,7 @@ for (const input of [
   'rust/editor-core/src/**', 'rust/editor-core/*.toml', 'rust/editor-core/Cargo.lock',
   'rust/editor-core/build.rs', 'rust/editor-core/.cargo/**', 'rust/*.sh',
   'rust/vendor/yrs/**', 'rust/vendor/sha2/**',
-  'rust/optimize-swift-bindings.py', 'rust/optimize-kotlin-bindings.py',
+  'rust/optimize-swift-bindings.py', 'rust/optimize-kotlin-bindings.py', 'rust/xz-native-library.py',
   '.cargo/**', 'rust/.cargo/**',
 ]) {
   assert.ok(nativeRestore.includes(`'${input}'`), `native cache must include ${input}`);

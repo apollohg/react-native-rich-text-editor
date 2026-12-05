@@ -53,3 +53,8 @@ VIEWER_METHODS=(
     table_attributes
     table_records
 )
+
+UNIFFI_SYMBOL_PREFIXES=(
+    uniffi_editor_core_
+    ffi_editor_core_
+)

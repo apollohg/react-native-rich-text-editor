@@ -26,10 +26,10 @@ require_native_artifacts() {
       ;;
     android)
       required=(
-        "rust/android/arm64-v8a/libeditor_core.so"
-        "rust/android/armeabi-v7a/libeditor_core.so"
-        "rust/android/x86/libeditor_core.so"
-        "rust/android/x86_64/libeditor_core.so"
+        "rust/android/arm64-v8a/libeditor_core.so.xz"
+        "rust/android/armeabi-v7a/libeditor_core.so.xz"
+        "rust/android/x86/libeditor_core.so.xz"
+        "rust/android/x86_64/libeditor_core.so.xz"
       )
       ;;
     all)

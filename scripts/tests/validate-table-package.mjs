@@ -7,6 +7,8 @@ import ts from 'typescript';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const packageRoot = resolve(process.argv[2] ?? '.');
+assert.ok(process.argv[3], 'usage: validate-table-package.mjs PACKAGE_ROOT EXPANDED_NATIVE_BINARY_ROOT');
+const nativeBinaryRoot = resolve(process.argv[3]);
 const runtimeExports = ['withTablesSchema', 'TABLE_NODE_NAMES', 'TableToolbar', 'TABLE_TOOLBAR_ACTIONS', 'useTableToolbar', 'placeTableToolbar'];
 const typeExports = ['TableCommand', 'TableCellSelection', 'TableCellStep', 'TableDirection', 'TableEdge', 'TableHeaderTarget', 'TableSelectionGeometry', 'TableRole', 'TableNamingPreset', 'TableNodeNames', 'TablesSchemaOptions', 'TableToolbarProps', 'TableToolbarAction', 'TableToolbarActionSpec', 'TableToolbarIdentity', 'TableToolbarOptions', 'TableToolbarState', 'TableToolbarRect', 'TableToolbarSize'];
 const tableRecords = ['FfiNativeRenderFrame', 'FfiCellInputBlock', 'FfiCellNestedTable', 'FfiTableAttribute', 'FfiTableCellRecord', 'FfiTableCellUpdate', 'FfiTableExtent', 'FfiTableFrame', 'FfiTableHost', 'FfiTableRecord', 'FfiTableSourceRow', 'FfiViewerTable', 'FfiViewerTableCell', 'TableRenderRow', 'TableRenderSyntheticRegion'];
@@ -80,7 +82,7 @@ for (const name of tableRecords) {
     assert.ok(swiftFields.length > 0, `empty generated table record: ${name}`);
     assert.deepEqual(kotlinFields, swiftFields, `generated table fields disagree: ${name}`);
 }
-for (const file of files(packageRoot)) {
+for (const file of files(nativeBinaryRoot)) {
     if (!/libeditor_core\.(?:a|so)$/.test(file)) continue;
     const descriptor = openSync(file, 'r');
     try {

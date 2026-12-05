@@ -2,6 +2,10 @@ require 'json'
 
 package = JSON.parse(File.read(File.join(__dir__, 'package.json')))
 
+unless system('bash', File.join(__dir__, 'rust', 'expand-ios-xcframework.sh'))
+  raise 'ReactNativeProseEditor could not expand ios/EditorCore.xcframework from its published archive'
+end
+
 Pod::Spec.new do |s|
   s.name           = 'ReactNativeProseEditor'
   # Expo autolinking imports the pod's public Swift module by pod name. Keep

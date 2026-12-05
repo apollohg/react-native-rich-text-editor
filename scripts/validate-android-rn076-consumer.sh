@@ -39,7 +39,7 @@ validate_package_root() {
   require_file "$root" "common/cpp/react/renderer/components/PreparedProseViewer/PreparedProseViewerComponentDescriptor.h"
   require_file "$root" "src/specs/PreparedProseViewerNativeComponent.ts"
   for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-    require_file "$root" "rust/android/$abi/libeditor_core.so"
+    require_file "$root" "rust/android/$abi/libeditor_core.so.xz"
   done
 
   node --input-type=module - "$root" <<'NODE'

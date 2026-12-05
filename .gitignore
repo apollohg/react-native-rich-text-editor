@@ -19,7 +19,9 @@ coverage
 dist
 
 rust/android/*/libeditor_core.so
+rust/android/*/libeditor_core.so.xz
 rust/ios/EditorCore.xcframework
+rust/ios/EditorCore.xcframework.tar.xz
 rust/ios/*/libeditor_core.a
 rust/ios/sim-fat
 ios/EditorCore.xcframework

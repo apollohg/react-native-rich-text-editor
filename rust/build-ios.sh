@@ -6,13 +6,16 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/v2-symbols.sh"
 CRATE_DIR="$SCRIPT_DIR/editor-core"
 OUT_DIR="$SCRIPT_DIR/ios"
-PKG_IOS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)/ios"
 LIB_NAME="libeditor_core.a"
+XCFRAMEWORK_NAME="EditorCore.xcframework"
+XZ_COMPRESSION_LEVEL=9
 IOS_DEPLOYMENT_TARGET="16.4"
 
 source "$SCRIPT_DIR/toolchain.sh"
 source "$SCRIPT_DIR/release-profile.sh"
 TARGET_DIR="${CARGO_TARGET_DIR:-$CRATE_DIR/target}"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/editor-core-ios.XXXXXX")"
+trap 'rm -rf "$WORK_DIR"' EXIT
 
 IOS_TARGETS=(
     "aarch64-apple-ios"
@@ -29,7 +32,9 @@ for target in "${IOS_TARGETS[@]}"; do
         --target "$target" --target-dir "$TARGET_DIR" --crate-type staticlib
     mkdir -p "$OUT_DIR/$target"
     bash "$SCRIPT_DIR/strip-native-library.sh" ios \
-        "$TARGET_DIR/$target/release/$LIB_NAME" "$OUT_DIR/$target/$LIB_NAME"
+        "$TARGET_DIR/$target/release/$LIB_NAME" "$WORK_DIR/$target-$LIB_NAME"
+    IPHONEOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" bash "$SCRIPT_DIR/prelink-ios-library.sh" \
+        "$target" "$WORK_DIR/$target-$LIB_NAME" "$OUT_DIR/$target/$LIB_NAME"
 done
 
 echo "==> Verifying v2 symbols in every slice..."
@@ -60,15 +65,18 @@ lipo -create \
 echo "==> Creating XCFramework..."
 
 # Remove previous framework if it exists
-rm -rf "$OUT_DIR/EditorCore.xcframework"
+rm -rf "$OUT_DIR/$XCFRAMEWORK_NAME"
 
 xcodebuild -create-xcframework \
     -library "$OUT_DIR/aarch64-apple-ios/$LIB_NAME" \
     -library "$OUT_DIR/sim-fat/$LIB_NAME" \
-    -output "$OUT_DIR/EditorCore.xcframework"
+    -output "$OUT_DIR/$XCFRAMEWORK_NAME"
 
-echo "==> Syncing XCFramework into package ios/ for CocoaPods..."
-rm -rf "$PKG_IOS_DIR/EditorCore.xcframework"
-cp -R "$OUT_DIR/EditorCore.xcframework" "$PKG_IOS_DIR/EditorCore.xcframework"
+echo "==> Compressing XCFramework for the npm package..."
+COPYFILE_DISABLE=1 tar --options "xz:compression-level=$XZ_COMPRESSION_LEVEL" \
+    -cJf "$OUT_DIR/$XCFRAMEWORK_NAME.tar.xz" -C "$OUT_DIR" "$XCFRAMEWORK_NAME"
 
-echo "==> iOS build complete: $OUT_DIR/EditorCore.xcframework"
+echo "==> Expanding XCFramework into package ios/ for CocoaPods..."
+bash "$SCRIPT_DIR/expand-ios-xcframework.sh"
+
+echo "==> iOS build complete: $OUT_DIR/$XCFRAMEWORK_NAME.tar.xz"

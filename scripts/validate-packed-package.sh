@@ -187,6 +187,30 @@ validate_abi_root() {
   validate_checksum_guards "$kotlin" Kotlin
 }
 
+expand_native_artifacts() {
+  local root="$1"
+  local destination="$2"
+  local abi
+  require_file "$root" "rust/ios/EditorCore.xcframework.tar.xz"
+  mkdir -p "$destination/ios"
+  tar -xJf "$root/rust/ios/EditorCore.xcframework.tar.xz" -C "$destination/ios" \
+    || fail "rust/ios/EditorCore.xcframework.tar.xz under $root cannot be expanded"
+  for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+    require_file "$root" "rust/android/$abi/libeditor_core.so.xz"
+    mkdir -p "$destination/rust/android/$abi"
+    python3 "$repo_root/rust/xz-native-library.py" expand \
+      "$root/rust/android/$abi/libeditor_core.so.xz" "$destination/rust/android/$abi/libeditor_core.so" \
+      || fail "rust/android/$abi/libeditor_core.so.xz under $root cannot be expanded"
+  done
+}
+
+reject_uncompressed_native_binaries() {
+  local root="$1"
+  local uncompressed
+  uncompressed="$(find "$root" -type f \( -name 'libeditor_core.a' -o -name 'libeditor_core.so' \) -print -quit)"
+  [[ -z "$uncompressed" ]] || fail "packed npm package must ship editor-core binaries only in compressed form: ${uncompressed#"$root"/}"
+}
+
 compare_copy() {
   local source="$1"
   local copied="$2"
@@ -199,6 +223,9 @@ compare_copy() {
 validate_copies() {
   local source_root="$1"
   local packed_root="$2"
+  local expanded_source
+  expanded_source="$(mktemp -d "$work_dir/expanded-source-artifacts.XXXXXX")"
+  expand_native_artifacts "$source_root" "$expanded_source"
 
   compare_copy "$source_root/rust/bindings/swift/editor_core.swift" "$source_root/ios/Generated_editor_core.swift" "ios/Generated_editor_core.swift"
   compare_copy "$source_root/ios/Generated_editor_core.swift" "$packed_root/ios/Generated_editor_core.swift" "ios/Generated_editor_core.swift"
@@ -212,11 +239,13 @@ validate_copies() {
     "ios-arm64/libeditor_core.a" \
     "ios-arm64_x86_64-simulator/libeditor_core.a"; do
     compare_copy "$source_root/rust/ios/EditorCore.xcframework/$archive" "$source_root/ios/EditorCore.xcframework/$archive" "ios/EditorCore.xcframework/$archive"
-    compare_copy "$source_root/ios/EditorCore.xcframework/$archive" "$packed_root/ios/EditorCore.xcframework/$archive" "ios/EditorCore.xcframework/$archive"
+    compare_copy "$source_root/rust/ios/EditorCore.xcframework/$archive" "$expanded_source/ios/EditorCore.xcframework/$archive" "$archive expanded from rust/ios/EditorCore.xcframework.tar.xz"
   done
+  compare_copy "$source_root/rust/ios/EditorCore.xcframework.tar.xz" "$packed_root/rust/ios/EditorCore.xcframework.tar.xz" "rust/ios/EditorCore.xcframework.tar.xz"
 
   for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-    compare_copy "$source_root/rust/android/$abi/libeditor_core.so" "$packed_root/rust/android/$abi/libeditor_core.so" "rust/android/$abi/libeditor_core.so"
+    compare_copy "$source_root/rust/android/$abi/libeditor_core.so" "$expanded_source/rust/android/$abi/libeditor_core.so" "libeditor_core.so expanded from rust/android/$abi/libeditor_core.so.xz"
+    compare_copy "$source_root/rust/android/$abi/libeditor_core.so.xz" "$packed_root/rust/android/$abi/libeditor_core.so.xz" "rust/android/$abi/libeditor_core.so.xz"
   done
 }
 
@@ -250,6 +279,8 @@ validate_archive_architectures() {
   local extracted_objects_dir
   local load_commands
   local architecture_nm_output architecture_nm_errors architecture_nm_status unexpected_nm_lines
+  local uniffi_symbol_pattern foreign_symbol
+  uniffi_symbol_pattern="^_($(IFS='|'; printf '%s' "${UNIFFI_SYMBOL_PREFIXES[*]}"))"
 
   [[ -s "$archive_path" ]] || fail "$label archive is missing or empty"
   architecture_info="$(lipo -info "$archive_path" 2>&1)" || fail "$label is not a valid Mach-O archive: $architecture_info"
@@ -327,6 +358,8 @@ validate_archive_architectures() {
       [[ -z "$unexpected_nm_lines" ]] || fail "$label $architecture archive symbols cannot be read: $unexpected_nm_lines"
     fi
     validate_symbol_text "$label $architecture archive" "$architecture_nm_output"
+    foreign_symbol="$(printf '%s\n' "$architecture_nm_output" | awk 'NF == 3 { print $3 }' | grep -Ev "$uniffi_symbol_pattern" | head -n 1 || true)"
+    [[ -z "$foreign_symbol" ]] || fail "$label $architecture archive exports a symbol outside the UniFFI ABI: $foreign_symbol"
   done
 }
 
@@ -620,6 +653,8 @@ RUBY
       pod install --no-repo-update
   ) || fail "iOS consumer pod install failed"
   [[ -f "$ios_project/Podfile.lock" ]] || fail "CocoaPods did not produce Podfile.lock"
+  [[ -s "$packed_editor_dir/ios/EditorCore.xcframework/Info.plist" ]] || \
+    fail "iOS consumer pod install did not expand EditorCore.xcframework from its published archive"
   editor_pod_xcconfig="$ios_project/Pods/Target Support Files/ReactNativeProseEditor/ReactNativeProseEditor.debug.xcconfig"
   [[ -f "$editor_pod_xcconfig" ]] || \
     fail "iOS packed consumer did not generate ReactNativeProseEditor build settings"
@@ -847,14 +882,18 @@ extract_package_tarball() {
 validate_packed_package_root() {
   local root="$1"
   local ffi_header_count modulemap_count
+  local expanded_root
+  expanded_root="$(mktemp -d "$work_dir/expanded-packed-artifacts.XXXXXX")"
 
   validate_package_entries "$root"
-  node "$repo_root/scripts/tests/validate-table-package.mjs" "$root"
+  reject_uncompressed_native_binaries "$root"
+  expand_native_artifacts "$root" "$expanded_root"
+  node "$repo_root/scripts/tests/validate-table-package.mjs" "$root" "$expanded_root"
   "$repo_root/scripts/validate-android-rn076-consumer.sh" --validate-package-root "$root"
   validate_abi_root "$root"
-  validate_xcframework "$root/ios/EditorCore.xcframework" "$(ios_deployment_target "$root")"
+  validate_xcframework "$expanded_root/ios/EditorCore.xcframework" "$(ios_deployment_target "$root")"
   for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-    validate_android_library "$root/rust/android/$abi/libeditor_core.so" "$abi"
+    validate_android_library "$expanded_root/rust/android/$abi/libeditor_core.so" "$abi"
   done
 
   ffi_header_count="$(find "$root" -type f -name 'editor_coreFFI.h' | wc -l | tr -d '[:space:]')"
@@ -905,6 +944,7 @@ case "${1:-}" in
     ;;
   --validate-copies)
     [[ "$#" == "3" ]] || fail "usage: $0 --validate-copies SOURCE_ROOT PACKED_ROOT"
+    require_command tar; require_command python3
     validate_copies "$2" "$3"
     echo "Generated and native artifact copy validation passed."
     exit 0
@@ -950,7 +990,7 @@ case "${1:-}" in
   --validate-packed-tarball)
     [[ "$#" == "2" ]] || fail "usage: $0 --validate-packed-tarball TARBALL"
     require_command tar; require_command ruby; require_command pod; require_command plutil
-    require_command lipo; require_command file; require_command nm
+    require_command lipo; require_command file; require_command nm; require_command python3
     extract_package_tarball "$2"
     validate_packed_package_root "$package_dir"
     validate_packed_podspec "$package_dir"
@@ -971,6 +1011,7 @@ require_command plutil
 require_command lipo
 require_command file
 require_command nm
+require_command python3
 
 mkdir -p "$pack_cache_dir"
 echo "==> Packing the publishable npm artifact..."

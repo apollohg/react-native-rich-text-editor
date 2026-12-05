@@ -148,7 +148,7 @@ assert_rejected "$corrupt_member_fixture" "a nonempty archive with a corrupt obj
 
 supported_deployment_fixture="$fixture_root/supported deployment target.xcframework"
 cp -R "$repo_root/ios/EditorCore.xcframework" "$supported_deployment_fixture"
-printf 'int supported_deployment_target(void) { return 1; }\n' > "$fixture_root/supported-deployment.c"
+printf '__attribute__((used)) static int supported_deployment_target(void) { return 1; }\n' > "$fixture_root/supported-deployment.c"
 xcrun clang -target arm64-apple-ios16.4 -c "$fixture_root/supported-deployment.c" \
   -o "$fixture_root/supported-deployment.o"
 ar -qS "$supported_deployment_fixture/ios-arm64/libeditor_core.a" \
@@ -171,6 +171,12 @@ xcrun clang -target arm64-apple-ios16.4 -c "$fixture_root/unrelated.c" -o "$fixt
 ar -rcs "$fixture_root/unrelated.a" "$fixture_root/unrelated.o"
 cp "$fixture_root/unrelated.a" "$missing_symbol_fixture/ios-arm64/libeditor_core.a"
 assert_rejected "$missing_symbol_fixture" "an architecture-correct archive without structured-create symbols"
+
+foreign_export_fixture="$fixture_root/foreign export.xcframework"
+cp -R "$repo_root/ios/EditorCore.xcframework" "$foreign_export_fixture"
+cp "$fixture_root/unrelated.o" "$fixture_root/foreign-exported-symbol.o"
+ar -qS "$foreign_export_fixture/ios-arm64/libeditor_core.a" "$fixture_root/foreign-exported-symbol.o"
+assert_rejected "$foreign_export_fixture" "an archive exporting a symbol outside the UniFFI ABI"
 
 mixed_symbol_fixture="$fixture_root/mixed per-architecture symbols.xcframework"
 cp -R "$repo_root/ios/EditorCore.xcframework" "$mixed_symbol_fixture"

@@ -163,8 +163,9 @@
         "ios/Viewer/**/*",
         "ReactNativeProseEditor.podspec",
         "ios/editor_coreFFI",
-        "ios/EditorCore.xcframework",
-        "rust/android",
+        "rust/expand-ios-xcframework.sh",
+        "rust/ios/EditorCore.xcframework.tar.xz",
+        "rust/android/*/libeditor_core.so.xz",
         "rust/bindings/kotlin",
         "expo-module.config.json",
         "react-native.config.js"

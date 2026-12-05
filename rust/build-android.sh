@@ -70,6 +70,9 @@ for pair in "${TARGET_ABI_PAIRS[@]}"; do
     fi
 
     test -s "$OUT_DIR/$abi/$LIB_NAME"
+
+    python3 "$SCRIPT_DIR/xz-native-library.py" compress \
+        "$OUT_DIR/$abi/$LIB_NAME" "$OUT_DIR/$abi/$LIB_NAME.xz"
 done
 
 echo "==> Android build complete: $OUT_DIR/"

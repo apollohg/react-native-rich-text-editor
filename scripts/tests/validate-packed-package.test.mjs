@@ -10,6 +10,7 @@ const validator = join(repoRoot, "scripts", "validate-packed-package.sh");
 const rn076Validator = join(repoRoot, "scripts", "validate-android-rn076-consumer.sh");
 const checksumValidator = join(repoRoot, "scripts", "validate-uniffi-checksum-values.rb");
 const checksumManifest = join(repoRoot, "scripts", "package-abi-manifest.json");
+const xzNativeLibrary = join(repoRoot, "rust", "xz-native-library.py");
 const tableValidator = join(repoRoot, "scripts", "tests", "validate-table-package.mjs");
 const validatorSource = readFileSync(validator, "utf8");
 const packageManifest = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
@@ -100,6 +101,7 @@ function makeFixture(name) {
     "common/cpp",
     "rust/android",
     "rust/ios",
+    "rust/expand-ios-xcframework.sh",
     "rust/bindings/kotlin",
     "rust/bindings/swift",
   ]) {
@@ -168,12 +170,14 @@ function runTablePackageFixtures() {
     "ios/Generated_editor_core.swift", "android/src/main/java/com/apollohg/editor/tables",
     "rust/bindings/kotlin/uniffi/editor_core/editor_core.kt",
   ]) copyPath(repoRoot, fixture, path);
+  const expandedNativeBinaries = join(workDir, "table-package-expanded-native-binaries");
+  mkdirSync(expandedNativeBinaries, { recursive: true });
   const check = () => {
-    const result = spawnSync(process.execPath, [tableValidator, fixture], { cwd: repoRoot, encoding: "utf8" });
+    const result = spawnSync(process.execPath, [tableValidator, fixture, expandedNativeBinaries], { cwd: repoRoot, encoding: "utf8" });
     return { status: result.status, output: `${result.stdout}\n${result.stderr}` };
   };
-  const withMutation = (path, update, verify) => {
-    const target = join(fixture, path);
+  const withMutation = (root, path, update, verify) => {
+    const target = join(root, path);
     const original = existsSync(target) ? readFileSync(target) : null;
     mkdirSync(dirname(target), { recursive: true });
     try {
@@ -185,14 +189,15 @@ function runTablePackageFixtures() {
     } finally {
       if (original === null) {
         rmSync(target, { force: true });
-        for (let directory = dirname(target); directory !== fixture && readdirSync(directory).length === 0; directory = dirname(directory)) {
+        for (let directory = dirname(target); directory !== root && readdirSync(directory).length === 0; directory = dirname(directory)) {
           rmdirSync(directory);
         }
       } else writeFileSync(target, original);
     }
   };
-  const mutate = (name, path, update, expected) => withMutation(path, update, (result) => expectFailure(name, result, expected));
-  const accept = (name, path, update) => withMutation(path, update, (result) => expectPass(name, result));
+  const mutate = (name, path, update, expected, root = fixture) =>
+    withMutation(root, path, update, (result) => expectFailure(name, result, expected));
+  const accept = (name, path, update) => withMutation(fixture, path, update, (result) => expectPass(name, result));
   expectPass("table package baseline", check());
   mutate("table declaration export missing", "dist/index.d.ts",
     (value) => value.toString().replace(/\bTableCommand,?\s*/g, ""), /TableCommand/);
@@ -237,7 +242,8 @@ function runTablePackageFixtures() {
   mutate("test-only Swift peer export", "ios/Generated_editor_core.swift",
     (value) => `${value}\npublic func tableInteropPeer() {}\n`, /test-only.*peer|tableInteropPeer/);
   mutate("test-only native peer symbol", "rust/android/arm64-v8a/libeditor_core.so",
-    () => Buffer.from("\0_ZN11editor_core13table_interop5serve17h0123456789abcdefE\0"), /test-only.*peer|table_interop/);
+    () => Buffer.from("\0_ZN11editor_core13table_interop5serve17h0123456789abcdefE\0"), /test-only.*peer|table_interop/,
+    expandedNativeBinaries);
   expectPass("table package restored after negative cases", check());
 }
 
@@ -399,15 +405,22 @@ function runNativeParserBoundsFixtures() {
 
 function runWrongNativeChecksumFixture() {
   const wrongNativeChecksum = makeFixture("wrong-native-checksum");
+  const wrongLibrary = join(wrongNativeChecksum, "rust/android/x86_64/libeditor_core.so");
   replaceBytes(
-    join(wrongNativeChecksum, "rust/android/x86_64/libeditor_core.so"),
+    wrongLibrary,
     Buffer.from([0x66, 0xb8, 0x94, 0x38, 0xc3]),
     Buffer.from([0x66, 0xb8, 0x01, 0x00, 0xc3]),
   );
+  expectFailure(
+    "compressed Android library out of sync with its source library",
+    run("--validate-copies", wrongNativeChecksum, wrongNativeChecksum),
+    /copy mismatch: libeditor_core\.so expanded from rust\/android\/x86_64\/libeditor_core\.so\.xz/,
+  );
+  runFixtureCommand("python3", [xzNativeLibrary, "compress", wrongLibrary, `${wrongLibrary}.xz`]);
   expectPass("synchronized native copies", run("--validate-copies", wrongNativeChecksum, wrongNativeChecksum));
   expectFailure(
     "wrong native checksum value",
-    run("--validate-android-library", join(wrongNativeChecksum, "rust/android/x86_64/libeditor_core.so"), "x86_64"),
+    run("--validate-android-library", wrongLibrary, "x86_64"),
     /Android x86_64 library checksum mismatch for editor_v2_apply_command: expected 14484, found 1/,
   );
 }
@@ -472,8 +485,8 @@ function runAndroidConsumerFixture() {
   copyPath(repoRoot, unpackagedAndroid, "dist");
   replace(
     join(unpackagedAndroid, "android/build.gradle"),
-    '"${project.projectDir}/../rust/android"',
-    '"${project.projectDir}/../rust/android-disabled"',
+    "jniLibs.srcDirs = [expandedEditorCoreDirectory]",
+    "jniLibs.srcDirs = []",
   );
   expectFailure(
     "Gradle compiles Kotlin but omits native packaging",
@@ -508,14 +521,14 @@ function runRn076ConsumerFixtures() {
   );
   copyPath(repoRoot, root, "common/cpp");
 
-  const abiPath = join(root, "rust/android/x86_64/libeditor_core.so");
+  const abiPath = join(root, "rust/android/x86_64/libeditor_core.so.xz");
   rmSync(abiPath);
   expectFailure(
     "RN 0.76 consumer without every Rust ABI",
     runRn076Validator("--validate-package-root", root),
-    /RN 0\.76 package is missing rust\/android\/x86_64\/libeditor_core\.so/,
+    /RN 0\.76 package is missing rust\/android\/x86_64\/libeditor_core\.so\.xz/,
   );
-  copyPath(repoRoot, root, "rust/android/x86_64/libeditor_core.so");
+  copyPath(repoRoot, root, "rust/android/x86_64/libeditor_core.so.xz");
 
   const androidBuildPath = join(root, "android/build.gradle");
   const androidBuildSource = readFileSync(androidBuildPath, "utf8");
@@ -680,26 +693,38 @@ try {
 
     const staleIosBinary = makeFixture("stale-ios-binary");
     writeFileSync(
-      join(staleIosBinary, "ios/EditorCore.xcframework/ios-arm64/libeditor_core.a"),
+      join(staleIosBinary, "rust/ios/EditorCore.xcframework.tar.xz"),
       Buffer.from([0]),
       { flag: "a" },
     );
     expectFailure(
       "stale iOS binary",
       run("--validate-copies", repoRoot, staleIosBinary),
-      /copy mismatch: ios\/EditorCore\.xcframework\/ios-arm64\/libeditor_core\.a/,
+      /copy mismatch: rust\/ios\/EditorCore\.xcframework\.tar\.xz/,
     );
 
     const staleAndroidBinary = makeFixture("stale-android-binary");
     writeFileSync(
-      join(staleAndroidBinary, "rust/android/arm64-v8a/libeditor_core.so"),
+      join(staleAndroidBinary, "rust/android/arm64-v8a/libeditor_core.so.xz"),
       Buffer.from([0]),
       { flag: "a" },
     );
     expectFailure(
       "stale Android binary",
       run("--validate-copies", repoRoot, staleAndroidBinary),
-      /copy mismatch: rust\/android\/arm64-v8a\/libeditor_core\.so/,
+      /copy mismatch: rust\/android\/arm64-v8a\/libeditor_core\.so\.xz/,
+    );
+
+    const unsyncedIosWorkingCopy = makeFixture("unsynced-ios-working-copy");
+    writeFileSync(
+      join(unsyncedIosWorkingCopy, "ios/EditorCore.xcframework/ios-arm64/libeditor_core.a"),
+      Buffer.from([0]),
+      { flag: "a" },
+    );
+    expectFailure(
+      "iOS working copy out of sync with the built XCFramework",
+      run("--validate-copies", unsyncedIosWorkingCopy, unsyncedIosWorkingCopy),
+      /copy mismatch: ios\/EditorCore\.xcframework\/ios-arm64\/libeditor_core\.a/,
     );
 
     runWrongNativeChecksumFixture();
