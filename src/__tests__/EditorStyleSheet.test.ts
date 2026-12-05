@@ -235,6 +235,21 @@ describe('EditorStyleSheet', () => {
         });
     });
 
+    it('serializes highlight mark styles and rules', () => {
+        expect(
+            JSON.parse(
+                serializeEditorTheme({
+                    highlight: { backgroundColor: 'yellow', color: 'black' },
+                    rules: [ { path: [ 'blockquote', 'highlight' ], style: { backgroundColor: 'red' } } ],
+                })!
+            )
+        ).toEqual({
+            version: 1,
+            styles: { highlight: { backgroundColor: '#ffff00ff', color: '#000000ff' } },
+            rules: [ { path: [ 'blockquote', 'highlight' ], style: { backgroundColor: '#ff0000ff' } } ],
+        });
+    });
+
     it('normalizes alpha colors and numeric font weights', () => {
         expect(
             styles({ codeBlock: { color: 'rgba(10, 20, 30, 0.5)', fontWeight: 600 } }).codeBlock

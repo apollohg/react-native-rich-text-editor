@@ -390,6 +390,8 @@ internal fun renderedTextMatches(left: CharSequence?, right: CharSequence): Bool
 
                 is EditorResolvedTextSpan -> span.style to span.density
 
+                is EditorScriptSpan -> span.position
+
                 else -> return null
             }
             SpanValue(

@@ -19,7 +19,7 @@ struct EditorStyleSheet {
             "content", "text", "paragraph", "h1", "h2", "h3", "h4", "h5", "h6",
             "blockquote", "codeBlock", "bulletList", "orderedList", "taskList", "listItem",
             "taskItem", "listMarker", "taskCheckbox", "horizontalRule", "image", "link",
-            "inlineCode", "bold", "italic", "underline", "strike", "mention", "placeholder"
+            "inlineCode", "bold", "italic", "underline", "strike", highlightMark, "mention", "placeholder"
         ]
         return (value as? [Any] ?? []).compactMap { entry in
             guard let entry = entry as? [String: Any],
@@ -125,16 +125,46 @@ struct EditorStyleSheet {
     }
 
     static let textStyleMark = "textStyle"
+    static let fontMark = "font"
     static let textColorAttribute = "color"
+    static let highlightMark = "highlight"
+    static let defaultHighlightColor = "#ffff00ff"
+    private static let textColorMarkAttribute = "textColor"
+    private static let backgroundColorAttribute = "backgroundColor"
+    private static let foregroundMarks: Set<String> = ["textColor", "color", "foregroundColor"]
+    private static let backgroundMarks: Set<String> = [highlightMark, "backgroundColor"]
+    private static let scriptScale: CGFloat = 0.75
+    private static let scriptBaselineOffsets: [String: CGFloat] = ["superscript": 0.35, "subscript": -0.2]
 
-    static func explicitTextColor(_ marks: [Any]) -> UIColor? {
-        for case let mark as [String: Any] in marks where mark["type"] as? String == textStyleMark {
-            if let color = EditorTheme.color(from: mark[textColorAttribute]) { return color }
+    static func applyMarkAppearance(_ marks: [Any], to attributes: inout [NSAttributedString.Key: Any], bareHighlightColor: UIColor?) {
+        var background: UIColor?
+        var hasBareHighlight = false
+        var scriptBaselineOffset: CGFloat?
+        for mark in marks {
+            let values = mark as? [String: Any] ?? [:]
+            guard let type = (mark as? String) ?? values["type"] as? String else { continue }
+            if foregroundMarks.contains(type) {
+                if let color = EditorTheme.color(from: values[textColorAttribute] ?? values[textColorMarkAttribute]) { attributes[.foregroundColor] = color }
+            } else if type == textStyleMark || type == fontMark {
+                if let color = EditorTheme.color(from: values[textColorAttribute]) { attributes[.foregroundColor] = color }
+            } else if backgroundMarks.contains(type) {
+                if let color = EditorTheme.color(from: values[textColorAttribute] ?? values[backgroundColorAttribute]) {
+                    background = color
+                } else if type == highlightMark {
+                    hasBareHighlight = true
+                }
+            } else if let offset = scriptBaselineOffsets[type] {
+                scriptBaselineOffset = offset
+            }
         }
-        return nil
+        if let color = background ?? (hasBareHighlight ? bareHighlightColor : nil) { attributes[.backgroundColor] = color }
+        if let scriptBaselineOffset, let font = attributes[.font] as? UIFont {
+            attributes[.font] = font.withSize(font.pointSize * scriptScale)
+            attributes[.baselineOffset] = font.pointSize * scriptBaselineOffset
+        }
     }
 
-    private static let inlineMarkNames = ["inlineCode", "bold", "italic", "link", "underline", "strike"]
+    private static let inlineMarkNames = ["inlineCode", "bold", "italic", "link", "underline", "strike", highlightMark]
 
     func inlineAttributes(_ marks: [Any], base: [NSAttributedString.Key: Any], scale: CGFloat = 1, ancestors: [String] = []) -> [NSAttributedString.Key: Any] {
         var attributes = base
@@ -154,6 +184,7 @@ struct EditorStyleSheet {
             case "link": values = ["color": "#007affff", "textDecorationLine": "underline"]
             case "underline": values = ["textDecorationLine": "underline"]
             case "strike": values = ["textDecorationLine": "line-through"]
+            case Self.highlightMark: values = ["backgroundColor": Self.defaultHighlightColor]
             default: break
             }
             values.merge(resolvedValues(name, ancestors: ancestors)) { _, new in new }
@@ -162,7 +193,6 @@ struct EditorStyleSheet {
                 attributes[RenderBridgeAttributes.linkHref] = href
             }
         }
-        if let color = Self.explicitTextColor(marks) { attributes[.foregroundColor] = color }
         return attributes
     }
 

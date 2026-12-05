@@ -49,9 +49,7 @@ internal fun RenderBridge.appendStyledText(
 
     if (start == end) return
 
-    val explicitColor = marks.filterIsInstance<JSONObject>().firstOrNull {
-        it.optString("type") == TEXT_STYLE_MARK
-    }?.let { parseColor(it.optNullableString(TEXT_COLOR_ATTRIBUTE)) }
+    val appearance = editorMarkAppearance(marks)
 
     theme?.styleSheet?.let { sheet ->
         val node = blockStack.lastOrNull()?.nodeType ?: "paragraph"
@@ -73,13 +71,21 @@ internal fun RenderBridge.appendStyledText(
                 EditorTextStyle(
                     fontSize = baseFontSize / theme.fontDensity(density),
                     color = textColor
-                ).mergedWith(style).mergedWith(EditorTextStyle(color = explicitColor)),
+                ).mergedWith(style).mergedWith(
+                    EditorTextStyle(
+                        color = appearance.color,
+                        backgroundColor = appearance.background(null)
+                    )
+                ),
                 theme.fontDensity(density)
             ),
             start,
             end,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
+        appearance.scriptSpan()?.let {
+            builder.setSpan(it, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         marks.filterIsInstance<JSONObject>().firstOrNull {
             it.optString("type") == "link"
         }?.optNullableString("href")?.let {
@@ -145,7 +151,7 @@ internal fun RenderBridge.appendStyledText(
         ?: linkTheme?.asTextStyle()
     val resolvedTextSize =
         effectiveTextStyle?.fontSize?.times(theme.fontDensity(density)) ?: baseFontSize
-    val resolvedTextColor = explicitColor ?: if (isLink) {
+    val resolvedTextColor = appearance.color ?: if (isLink) {
         effectiveTextStyle?.color ?: LayoutConstants.DEFAULT_LINK_COLOR
     } else {
         effectiveTextStyle?.color ?: textColor
@@ -245,10 +251,27 @@ internal fun RenderBridge.appendStyledText(
         }
     }
 
+    appearance.background(DEFAULT_HIGHLIGHT_COLOR)?.let {
+        builder.setSpan(BackgroundColorSpan(it), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    appearance.scriptSpan()?.let {
+        builder.setSpan(it, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
     if (applyBlockSpans) {
         applyBlockStyle(builder, start, end, blockStack, pendingLeadingMargins, theme, density)
     }
 }
+
+private fun editorMarkAppearance(marks: List<Any>): EditorMarkAppearance = EditorMarkAppearance.of(
+    marks.mapNotNull {
+        when (it) {
+            is String -> it to null
+            is JSONObject -> it.optString("type") to it
+            else -> null
+        }
+    }
+)
 
 /**
  * Append a void inline element (e.g. hardBreak) to the builder.

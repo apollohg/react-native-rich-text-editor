@@ -19,18 +19,19 @@ import android.text.style.MetricAffectingSpan
 import android.text.style.ReplacementSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.UnderlineSpan
+import com.apollohg.editor.DEFAULT_HIGHLIGHT_COLOR
 import com.apollohg.editor.EditorBoxStyle
 import com.apollohg.editor.EditorEdges
 import com.apollohg.editor.EditorLinkTheme
+import com.apollohg.editor.EditorMarkAppearance
 import com.apollohg.editor.EditorMentionTheme
 import com.apollohg.editor.EditorResolvedTextSpan
 import com.apollohg.editor.EditorTextStyle
+import com.apollohg.editor.FONT_MARK
 import com.apollohg.editor.OrderedListMarkerFormatter
 import com.apollohg.editor.ProseViewerError
-import com.apollohg.editor.TEXT_COLOR_ATTRIBUTE
 import com.apollohg.editor.TEXT_STYLE_MARK
 import com.apollohg.editor.applyPhysicalTextAlignment
-import com.apollohg.editor.parseColor
 import com.apollohg.editor.tables.PreparedTableCellContent
 import com.apollohg.editor.tables.TableCellPreparationWorker
 import com.apollohg.editor.tables.TableGridRecord
@@ -2601,7 +2602,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         theme.sourceTheme?.styleSheet?.let { sheet ->
             var resolved = base.resolvedStyle ?: EditorTextStyle()
             val active = marks.map { com.apollohg.editor.canonicalMark(it.markType) }.toSet()
-            listOf("inlineCode", "bold", "italic", "link", "underline", "strike").filter {
+            com.apollohg.editor.STYLED_INLINE_MARKS.filter {
                 it in
                     active
             }.forEach {
@@ -2610,40 +2611,32 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                         com.apollohg.editor.semanticText(it)
                     ).mergedWith(sheet.resolveElement(it, ancestors)?.text)
             }
-            marks.forEach { mark ->
-                val attrs = runCatching { org.json.JSONObject(mark.attrsJson) }.getOrNull()
-                val override = when (mark.markType) {
-                    "textColor", "color", "foregroundColor" -> EditorTextStyle(
-                        color = parseColor(
-                            attrs?.optionalString("color") ?: attrs?.optionalString("textColor")
-                        )
-                    )
-
-                    "highlight", "backgroundColor" -> EditorTextStyle(
-                        backgroundColor = parseColor(
-                            attrs?.optionalString(
-                                "color"
-                            ) ?: attrs?.optionalString("backgroundColor")
-                        )
-                    )
-
-                    TEXT_STYLE_MARK, "font" -> EditorTextStyle(
-                        color = parseColor(attrs?.optionalString(TEXT_COLOR_ATTRIBUTE)),
+            marks.filter { it.markType == TEXT_STYLE_MARK || it.markType == FONT_MARK }.forEach {
+                val attrs = runCatching { org.json.JSONObject(it.attrsJson) }.getOrNull()
+                resolved = resolved.mergedWith(
+                    EditorTextStyle(
                         fontFamily = attrs?.optionalString("fontFamily"),
                         fontSize = attrs?.optDouble("fontSize", Double.NaN)?.takeIf {
                             it.isFinite() &&
                                 it > 0
                         }?.toFloat()
                     )
-
-                    else -> null
-                }
-                resolved = resolved.mergedWith(override)
+                )
             }
-            return listOf(EditorResolvedTextSpan(resolved, theme.fontDensity))
+            val appearance = viewerMarkAppearance(marks)
+            resolved = resolved.mergedWith(
+                EditorTextStyle(
+                    color = appearance.color,
+                    backgroundColor = appearance.background(null)
+                )
+            )
+            return listOfNotNull(
+                EditorResolvedTextSpan(resolved, theme.fontDensity),
+                appearance.scriptSpan()
+            )
         }
-        var explicitColor: Int? = null
-        var background: Int? = null
+        val appearance = viewerMarkAppearance(marks)
+        var linkBackground: Int? = null
         var underline = false
         var bold = false
         var italic = false
@@ -2670,27 +2663,10 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                     hasLink = true
                     link = theme.link
                     underline = underline || (theme.link?.underline ?: true)
-                    background = theme.link?.backgroundColor ?: background
+                    linkBackground = theme.link?.backgroundColor ?: linkBackground
                 }
 
-                "textColor", "color", "foregroundColor" ->
-                    explicitColor =
-                        parseColor(
-                            attrs?.optionalString("color") ?: attrs?.optionalString("textColor")
-                        )
-                            ?: explicitColor
-
-                "highlight", "backgroundColor" ->
-                    background =
-                        parseColor(
-                            attrs?.optionalString("color")
-                                ?: attrs?.optionalString("backgroundColor")
-                        )
-                            ?: background
-
-                TEXT_STYLE_MARK, "font" -> {
-                    explicitColor = parseColor(attrs?.optionalString(TEXT_COLOR_ATTRIBUTE))
-                        ?: explicitColor
+                TEXT_STYLE_MARK, FONT_MARK -> {
                     family = attrs?.optionalString("fontFamily") ?: family
                     size =
                         attrs?.optDouble("fontSize", Double.NaN)?.takeIf {
@@ -2736,15 +2712,26 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         val result = mutableListOf<Any>(ResolvedTextStyleSpan(resolved.typeface, resolved.sizePx))
         result +=
             ForegroundColorSpan(
-                explicitColor ?: if (hasLink) link?.color ?: 0xFF007AFF.toInt() else base.color
+                appearance.color ?: if (hasLink) link?.color ?: 0xFF007AFF.toInt() else base.color
             )
-        background?.let { result += BackgroundColorSpan(it) }
+        (appearance.background(DEFAULT_HIGHLIGHT_COLOR) ?: linkBackground)?.let {
+            result += BackgroundColorSpan(it)
+        }
         if (underline) result += UnderlineSpan()
         // Android shapes this with the run's resolved foreground and visual bidi
         // order, unlike manually derived logical-horizontal strike rectangles.
         if (strike) result += StrikethroughSpan()
+        appearance.scriptSpan()?.let { result += it }
         return result
     }
+
+    private fun viewerMarkAppearance(
+        marks: List<uniffi.editor_core.FfiViewerMark>
+    ): EditorMarkAppearance = EditorMarkAppearance.of(
+        marks.map {
+            it.markType to runCatching { org.json.JSONObject(it.attrsJson) }.getOrNull()
+        }
+    )
 
     private fun ViewerDocument.plainCellMeasurementText(theme: PreparedProseTheme): String? {
         if (!theme.supportsPlainCellMeasurement) return null

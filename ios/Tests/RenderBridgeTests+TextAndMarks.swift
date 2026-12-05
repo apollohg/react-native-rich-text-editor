@@ -27,6 +27,60 @@ extension RenderBridgeTests {
         }
     }
 
+    func testColorAndHighlightMarksPaintTheirAttributeColors() throws {
+        let color = "#12345680"
+        let highlight = "#ff00ffff"
+        for (name, theme) in markAppearanceThemes {
+            for mark: [String: Any] in [["type": "textColor", "color": color], ["type": "color", "textColor": color], ["type": "foregroundColor", "color": color]] {
+                let attrs = RenderBridge.attributesForMarks([mark], baseFont: baseFont, textColor: textColor, theme: theme)
+                XCTAssertEqual(attrs[.foregroundColor] as? UIColor, EditorTheme.color(from: color), "\(name): \(mark)")
+            }
+            for mark: [String: Any] in [["type": "highlight", "color": highlight], ["type": "backgroundColor", "backgroundColor": highlight]] {
+                let attrs = RenderBridge.attributesForMarks([mark], baseFont: baseFont, textColor: textColor, theme: theme)
+                let plain = RenderBridge.attributesForMarks(["bold"], baseFont: baseFont, textColor: textColor, theme: theme)
+                XCTAssertEqual(attrs[.backgroundColor] as? UIColor, EditorTheme.color(from: highlight), "\(name): \(mark)")
+                XCTAssertEqual(attrs[.foregroundColor] as? UIColor, plain[.foregroundColor] as? UIColor, "\(name): \(mark) leaves the foreground alone")
+            }
+        }
+    }
+
+    func testHighlightWithoutColorPaintsTheDefaultOrStyleSheetHighlight() throws {
+        let defaultHighlight = EditorTheme.color(from: "#ffff00ff")
+        for (name, theme) in markAppearanceThemes {
+            for mark: Any in ["highlight", ["type": "highlight", "color": NSNull()]] {
+                let attrs = RenderBridge.attributesForMarks([mark], baseFont: baseFont, textColor: textColor, theme: theme)
+                XCTAssertEqual(attrs[.backgroundColor] as? UIColor, defaultHighlight, "\(name): \(mark)")
+            }
+        }
+        let styled = EditorTheme(dictionary: ["version": 1, "styles": ["highlight": ["backgroundColor": "#ff00ffff", "color": "#12345680"]]])
+        let bare = RenderBridge.attributesForMarks(["highlight"], baseFont: baseFont, textColor: textColor, theme: styled)
+        XCTAssertEqual(bare[.backgroundColor] as? UIColor, EditorTheme.color(from: "#ff00ffff"), "stylesheet highlight background")
+        XCTAssertEqual(bare[.foregroundColor] as? UIColor, EditorTheme.color(from: "#12345680"), "stylesheet highlight foreground")
+        let explicit = RenderBridge.attributesForMarks([["type": "highlight", "color": "#00ff00ff"]], baseFont: baseFont, textColor: textColor, theme: styled)
+        XCTAssertEqual(explicit[.backgroundColor] as? UIColor, EditorTheme.color(from: "#00ff00ff"), "the mark color beats the stylesheet")
+    }
+
+    func testSuperscriptAndSubscriptShrinkTextAndShiftItsBaseline() throws {
+        for (name, theme) in markAppearanceThemes {
+            let plain = RenderBridge.attributesForMarks(["bold"], baseFont: baseFont, textColor: textColor, theme: theme)
+            let plainSize = try XCTUnwrap(plain[.font] as? UIFont).pointSize
+            XCTAssertNil(plain[.baselineOffset], "\(name): plain baseline")
+            var offsets: [String: CGFloat] = [:]
+            for mark in ["superscript", "subscript"] {
+                let attrs = RenderBridge.attributesForMarks([mark], baseFont: baseFont, textColor: textColor, theme: theme)
+                let font = try XCTUnwrap(attrs[.font] as? UIFont, "\(name): \(mark) font")
+                XCTAssertEqual(font.pointSize, plainSize * 0.75, accuracy: 0.01, "\(name): \(mark) size is three quarters of \(plainSize)")
+                offsets[mark] = try XCTUnwrap(attrs[.baselineOffset] as? CGFloat, "\(name): \(mark) baseline offset")
+            }
+            XCTAssertGreaterThan(offsets["superscript"] ?? 0, 0, "\(name): superscript rises")
+            XCTAssertLessThan(offsets["subscript"] ?? 0, 0, "\(name): subscript drops")
+        }
+    }
+
+    private var markAppearanceThemes: [(String, EditorTheme?)] {
+        [("legacy", nil), ("stylesheet", EditorTheme(dictionary: ["version": 1, "styles": ["paragraph": ["color": "#008000ff"]]]))]
+    }
+
     func testTextStyleColorSurvivesTableCellElementConversion() throws {
         let color = "#12345680"
         let elements: [FfiViewerElement] = [

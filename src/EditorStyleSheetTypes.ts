@@ -152,6 +152,7 @@ export interface EditorStyleMap {
     italic: EditorInlineStyle;
     underline: EditorInlineStyle;
     strike: EditorInlineStyle;
+    highlight: EditorInlineStyle;
     mention: EditorMentionStyle;
     placeholder: EditorTypographyStyle;
 }

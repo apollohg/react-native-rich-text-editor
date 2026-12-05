@@ -20,7 +20,9 @@ extension RenderBridge {
         theme: EditorTheme? = nil
     ) -> [NSAttributedString.Key: Any] {
         if let sheet = theme?.styleSheet {
-            return sheet.inlineAttributes(marks, base: defaultAttributes(baseFont: baseFont, textColor: textColor), scale: EditorTheme.fontScale(of: theme))
+            var attrs = sheet.inlineAttributes(marks, base: defaultAttributes(baseFont: baseFont, textColor: textColor), scale: EditorTheme.fontScale(of: theme))
+            EditorStyleSheet.applyMarkAppearance(marks, to: &attrs, bareHighlightColor: nil)
+            return attrs
         }
         var attrs = defaultAttributes(baseFont: baseFont, textColor: textColor)
 
@@ -85,7 +87,7 @@ extension RenderBridge {
             attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
         }
         attrs[.font] = resolvedFont
-        if let color = EditorStyleSheet.explicitTextColor(marks) { attrs[.foregroundColor] = color }
+        EditorStyleSheet.applyMarkAppearance(marks, to: &attrs, bareHighlightColor: EditorTheme.color(from: EditorStyleSheet.defaultHighlightColor))
         return attrs
     }
 

@@ -207,6 +207,7 @@ internal fun EditorEditText.cloneOptimisticInlineSpan(span: Any): Any? = when (s
     is StyleSpan -> StyleSpan(span.style)
     is UnderlineSpan -> UnderlineSpan()
     is StrikethroughSpan -> StrikethroughSpan()
+    is EditorScriptSpan -> EditorScriptSpan(span.position)
     else -> null
 }
 

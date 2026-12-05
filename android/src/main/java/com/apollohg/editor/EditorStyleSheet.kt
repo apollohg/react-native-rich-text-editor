@@ -153,7 +153,7 @@ class EditorStyleSheet private constructor(
                 result.mergedWith(EditorTextStyle.fromJson(it.style)?.copy(backgroundColor = null))
         }
         val active = marks.map(::canonicalMark).toSet()
-        listOf("inlineCode", "bold", "italic", "link", "underline", "strike").filter {
+        STYLED_INLINE_MARKS.filter {
             it in active
         }.forEach {
             result = result.mergedWith(semanticText(it)).mergedWith(this[it]?.text)
@@ -346,8 +346,11 @@ private val STYLE_NAMES = setOf(
     "content", "text", "paragraph", "h1", "h2", "h3", "h4", "h5", "h6",
     "blockquote", "codeBlock", "bulletList", "orderedList", "taskList", "listItem",
     "taskItem", "listMarker", "taskCheckbox", "horizontalRule", "image", "link",
-    "inlineCode", "bold", "italic", "underline", "strike", "mention", "placeholder"
+    "inlineCode", "bold", "italic", "underline", "strike", HIGHLIGHT_MARK, "mention", "placeholder"
 )
+
+internal val STYLED_INLINE_MARKS =
+    listOf("inlineCode", "bold", "italic", "link", "underline", "strike", HIGHLIGHT_MARK)
 
 private fun EditorElementStyle.overlaidWith(
     other: EditorElementStyle,
@@ -494,6 +497,8 @@ internal fun semanticText(name: String): EditorTextStyle = when (name) {
     "underline" -> EditorTextStyle(textDecorationLine = "underline")
 
     "strike" -> EditorTextStyle(textDecorationLine = "line-through")
+
+    HIGHLIGHT_MARK -> EditorTextStyle(backgroundColor = DEFAULT_HIGHLIGHT_COLOR)
 
     else -> EditorTextStyle()
 }

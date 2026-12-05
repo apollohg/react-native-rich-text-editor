@@ -31,6 +31,56 @@ final class PreparedProseRenderingTests: XCTestCase {
             }
         }
     }
+    func testViewerHighlightWithoutColorPaintsTheDefaultOrStyleSheetHighlight() throws {
+        let engine = CoreTextProseLayoutEngine()
+        let bare = FfiViewerMark(markType: "highlight", attrsJson: "{\"color\":null}")
+        for themeJSON in markAppearanceThemes {
+            let theme = PreparedProseTheme.resolve(themeJSON: themeJSON)
+            let attrs = engine.attributes(for: [bare], paint: theme.text, theme: theme, warningSemanticGeneration: "mark-appearance-test", ancestors: ["paragraph"])
+            XCTAssertEqual(try coreTextBackground(attrs), EditorTheme.color(from: "#ffff00ff"), "\(themeJSON ?? "legacy"): bare highlight")
+        }
+        let styledJSON = "{\"version\":1,\"styles\":{\"highlight\":{\"backgroundColor\":\"#ff00ffff\"}}}"
+        let styled = PreparedProseTheme.resolve(themeJSON: styledJSON)
+        let stylesheet = engine.attributes(for: [bare], paint: styled.text, theme: styled, warningSemanticGeneration: "mark-appearance-test", ancestors: ["paragraph"])
+        XCTAssertEqual(try coreTextBackground(stylesheet), EditorTheme.color(from: "#ff00ffff"), "stylesheet highlight background")
+        let explicit = engine.attributes(for: [FfiViewerMark(markType: "highlight", attrsJson: "{\"color\":\"#00ff00ff\"}")], paint: styled.text, theme: styled, warningSemanticGeneration: "mark-appearance-test", ancestors: ["paragraph"])
+        XCTAssertEqual(try coreTextBackground(explicit), EditorTheme.color(from: "#00ff00ff"), "the mark color beats the stylesheet")
+    }
+
+    func testViewerSuperscriptAndSubscriptShrinkTextAndRaiseOrLowerGlyphs() throws {
+        let marks = ["bold", "superscript", "subscript"]
+        let source = FixtureSource.json(#"{"type":"doc","content":[{"type":"paragraph","content":["# + marks.map { #"{"type":"text","text":"x","marks":[{"type":"\#($0)"}]}"# }.joined(separator: ",") + #"]}]}"#)
+        for themeJSON in markAppearanceThemes {
+            try withCompiledDocument(source: source, configJSON: Fixture.scriptConfig) { document in
+                let layout = try prepare(document, themeJSON: themeJSON)
+                let line = try XCTUnwrap(layout.blocks.flatMap(\.fragments).compactMap(\.line).first)
+                let runs = coreTextRuns(line)
+                XCTAssertEqual(runs.count, marks.count, "\(themeJSON ?? "legacy"): one run per mark")
+                let plainSize = CTFontGetSize(try font(runs[0]))
+                var baselines: [String: CGFloat] = [:]
+                for (mark, run) in zip(marks, runs) {
+                    var position = CGPoint.zero
+                    CTRunGetPositions(run, CFRange(location: 0, length: 1), &position)
+                    baselines[mark] = position.y
+                    if mark != "bold" {
+                        XCTAssertEqual(CTFontGetSize(try font(run)), plainSize * 0.75, accuracy: 0.01, "\(themeJSON ?? "legacy"): \(mark) size is three quarters of \(plainSize)")
+                    }
+                }
+                XCTAssertGreaterThan(baselines["superscript"] ?? 0, baselines["bold"] ?? 0, "\(themeJSON ?? "legacy"): superscript rises, baselines=\(baselines)")
+                XCTAssertLessThan(baselines["subscript"] ?? 0, baselines["bold"] ?? 0, "\(themeJSON ?? "legacy"): subscript drops, baselines=\(baselines)")
+            }
+        }
+    }
+
+    private var markAppearanceThemes: [String?] {
+        [nil, "{\"version\":1,\"styles\":{\"paragraph\":{\"color\":\"#008000ff\"}}}"]
+    }
+
+    private func coreTextBackground(_ attributes: [NSAttributedString.Key: Any]) throws -> UIColor? {
+        guard let value = attributes[kCTBackgroundColorAttributeName as NSAttributedString.Key] else { return nil }
+        return UIColor(cgColor: try unwrapCoreTextAttribute(value, as: CGColor.self))
+    }
+
     func testCompilerBackedNestedTablesRetainFlatRecords() throws {
         let source = #"{"type":"doc","content":[{"type":"table","content":[{"type":"table_row","content":[{"type":"table_cell","content":[{"type":"table","content":[{"type":"table_row","content":[{"type":"table_cell","content":[{"type":"paragraph","content":[{"type":"text","text":"nested"}]}]}]}]}]}]}]}]}"#
         try withCompiledDocument(source: .json(source), configJSON: Self.tableConfig) { document in
@@ -941,6 +991,7 @@ private struct Fixture {
 
     static let markSource = FixtureSource.json(##"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"bold","marks":[{"type":"bold"}]},{"type":"text","text":"italic","marks":[{"type":"italic"}]},{"type":"text","text":"under","marks":[{"type":"underline"}]},{"type":"text","text":"strike","marks":[{"type":"strike"}]},{"type":"text","text":"code","marks":[{"type":"code"}]},{"type":"text","text":"link","marks":[{"type":"link","attrs":{"href":"https://example.test"}}]},{"type":"text","text":"red","marks":[{"type":"textColor","attrs":{"color":"#FF0000"}}]},{"type":"text","text":"link-color","marks":[{"type":"link","attrs":{"href":"https://example.test"}},{"type":"textColor","attrs":{"color":"#00AA00"}}]},{"type":"text","text":"highlight","marks":[{"type":"highlight","attrs":{"color":"#FFF176"}}]},{"type":"text","text":"sized","marks":[{"type":"textStyle","attrs":{"fontFamily":"Courier","fontSize":19}}]},{"type":"text","text":"combo","marks":[{"type":"code"},{"type":"bold"},{"type":"italic"},{"type":"textStyle","attrs":{"fontFamily":"monospace","fontSize":19}}]}]}]}"##)
     static let edgeSource = FixtureSource.json(#"{"type":"doc","content":[{"type":"blockquote","content":[{"type":"codeBlock","content":[{"type":"text","text":"nested code"}]},{"type":"orderedList","attrs":{"start":9999},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"marker"}]}]}]}]}]}"#)
+    static let scriptConfig = #"{"schema":{"nodes":[{"name":"doc","content":"block+","role":"doc"},{"name":"paragraph","content":"inline*","group":"block","role":"textBlock"},{"name":"text","group":"inline","role":"text"}],"marks":[{"name":"bold"},{"name":"superscript"},{"name":"subscript"}]},"initialization":{"type":"localEmpty"}}"#
     static let markFixture = Fixture(name: "every mark", source: markSource, configJSON: customConfig, expectedKinds: [.text], assertDocument: { _ in true })
     static let edgeFixture = Fixture(name: "nested code blockquote edge", source: edgeSource, configJSON: customConfig, expectedKinds: [.text, .marker, .border, .background], assertDocument: { _ in true })
     static let multiBlockList = Fixture(

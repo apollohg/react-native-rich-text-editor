@@ -70,6 +70,7 @@ const fields: Record<keyof EditorStyleMap, readonly string[]> = {
     italic: inline,
     underline: inline,
     strike: inline,
+    highlight: inline,
     mention: [ ...inline, ...border, ...spacing('padding') ],
     placeholder: typography,
 };

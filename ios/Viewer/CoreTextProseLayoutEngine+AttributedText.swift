@@ -207,33 +207,24 @@ extension CoreTextProseLayoutEngine {
     }
 
     func attributes(for marks: [FfiViewerMark], paint: PreparedTextPaint, theme: PreparedProseTheme, warningSemanticGeneration: String, ancestors: [String] = []) -> [NSAttributedString.Key: Any] {
+        let markValues: [Any] = marks.map { mark in
+            var values = jsonDictionary(mark.attrsJson)
+            values["type"] = mark.markType
+            return values
+        }
         if let sheet = theme.styleSheet {
             var base: [NSAttributedString.Key: Any] = [.font: paint.font, .foregroundColor: paint.color]
             EditorStyleSheet.applyText(paint.textValues, to: &base, scale: theme.fontScale)
-            let markValues: [Any] = marks.map { mark in
-                var values = jsonDictionary(mark.attrsJson)
-                values["type"] = mark.markType
-                return values
-            }
             var resolved = sheet.inlineAttributes(markValues, base: base, scale: theme.fontScale, ancestors: ancestors)
-            for mark in marks {
-                let values = jsonDictionary(mark.attrsJson)
-                switch mark.markType {
-                case "textColor", "color", "foregroundColor":
-                    if let color = EditorTheme.color(from: values["color"] ?? values["textColor"]) { resolved[.foregroundColor] = color }
-                case "highlight", "backgroundColor":
-                    if let color = EditorTheme.color(from: values["color"] ?? values["backgroundColor"]) { resolved[.backgroundColor] = color }
-                case "textStyle", "font": EditorStyleSheet.applyText(values, to: &resolved, scale: theme.fontScale)
-                default: break
-                }
+            for mark in marks where mark.markType == EditorStyleSheet.textStyleMark || mark.markType == EditorStyleSheet.fontMark {
+                EditorStyleSheet.applyText(jsonDictionary(mark.attrsJson), to: &resolved, scale: theme.fontScale)
             }
-            if let color = EditorStyleSheet.explicitTextColor(markValues) { resolved[.foregroundColor] = color }
+            EditorStyleSheet.applyMarkAppearance(markValues, to: &resolved, bareHighlightColor: nil)
             return coreTextAttributes(resolved)
         }
         if marks.isEmpty && paint.textValues.isEmpty { return baseAttributes(paint) }
         var linkTheme: EditorLinkTheme?
-        var explicitForeground: UIColor?
-        var background: UIColor?
+        var linkBackground: UIColor?
         var fontFamily: String?
         var fontSize: CGFloat?
         var underline = false
@@ -253,16 +244,9 @@ extension CoreTextProseLayoutEngine {
             case "link":
                 hasLink = true
                 linkTheme = theme.link
-                if let linkBackground = theme.link?.backgroundColor { background = linkBackground }
+                linkBackground = theme.link?.backgroundColor ?? linkBackground
                 underline = underline || (theme.link?.underline ?? true)
-            case "textColor", "color", "foregroundColor":
-                explicitForeground = EditorTheme.color(from: values["color"] ?? values["textColor"]) ?? explicitForeground
-            case "highlight", "backgroundColor":
-                background = EditorTheme.color(from: values["color"] ?? values["backgroundColor"]) ?? background
-            case EditorStyleSheet.textStyleMark, "font":
-                if mark.markType == EditorStyleSheet.textStyleMark {
-                    explicitForeground = EditorTheme.color(from: values[EditorStyleSheet.textColorAttribute]) ?? explicitForeground
-                }
+            case EditorStyleSheet.textStyleMark, EditorStyleSheet.fontMark:
                 if let family = values["fontFamily"] as? String, !family.isEmpty { fontFamily = family }
                 if let markedSize = (values["fontSize"] as? NSNumber).map({ CGFloat(truncating: $0) }), markedSize.isFinite, markedSize > 0 {
                     fontSize = markedSize
@@ -310,12 +294,15 @@ extension CoreTextProseLayoutEngine {
             )
         }
         var attributes = baseAttributes(paint)
+        var appearance: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: hasLink ? linkTheme?.color ?? UIColor.systemBlue : paint.color
+        ]
+        if let linkBackground { appearance[.backgroundColor] = linkBackground }
         // An explicit text-color mark is document content and therefore wins
         // over link-theme paint regardless of compiler mark ordering.
-        let foreground = explicitForeground ?? (hasLink ? linkTheme?.color ?? UIColor.systemBlue : paint.color)
-        attributes[kCTFontAttributeName as NSAttributedString.Key] = Self.coreTextFont(from: font)
-        attributes[kCTForegroundColorAttributeName as NSAttributedString.Key] = foreground.cgColor
-        if let background { attributes[kCTBackgroundColorAttributeName as NSAttributedString.Key] = background.cgColor }
+        EditorStyleSheet.applyMarkAppearance(markValues, to: &appearance, bareHighlightColor: EditorTheme.color(from: EditorStyleSheet.defaultHighlightColor))
+        attributes.merge(coreTextAttributes(appearance)) { _, new in new }
         if underline { attributes[kCTUnderlineStyleAttributeName as NSAttributedString.Key] = NSNumber(value: CTUnderlineStyle.single.rawValue) }
         if strike { attributes[preparedStrikeAttribute] = NSNumber(value: true) }
         return attributes
@@ -373,6 +360,7 @@ extension CoreTextProseLayoutEngine {
         if let color = attributes[.underlineColor] as? UIColor { result[kCTUnderlineColorAttributeName as NSAttributedString.Key] = color.cgColor }
         if let decoration = attributes[.underlineStyle] { result[kCTUnderlineStyleAttributeName as NSAttributedString.Key] = decoration }
         if let spacing = attributes[.kern] { result[kCTKernAttributeName as NSAttributedString.Key] = spacing }
+        if let offset = attributes[.baselineOffset] { result[kCTBaselineOffsetAttributeName as NSAttributedString.Key] = offset }
         if let decoration = attributes[.strikethroughStyle] as? Int, decoration != 0 { result[preparedStrikeAttribute] = NSNumber(value: true) }
         return result
     }
