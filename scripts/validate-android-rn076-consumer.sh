@@ -5,6 +5,7 @@ unset npm_config_allow_scripts NPM_CONFIG_ALLOW_SCRIPTS
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 fixture_root="$repo_root/scripts/tests/android-rn076-consumer"
+source "$repo_root/scripts/gradle-java-home.sh"
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/native-editor-rn076-consumer.XXXXXX")"
 export ANDROID_USER_HOME="$work_dir/android-user-home"
 mkdir -p "$ANDROID_USER_HOME"
@@ -146,6 +147,7 @@ case "${1:-}" in
     ;;
 esac
 
+select_gradle_compatible_java_home
 tarball_path="$(resolve_tarball "${1:-${RELEASE_TARBALL:-}}")"
 extract_tarball "$tarball_path" "$work_dir/extracted"
 validate_package_root "$work_dir/extracted/package"

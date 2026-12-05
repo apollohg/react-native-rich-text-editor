@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+unset npm_config_allow_scripts NPM_CONFIG_ALLOW_SCRIPTS
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 manifest_path="$repo_root/scripts/package-abi-manifest.json"
 source "$repo_root/rust/v2-symbols.sh"
+source "$repo_root/scripts/gradle-java-home.sh"
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/native-editor-packed-package.XXXXXX")"
 trap 'rm -rf "$work_dir"' EXIT
 
@@ -690,6 +692,7 @@ validate_android_consumer() {
   local apk apk_entries
   root="$(cd "$root" && pwd -P)"
   require_command unzip
+  select_gradle_compatible_java_home
   [[ -x "$example_android_dir/gradlew" ]] || fail "local example Gradle wrapper is missing"
   [[ -d "$example_node_modules" ]] || fail "local example Android dependencies are missing; run npm install in example/"
 
