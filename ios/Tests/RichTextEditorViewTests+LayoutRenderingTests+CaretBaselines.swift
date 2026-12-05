@@ -602,6 +602,7 @@ extension RichTextEditorViewTests {
         }
         textView.codeHighlighting = NativeCodeHighlightConfiguration(provider: provider.id, theme: "fixture")
         waitForHighlightedCode("initial")
+        textView.inputView = UIView(frame: .zero)
         XCTAssertTrue(textView.becomeFirstResponder())
         setCollapsedSelection(in: textView, utf16Offset: textView.textStorage.length)
         textView.layoutManager.ensureLayout(for: textView.textContainer)
