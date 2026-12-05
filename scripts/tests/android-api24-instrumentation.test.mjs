@@ -41,6 +41,7 @@ try {
     }
     mkdirSync(apkDirectory, { recursive: true });
     copyFileSync(new URL('../run-android-api24-smoke.mjs', import.meta.url), runnerPath);
+    copyFileSync(new URL('../gradle-java-home.sh', import.meta.url), join(fixtureRoot, 'scripts/gradle-java-home.sh'));
     writeFileSync(join(fixtureRoot, 'captures.json'), JSON.stringify(captures));
     writeFileSync(join(apkDirectory, 'output-metadata.json'), JSON.stringify({
         applicationId: 'com.apollohg.editor.test',

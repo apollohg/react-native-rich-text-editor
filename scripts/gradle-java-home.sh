@@ -15,3 +15,10 @@ select_gradle_compatible_java_home() {
     fi
   done
 }
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  set -euo pipefail
+  [[ "$#" -gt 0 ]] || { echo "usage: $0 COMMAND [ARGUMENT...]" >&2; exit 1; }
+  select_gradle_compatible_java_home
+  exec "$@"
+fi

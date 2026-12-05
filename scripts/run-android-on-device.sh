@@ -6,6 +6,7 @@ set -euo pipefail
 # shellcheck source=./require-native-artifacts.sh
 source "$(cd "$(dirname "$0")" && pwd)/require-native-artifacts.sh"
 require_native_artifacts android
+source "$(cd "$(dirname "$0")" && pwd)/gradle-java-home.sh"
 
 project_dir="example/android"
 local_env_file="example/.android-device-test.env"
@@ -127,5 +128,6 @@ fi
 
 echo "Running Android connected tests on device: $device_id"
 
+select_gradle_compatible_java_home
 cd "$project_dir"
 ./gradlew "$task" ${gradle_args[@]+"${gradle_args[@]}"} ${extra_args[@]+"${extra_args[@]}"}

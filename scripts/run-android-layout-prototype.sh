@@ -3,6 +3,7 @@ set -euo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo_dir"
+source "$repo_dir/scripts/gradle-java-home.sh"
 sdk_dir="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
 adb_bin="$sdk_dir/platform-tools/adb"
 if [[ ! -x "$adb_bin" ]]; then adb_bin="$(command -v adb)"; fi
@@ -15,6 +16,7 @@ if [[ -z "$device_id" ]]; then
     exit 1
 fi
 if [[ ! -f example/android/gradlew ]]; then npm run prebuild:example:android; fi
+select_gradle_compatible_java_home
 (
     cd example/android
     ./gradlew :apollohg_react-native-rich-text-editor:assembleDebugAndroidTest

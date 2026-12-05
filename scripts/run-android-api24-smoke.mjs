@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+const gradleJavaHomeScript = join(repoRoot, 'scripts/gradle-java-home.sh');
 const requiredSdk = '24';
 const testClass = 'com.apollohg.editor.AndroidApi24SmokeTest';
 const testMethod = 'editorAndViewerSmoke';
@@ -119,7 +120,7 @@ function runSmoke() {
     console.log(`Running API 24 smoke on ${serial} (SDK ${sdk}).`);
 
     run('npm', ['run', 'prebuild:example:android']);
-    run('./gradlew', [':apollohg_react-native-rich-text-editor:assembleDebugAndroidTest'], {
+    run('bash', [gradleJavaHomeScript, './gradlew', ':apollohg_react-native-rich-text-editor:assembleDebugAndroidTest'], {
         cwd: join(repoRoot, 'example/android'),
     });
     const apkDirectory = join(repoRoot, 'android/build/outputs/apk/androidTest/debug');

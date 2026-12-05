@@ -63,4 +63,26 @@ assert_selected "a supported release replaces a newer default" "$fixture_root/jd
 assert_selected "no supported release leaves the default" "" "" "$only_unsupported"
 assert_selected "hosts without the macOS locator are left alone" "" "" "$fixture_root/missing-locator"
 
+helper="$repo_root/scripts/gradle-java-home.sh"
+report_invocation='printf "%s|%s|%s" "$JAVA_HOME" "$1" "$2"'
+expected_invocation="/explicit/jdk|argument with spaces|last"
+
+invocation="$(JAVA_HOME=/explicit/jdk bash "$helper" bash -c "$report_invocation" command "argument with spaces" last)" ||
+  fail "direct invocation: the wrapped command did not run"
+echo "direct invocation: '$invocation'"
+[[ "$invocation" == "$expected_invocation" ]] || fail "direct invocation: expected '$expected_invocation'"
+
+wrapped_exit_status=7
+set +e
+JAVA_HOME=/explicit/jdk bash "$helper" bash -c "exit $wrapped_exit_status"
+propagated_exit_status=$?
+bash "$helper" 2> "$fixture_root/usage.txt"
+missing_command_status=$?
+set -e
+echo "wrapped command exit status: $propagated_exit_status"
+[[ "$propagated_exit_status" == "$wrapped_exit_status" ]] || fail "the wrapped command exit status must propagate"
+echo "missing command: status $missing_command_status, $(<"$fixture_root/usage.txt")"
+[[ "$missing_command_status" != 0 ]] || fail "direct invocation without a command must fail"
+grep -q '^usage: ' "$fixture_root/usage.txt" || fail "direct invocation without a command must print its usage"
+
 echo "Gradle Java home selection fixture tests passed."

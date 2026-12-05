@@ -5,7 +5,7 @@
   "main": "expo/AppEntry",
   "scripts": {
     "start": "expo start",
-    "android": "expo run:android --device",
+    "android": "bash ../scripts/gradle-java-home.sh expo run:android --device",
     "ios": "expo run:ios --device",
     "prebuild": "expo prebuild --clean --no-install",
     "prebuild:android": "expo prebuild --clean --platform android --no-install",
