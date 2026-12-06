@@ -26,11 +26,14 @@ final class EditorInlineNodeRenderedBox: NSObject {
         return inset.top + inset.bottom
     }
 
-    func edgeWidth(_ side: EditorInlineNodeEdge.Side) -> CGFloat {
-        switch side {
-        case .start: return box.inset.left
-        case .end: return box.inset.right
-        }
+    var hasUnevenEdges: Bool {
+        let inset = box.inset
+        return inset.left != inset.right
+    }
+
+    func edgeWidth(_ side: EditorInlineNodeEdge.Side, isRightToLeft: Bool) -> CGFloat {
+        let inset = box.inset
+        return (side == .start) != isRightToLeft ? inset.left : inset.right
     }
 
     override var hash: Int {
@@ -47,6 +50,48 @@ final class EditorInlineNodeRenderedBox: NSObject {
             && nodeType == other.nodeType
             && attrsJSON == other.attrsJSON
             && NSDictionary(dictionary: box.values).isEqual(to: other.box.values)
+    }
+}
+
+struct EditorInlineNodeBoxPiece: Equatable {
+    let rect: CGRect
+    let hasStartCap: Bool
+    let hasEndCap: Bool
+    let isRightToLeft: Bool
+
+    var hasLeftCap: Bool { isRightToLeft ? hasEndCap : hasStartCap }
+    var hasRightCap: Bool { isRightToLeft ? hasStartCap : hasEndCap }
+}
+
+enum EditorInlineNodeBoxSlicing {
+    static func pieces(lineRects: [(rect: CGRect, isRightToLeft: Bool)], box: EditorStyleBox) -> [EditorInlineNodeBoxPiece] {
+        let inset = box.inset
+        let verticalGrowth = UIEdgeInsets(top: -inset.top, left: 0, bottom: -inset.bottom, right: 0)
+        return lineRects.enumerated().map { index, line in
+            EditorInlineNodeBoxPiece(
+                rect: line.rect.inset(by: verticalGrowth),
+                hasStartCap: index == 0,
+                hasEndCap: index == lineRects.count - 1,
+                isRightToLeft: line.isRightToLeft
+            )
+        }
+    }
+}
+
+extension EditorStyleBox {
+    private static let leftSideKeys = ["borderTopLeftRadius", "borderBottomLeftRadius", "borderLeftWidth"]
+    private static let rightSideKeys = ["borderTopRightRadius", "borderBottomRightRadius", "borderRightWidth"]
+    private static let flushSideValue: CGFloat = 0
+
+    func sliced(for piece: EditorInlineNodeBoxPiece) -> EditorStyleBox {
+        var sliced = values
+        let flushKeys = (piece.hasLeftCap ? [] : Self.leftSideKeys) + (piece.hasRightCap ? [] : Self.rightSideKeys)
+        for key in flushKeys { sliced[key] = Self.flushSideValue }
+        return EditorStyleBox(sliced)
+    }
+
+    func drawSliced(_ piece: EditorInlineNodeBoxPiece, in context: CGContext) {
+        sliced(for: piece).draw(in: piece.rect, context: context)
     }
 }
 

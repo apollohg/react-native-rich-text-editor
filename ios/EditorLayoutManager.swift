@@ -6,10 +6,12 @@ import UIKit
 /// sentence auto-capitalization, working naturally inside list items.
 final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     private static let emptyLineUsedWidth: CGFloat = 1
+    private static let inlineNodeSelectionTintAlpha: CGFloat = 0.2
     private weak var cachedStyledBoxStorage: NSTextStorage?
     private var cachedStyledBoxDrawGroups: [StyledBoxDrawGroup]?
     private var styledBoxEditGeneration: UInt64 = 0
     private(set) var holdsInlineNodeEdges = false
+    private var inlineNodeSelectionHighlight: (range: NSRange, color: UIColor)?
 
     override func processEditing(
         for textStorage: NSTextStorage,
@@ -113,7 +115,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             return CGRect(origin: .zero, size: chip.size)
         }
         guard let edge = inlineNodeEdge(at: charIndex, in: storage) else { return .zero }
-        return CGRect(origin: .zero, size: CGSize(width: edge.width, height: 0))
+        return CGRect(origin: .zero, size: CGSize(width: inlineNodeEdgeWidth(edge, at: charIndex, in: storage), height: 0))
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt charIndex: Int) -> Bool {
@@ -275,6 +277,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             glyphsToShow: glyphsToShow,
             origin: origin
         )
+        drawInlineNodeBoxes(in: textStorage, glyphsToShow: glyphsToShow, origin: origin)
         super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
 
         let characterRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
@@ -358,6 +361,102 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             box.label?.draw(at: CGPoint(x: rect.minX + box.padding.left,
                 y: rect.minY + box.padding.top + (rect.height - box.padding.top - box.padding.bottom - labelHeight) / 2))
         }
+    }
+
+    func inlineNodeBoxPieces(forCharacterRange characters: NSRange) -> [EditorInlineNodeBoxPiece] {
+        guard let storage = textStorage, let container = textContainers.first,
+              characters.length > 0, NSMaxRange(characters) <= storage.length,
+              let node = storage.attribute(editorInlineNodeBoxAttribute, at: characters.location, effectiveRange: nil) as? EditorInlineNodeRenderedBox
+        else { return [] }
+        let glyphs = glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
+        var lines: [(fragment: CGRect, glyphs: NSRange)] = []
+        enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, lineGlyphs, _ in
+            lines.append((fragment, NSIntersectionRange(lineGlyphs, glyphs)))
+        }
+        guard !lines.isEmpty else { return [] }
+        let isRightToLeft = isRightToLeftGlyph(at: glyphs.location)
+        let lineRects = lines.enumerated().compactMap { index, line -> (rect: CGRect, isRightToLeft: Bool)? in
+            let lineCharacters = characterRange(forGlyphRange: line.glyphs, actualGlyphRange: nil)
+            let boxed = index == lines.count - 1 ? lineCharacters : Self.trimmingTrailingWhitespace(of: lineCharacters, in: storage)
+            var bounds = CGRect.null
+            enumerateEnclosingRects(
+                forGlyphRange: glyphRange(forCharacterRange: boxed, actualCharacterRange: nil),
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                in: container
+            ) { rect, _ in bounds = bounds.union(rect) }
+            guard !bounds.isNull else { return nil }
+            let baseline = line.fragment.minY + location(forGlyphAt: line.glyphs.location).y
+            let extent = Self.fontExtent(of: boxed, in: storage)
+            let rect = CGRect(x: bounds.minX, y: baseline - extent.ascender, width: bounds.width, height: extent.ascender - extent.descender)
+            return (rect, isRightToLeft)
+        }
+        return EditorInlineNodeBoxSlicing.pieces(lineRects: lineRects, box: node.box)
+    }
+
+    func highlightInlineNodeSelection(_ selection: @autoclosure () -> NSRange?, tintColor: @autoclosure () -> UIColor) {
+        guard holdsInlineNodeEdges, let storage = textStorage else {
+            inlineNodeSelectionHighlight = nil
+            return
+        }
+        let previous = inlineNodeSelectionHighlight
+        let tint = tintColor()
+        let color = tint.withAlphaComponent(tint.cgColor.alpha * Self.inlineNodeSelectionTintAlpha)
+        inlineNodeSelectionHighlight = selection().flatMap { $0.length > 0 ? ($0, color) : nil }
+        guard previous?.range != inlineNodeSelectionHighlight?.range || previous?.color != inlineNodeSelectionHighlight?.color else { return }
+        for range in [previous?.range, inlineNodeSelectionHighlight?.range].compactMap({ $0 }) {
+            let selected = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
+            guard selected.length > 0 else { continue }
+            storage.enumerateAttribute(editorInlineNodeBoxAttribute, in: selected, options: [.longestEffectiveRangeNotRequired]) { value, run, _ in
+                if value != nil { self.invalidateDisplay(forCharacterRange: run) }
+            }
+        }
+    }
+
+    private func drawInlineNodeBoxes(in storage: NSTextStorage, glyphsToShow: NSRange, origin: CGPoint) {
+        guard holdsInlineNodeEdges, let context = UIGraphicsGetCurrentContext() else { return }
+        let visible = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        let wholeText = NSRange(location: 0, length: storage.length)
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: origin.x, y: origin.y)
+        storage.enumerateAttribute(editorInlineNodeBoxAttribute, in: visible) { value, run, _ in
+            guard let node = value as? EditorInlineNodeRenderedBox else { return }
+            var nodeRange = NSRange()
+            storage.attribute(editorInlineNodeBoxAttribute, at: run.location, longestEffectiveRange: &nodeRange, in: wholeText)
+            let pieces = self.inlineNodeBoxPieces(forCharacterRange: nodeRange)
+            for piece in pieces { node.box.drawSliced(piece, in: context) }
+            guard let highlight = self.inlineNodeSelectionHighlight,
+                  NSIntersectionRange(highlight.range, nodeRange) == nodeRange
+            else { return }
+            for piece in pieces { context.addPath(node.box.sliced(for: piece).path(in: piece.rect).cgPath) }
+            context.setFillColor(highlight.color.cgColor)
+            context.fillPath()
+        }
+    }
+
+    private func isRightToLeftGlyph(at glyphIndex: Int) -> Bool {
+        var level: UInt8 = 0
+        getGlyphs(in: NSRange(location: glyphIndex, length: 1), glyphs: nil, properties: nil, characterIndexes: nil, bidiLevels: &level)
+        return !level.isMultiple(of: 2)
+    }
+
+    private static func trimmingTrailingWhitespace(of characters: NSRange, in storage: NSTextStorage) -> NSRange {
+        let text = storage.string as NSString
+        let whitespace = CharacterSet.whitespacesAndNewlines as NSCharacterSet
+        var end = NSMaxRange(characters)
+        while end > characters.location + 1, whitespace.characterIsMember(text.character(at: end - 1)) { end -= 1 }
+        return NSRange(location: characters.location, length: end - characters.location)
+    }
+
+    private static func fontExtent(of characters: NSRange, in storage: NSTextStorage) -> (ascender: CGFloat, descender: CGFloat) {
+        var ascender: CGFloat = 0
+        var descender: CGFloat = 0
+        storage.enumerateAttribute(.font, in: characters, options: [.longestEffectiveRangeNotRequired]) { value, _, _ in
+            guard let font = value as? UIFont else { return }
+            ascender = max(ascender, font.ascender)
+            descender = min(descender, font.descender)
+        }
+        return (ascender, descender)
     }
 
     private struct StyledBoxDrawGroup {

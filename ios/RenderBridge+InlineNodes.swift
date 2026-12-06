@@ -36,7 +36,7 @@ extension RenderBridge {
         attributes: [NSAttributedString.Key: Any]
     ) -> NSAttributedString {
         var edgeAttributes = attributes
-        edgeAttributes[editorInlineNodeEdgeAttribute] = EditorInlineNodeEdge(side: side, width: node.edgeWidth(side))
+        edgeAttributes[editorInlineNodeEdgeAttribute] = EditorInlineNodeEdge(side: side, width: node.edgeWidth(side, isRightToLeft: false))
         if let docPos { edgeAttributes[RenderBridgeAttributes.docPos] = docPos }
         return NSAttributedString(string: text, attributes: edgeAttributes)
     }

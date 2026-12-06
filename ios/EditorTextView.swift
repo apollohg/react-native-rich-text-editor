@@ -415,6 +415,15 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         if !hidesNativeSelectionChrome, tintColor.cgColor.alpha > 0 {
             visibleSelectionTintColor = tintColor
         }
+        refreshInlineNodeSelectionHighlight()
+    }
+
+    override var selectedRange: NSRange {
+        didSet { refreshInlineNodeSelectionHighlight() }
+    }
+
+    override var selectedTextRange: UITextRange? {
+        didSet { refreshInlineNodeSelectionHighlight() }
     }
 
     // MARK: - Layout
@@ -537,6 +546,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
             _ = normalizeSelectionForEmptyBlockAutocapitalizationIfNeeded()
             recordAuthorizedSelectionIfPossible()
             refreshTypingAttributesForSelection()
+            refreshInlineNodeSelectionHighlight()
         }
         return didBecomeFirstResponder
     }
@@ -553,7 +563,10 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         }
 
         let didResignFirstResponder = super.resignFirstResponder()
-        if didResignFirstResponder { onFirstResponderResigned?() }
+        if didResignFirstResponder {
+            refreshInlineNodeSelectionHighlight()
+            onFirstResponderResigned?()
+        }
         if wasFirstResponder || didResignFirstResponder {
             _ = drainPendingNativeTextMutation(allowAfterBlur: true, allowWhileIntercepting: true)
             DispatchQueue.main.async { [weak self] in

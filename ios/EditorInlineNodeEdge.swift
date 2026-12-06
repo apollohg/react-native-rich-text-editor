@@ -30,6 +30,12 @@ final class EditorInlineNodeEdge: NSObject {
     }
 }
 
+private struct EditorInlineNodeEdgeSeparation {
+    let edge: EditorInlineNodeEdge
+    let edgeRange: NSRange
+    let attachedLineEnd: Int
+}
+
 enum EditorInlineNodeEdgeTypesetting {
     static func applyCoreTextAttributes(for edge: EditorInlineNodeEdge, to text: NSMutableAttributedString, in range: NSRange) {
         text.addAttributes([
@@ -57,14 +63,27 @@ enum EditorInlineNodeEdgeTypesetting {
         return firstValue != nil || NSMaxRange(edgeFreeRange) < NSMaxRange(range)
     }
 
+    static func isRightToLeft(characterAt index: Int, in text: NSAttributedString) -> Bool {
+        let paragraph = (text.string as NSString).paragraphRange(for: NSRange(location: index, length: 0))
+        let line = CTLineCreateWithAttributedString(text.attributedSubstring(from: paragraph))
+        let offset = index - paragraph.location
+        let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+        return runs.contains { run in
+            let range = CTRunGetStringRange(run)
+            return offset >= range.location && offset < range.location + range.length
+                && CTRunGetStatus(run).contains(.rightToLeft)
+        }
+    }
+
     fileprivate static func edgeSeparation(
         ofLineFrom lineStart: Int,
         to lineEnd: Int,
         in text: NSAttributedString
-    ) -> (edge: EditorInlineNodeEdge, attachedLineEnd: Int)? {
+    ) -> EditorInlineNodeEdgeSeparation? {
         guard lineEnd > lineStart, lineEnd < text.length else { return nil }
-        func lineEndingBefore(_ startEdge: (edge: EditorInlineNodeEdge, range: NSRange)) -> (edge: EditorInlineNodeEdge, attachedLineEnd: Int)? {
-            startEdge.range.location > lineStart ? (startEdge.edge, startEdge.range.location) : nil
+        func lineEndingBefore(_ startEdge: (edge: EditorInlineNodeEdge, range: NSRange)) -> EditorInlineNodeEdgeSeparation? {
+            guard startEdge.range.location > lineStart else { return nil }
+            return EditorInlineNodeEdgeSeparation(edge: startEdge.edge, edgeRange: startEdge.range, attachedLineEnd: startEdge.range.location)
         }
         if let startEdge = edge(.start, at: lineEnd - 1, in: text) { return lineEndingBefore(startEdge) }
         guard let endEdge = edge(.end, at: lineEnd, in: text), endEdge.range.location > lineStart else { return nil }
@@ -77,7 +96,8 @@ enum EditorInlineNodeEdgeTypesetting {
         if lastCharacter.location > 0, let startEdge = edge(.start, at: lastCharacter.location - 1, in: text) {
             return lineEndingBefore(startEdge)
         }
-        return lastCharacter.location > lineStart ? (endEdge.edge, lastCharacter.location) : nil
+        guard lastCharacter.location > lineStart else { return nil }
+        return EditorInlineNodeEdgeSeparation(edge: endEdge.edge, edgeRange: endEdge.range, attachedLineEnd: lastCharacter.location)
     }
 
     private static func edge(
@@ -97,7 +117,7 @@ enum EditorInlineNodeEdgeTypesetting {
         preparedAtomDelegate(PreparedAtomMetrics(width: width, ascent: 0, descent: 0))
     }
 
-    private static func firstGlyphRange(in text: NSAttributedString, edgeRange: NSRange) -> NSRange {
+    fileprivate static func firstGlyphRange(in text: NSAttributedString, edgeRange: NSRange) -> NSRange {
         var location = edgeRange.location
         for scalar in (text.string as NSString).substring(with: edgeRange).unicodeScalars {
             let length = scalar.utf16.count
@@ -191,6 +211,16 @@ extension EditorLayoutManager {
         textContainers.first as? EditorInlineNodeEdgeTextContainer
     }
 
+    func inlineNodeEdgeWidth(_ edge: EditorInlineNodeEdge, at charIndex: Int, in storage: NSTextStorage) -> CGFloat {
+        guard let node = storage.attribute(editorInlineNodeBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeRenderedBox,
+              node.hasUnevenEdges
+        else { return edge.width }
+        var edgeRange = NSRange()
+        storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, longestEffectiveRange: &edgeRange, in: NSRange(location: 0, length: storage.length))
+        let glyphCharacter = EditorInlineNodeEdgeTypesetting.firstGlyphRange(in: storage, edgeRange: edgeRange).location
+        return node.edgeWidth(edge.side, isRightToLeft: EditorInlineNodeEdgeTypesetting.isRightToLeft(characterAt: glyphCharacter, in: storage))
+    }
+
     func removeInlineNodeEdgeLineLimits(editedIn storage: NSTextStorage, range: NSRange, changeInLength: Int) {
         guard let container = inlineNodeEdgeTextContainer,
               !container.lineWidthLimits.isEmpty || !container.separatedLineStarts.isEmpty
@@ -255,18 +285,19 @@ extension EditorLayoutManager {
                   in: storage
               )
         else { return false }
+        let edgeWidth = inlineNodeEdgeWidth(separation.edge, at: separation.edgeRange.location, in: storage)
         let limit: CGFloat
         switch separation.edge.side {
         case .end:
-            limit = line.fragmentWidth - separation.edge.width - Self.inlineNodeEdgeLineWidthStep
+            limit = line.fragmentWidth - edgeWidth - Self.inlineNodeEdgeLineWidthStep
         case .start:
             let textBeforeEdge = NSRange(location: lineStart, length: separation.attachedLineEnd - lineStart)
             let widthHoldingTextBeforeEdge = naturalWidth(of: textBeforeEdge, in: storage)
-                + separation.edge.width / 2
+                + edgeWidth / 2
                 + lineFragmentInset(forLineStartingAt: lineStart, in: container, storage: storage)
             let widestStepKeepingTextBeforeEdge = max(
-                separation.edge.width - Self.inlineNodeEdgeLineWidthStep,
-                separation.edge.width / 2
+                edgeWidth - Self.inlineNodeEdgeLineWidthStep,
+                edgeWidth / 2
             )
             limit = min(widthHoldingTextBeforeEdge, line.fragmentWidth - widestStepKeepingTextBeforeEdge)
         }

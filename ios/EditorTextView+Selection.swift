@@ -184,6 +184,7 @@ extension EditorTextView: UITextInteractionDelegate {
     func textViewDidChangeSelection(_ textView: UITextView) {
         guard textView === self else { return }
         ensureInternalTextViewDelegate()
+        refreshInlineNodeSelectionHighlight()
         guard !authoritativeCellSelectionActive else { return }
         if !isApplyingRustState,
            !isComposing,
@@ -322,6 +323,10 @@ extension EditorTextView: UITextInteractionDelegate {
         guard hidesNativeSelectionChrome != hidden else { return }
         hidesNativeSelectionChrome = hidden
         super.tintColor = hidden ? .clear : visibleSelectionTintColor
+    }
+
+    func refreshInlineNodeSelectionHighlight() {
+        editorLayoutManager.highlightInlineNodeSelection(isFirstResponder ? selectedRange : nil, tintColor: tintColor)
     }
 
     func refreshNativeSelectionChromeVisibility() {

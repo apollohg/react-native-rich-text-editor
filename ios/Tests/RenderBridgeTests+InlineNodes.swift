@@ -1,10 +1,10 @@
 import XCTest
 
 extension RenderBridgeTests {
-    private static let tagNodeType = "tag"
+    static let tagNodeType = "tag"
     private static let tagAttrs: [String: Any] = ["id": 7]
     private static let tagAttrsJSON = "{\"id\":7}"
-    private static let tagDocPos = 3
+    static let tagDocPos = 3
     private static let textBeforeNode = "ab"
     private static let nodeText = "xy"
     private static let textAfterNode = "cd"
@@ -18,15 +18,15 @@ extension RenderBridgeTests {
     private static let retainedGrowth = 1
     private static let editorFrame = CGRect(x: 0, y: 0, width: 320, height: 240)
 
-    private static func paragraph(_ inline: [[String: Any]]) -> [[String: Any]] {
+    static func paragraph(_ inline: [[String: Any]]) -> [[String: Any]] {
         [["type": "blockStart", "nodeType": "paragraph", "depth": 0]] + inline + [["type": "blockEnd"]]
     }
 
-    private static func textRun(_ text: String, marks: [Any] = []) -> [String: Any] {
+    static func textRun(_ text: String, marks: [Any] = []) -> [String: Any] {
         ["type": "textRun", "text": text, "marks": marks]
     }
 
-    private static func inlineNode(
+    static func inlineNode(
         _ content: [[String: Any]],
         docPos: Int = tagDocPos,
         startEdge: String = InlineNodeEdgeWrapTests.startEdge,
@@ -41,7 +41,7 @@ extension RenderBridgeTests {
         paragraph([textRun(textBeforeNode)] + inlineNode([textRun(nodeText)], docPos: docPos) + [textRun(textAfterNode)])
     }
 
-    private static func tagTheme(_ style: [String: Any]) -> EditorTheme {
+    static func tagTheme(_ style: [String: Any]) -> EditorTheme {
         EditorTheme(dictionary: ["version": 1, "inlineNodes": [tagNodeType: style]])
     }
 
