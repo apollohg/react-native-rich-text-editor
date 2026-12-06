@@ -40,9 +40,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         var properties = Array(UnsafeBufferPointer(start: props, count: glyphRange.length))
         var changed = false
         for index in 0..<glyphRange.length {
-            guard storage.attribute(editorMentionBoxAttribute, at: characterIndexes[index], effectiveRange: nil) is EditorMentionRenderedBox else { continue }
-            var range = NSRange()
-            guard storage.attribute(editorMentionBoxAttribute, at: characterIndexes[index], longestEffectiveRange: &range, in: NSRange(location: 0, length: storage.length)) is EditorMentionRenderedBox else { continue }
+            guard let range = singleGlyphRunRange(at: characterIndexes[index], in: storage) else { continue }
             properties[index] = characterIndexes[index] == range.location && (index == 0 || characterIndexes[index - 1] != range.location) ? .controlCharacter : .null
             changed = true
         }
@@ -52,21 +50,48 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldUse action: NSLayoutManager.ControlCharacterAction, forControlCharacterAt charIndex: Int) -> NSLayoutManager.ControlCharacterAction {
-        textStorage?.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) is EditorMentionRenderedBox ? .whitespace : action
+        guard let storage = textStorage,
+              storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) is EditorMentionRenderedBox
+                || inlineNodeEdge(at: charIndex, in: storage) != nil
+        else { return action }
+        return .whitespace
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, boundingBoxForControlGlyphAt glyphIndex: Int, for textContainer: NSTextContainer, proposedLineFragment proposedRect: CGRect, glyphPosition: CGPoint, characterIndex charIndex: Int) -> CGRect {
-        guard let chip = textStorage?.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorMentionRenderedBox else { return .zero }
-        return CGRect(origin: .zero, size: chip.size)
+        guard let storage = textStorage else { return .zero }
+        if let chip = storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorMentionRenderedBox {
+            return CGRect(origin: .zero, size: chip.size)
+        }
+        guard let edge = inlineNodeEdge(at: charIndex, in: storage) else { return .zero }
+        return CGRect(origin: .zero, size: CGSize(width: edge.width, height: 0))
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt charIndex: Int) -> Bool {
-        guard let storage = textStorage, charIndex < storage.length,
-              storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) is EditorMentionRenderedBox
-        else { return true }
+        guard let storage = textStorage, charIndex < storage.length else { return true }
+        if inlineNodeEdge(at: charIndex, in: storage)?.side == .end { return false }
+        if charIndex > 0, inlineNodeEdge(at: charIndex - 1, in: storage)?.side == .start { return false }
+        guard storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) is EditorMentionRenderedBox else { return true }
         var range = NSRange()
         guard storage.attribute(editorMentionBoxAttribute, at: charIndex, longestEffectiveRange: &range, in: NSRange(location: 0, length: storage.length)) is EditorMentionRenderedBox else { return true }
         return charIndex == range.location
+    }
+
+    private func inlineNodeEdge(at charIndex: Int, in storage: NSTextStorage) -> EditorInlineNodeEdge? {
+        storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeEdge
+    }
+
+    private func singleGlyphRunRange(at charIndex: Int, in storage: NSTextStorage) -> NSRange? {
+        let key: NSAttributedString.Key
+        if storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) is EditorMentionRenderedBox {
+            key = editorMentionBoxAttribute
+        } else if inlineNodeEdge(at: charIndex, in: storage) != nil {
+            key = editorInlineNodeEdgeAttribute
+        } else {
+            return nil
+        }
+        var range = NSRange()
+        storage.attribute(key, at: charIndex, longestEffectiveRange: &range, in: NSRange(location: 0, length: storage.length))
+        return range
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<CGRect>, lineFragmentUsedRect: UnsafeMutablePointer<CGRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
