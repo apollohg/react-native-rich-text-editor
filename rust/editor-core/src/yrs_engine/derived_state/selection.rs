@@ -380,6 +380,7 @@ pub(crate) fn resolve_selection<T: ReadTxn>(
                             &point.sticky.get_offset(txn)?,
                             position_map,
                             document,
+                            schema,
                         )
                     })
                     .or_else(|| relative_point_to_doc_pos(txn, fragment, point, schema))
@@ -450,7 +451,7 @@ pub(crate) fn operation_result_to_relative<T: ReadTxn>(
     let sticky_at = |position, assoc| {
         indexed_view
             .and_then(|(index, map, document)| {
-                index.sticky_at_doc_pos(txn, position, assoc, map, document)
+                index.sticky_at_doc_pos(txn, position, assoc, map, document, schema)
             })
             .or_else(|| doc_pos_to_sticky_index(txn, fragment, position, assoc, schema))
     };
@@ -464,9 +465,16 @@ pub(crate) fn operation_result_to_relative<T: ReadTxn>(
             let sticky = indexed_view
                 .and_then(|(index, map, document)| {
                     index
-                        .sticky_at_doc_pos(txn, *anchor, Assoc::After, map, document)
+                        .sticky_at_doc_pos(txn, *anchor, Assoc::After, map, document, schema)
                         .or_else(|| {
-                            index.sticky_at_doc_pos(txn, *anchor, Assoc::Before, map, document)
+                            index.sticky_at_doc_pos(
+                                txn,
+                                *anchor,
+                                Assoc::Before,
+                                map,
+                                document,
+                                schema,
+                            )
                         })
                 })
                 .or_else(|| cursor_sticky_index_from_doc_pos(txn, fragment, *anchor, true, schema))
@@ -571,15 +579,30 @@ fn relative_selection_at_document_points<T: ReadTxn>(
             Assoc::After => Assoc::Before,
         };
         let sticky = index
-            .sticky_at_doc_pos(txn, position, assoc, indexed_view?.1, indexed_view?.2)
+            .sticky_at_doc_pos(
+                txn,
+                position,
+                assoc,
+                indexed_view?.1,
+                indexed_view?.2,
+                schema,
+            )
             .or_else(|| {
-                index.sticky_at_doc_pos(txn, position, opposite, indexed_view?.1, indexed_view?.2)
+                index.sticky_at_doc_pos(
+                    txn,
+                    position,
+                    opposite,
+                    indexed_view?.1,
+                    indexed_view?.2,
+                    schema,
+                )
             })?;
         (index.doc_pos_of_offset(
             txn,
             &sticky.get_offset(txn)?,
             indexed_view?.1,
             indexed_view?.2,
+            schema,
         ) == Some(position))
         .then_some(RelativePoint { sticky, affinity })
     };

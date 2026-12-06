@@ -101,7 +101,8 @@ pub(crate) fn admitted_doc_pos_to_relative_point<T: ReadTxn>(
     let assoc = affinity.into();
     let sticky = indexed_view
         .and_then(|(index, position_map, document)| {
-            let sticky = index.sticky_at_doc_pos(txn, doc_pos, assoc, position_map, document)?;
+            let sticky =
+                index.sticky_at_doc_pos(txn, doc_pos, assoc, position_map, document, schema)?;
             #[cfg(test)]
             RELATIVE_BLOCK_TRAVERSALS.set(RELATIVE_BLOCK_TRAVERSALS.get().saturating_add(1));
             Some(sticky)
@@ -201,7 +202,9 @@ pub fn revisioned_position_to_relative_point<T: ReadTxn>(
     )?;
     let assoc = position.affinity.into();
     block_branch_index
-        .and_then(|index| index.sticky_at_doc_pos(txn, doc_pos, assoc, position_map, document))
+        .and_then(|index| {
+            index.sticky_at_doc_pos(txn, doc_pos, assoc, position_map, document, schema)
+        })
         .filter(|sticky| sticky.get_offset(txn).is_some() && sticky.assoc == assoc)
         .map(|sticky| RelativePoint {
             sticky,

@@ -1,13 +1,16 @@
 use serde_json::{json, Value};
 
+use super::inline_node_schema::{inline_tag_schema, tag_doc_json};
 use super::large_table_fixture::{
     fixture_cell_text, keystroke_cell, multi_paragraph_cell_document, plain_table_document,
     session_with_document, session_with_document_and_editing_limits,
+    session_with_schema_and_document, FRAGMENT_NAME,
 };
 use crate::boundary::ResourceLimits;
 use crate::model::Mark;
 use crate::native_transaction_bridge::NativeTransactionBridge;
 use crate::render::incremental::CachedRenderBlocks;
+use crate::render::{RenderElement, INLINE_NODE_END_EDGE, INLINE_NODE_START_EDGE};
 use crate::session::{EditorSession, SessionError};
 use crate::tables::render::TableRenderRecord;
 use crate::yrs_engine::observability::{
@@ -41,6 +44,20 @@ const CELL_PARAGRAPH_INDEX: u32 = 0;
 const MULTI_PARAGRAPH_SECOND_PARAGRAPH: [u32; 4] = [0, 1, 1, 2];
 const MULTI_PARAGRAPH_ATOM_PARAGRAPH: [u32; 4] = [0, 1, 1, 0];
 const NESTED_TABLE_CELL_PARAGRAPH: [u32; 7] = [0, 2, 2, 0, 0, 0, 0];
+const INLINE_NODE_TYPED_TEXT: &str = "z";
+const BOLD_MARK: &str = "bold";
+const PARAGRAPH_CONTENT_START: u32 = 1;
+const TAG_DOC_CONTENT_END: u32 = 9;
+const TAG_DOC_TYPED_NODE_POSITION: u32 = 4;
+const TAG_DOC_NODE_POSITION: u32 = 3;
+const TAG_DOC_AFTER_NODE_POSITION: u32 = 7;
+const NODE_FREE_TEXT: &str = "abxycd";
+const NODE_FREE_AB_END: u32 = 3;
+const NODE_FREE_CD_START: u32 = 5;
+const NODE_FREE_CONTENT_END: u32 = 7;
+const TRAILING_PARAGRAPHS: usize = 64;
+const TRAILING_PARAGRAPH_TEXT: &str = "trailing prose";
+const REPLICA_REQUEST_ID: u64 = 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ExpectedRoute {
@@ -1140,4 +1157,346 @@ fn assert_next_keystroke_stays_indexed(case: &TextblockEditCase, creates_branch:
         }
         assert_render_matches_fresh(&session, &format!("{} keystroke {keystroke}", case.name));
     }
+}
+
+fn node_free_paragraph_document() -> Value {
+    json!({
+        "type": "doc",
+        "content": [{
+            "type": "paragraph",
+            "content": [{ "type": "text", "text": NODE_FREE_TEXT }]
+        }]
+    })
+}
+
+fn with_trailing_paragraphs(mut document: Value) -> Value {
+    let content = document["content"]
+        .as_array_mut()
+        .expect("the fixture document has content");
+    content.extend((0..TRAILING_PARAGRAPHS).map(|_| {
+        json!({
+            "type": "paragraph",
+            "content": [{ "type": "text", "text": TRAILING_PARAGRAPH_TEXT }]
+        })
+    }));
+    document
+}
+
+fn inline_tag_session(document: &Value) -> EditorSession {
+    let mut session = session_with_schema_and_document(inline_tag_schema(), document);
+    session.attach_collaboration_runtime();
+    session
+}
+
+fn without_edited_block_work(passes: FullPassCounts) -> FullPassCounts {
+    FullPassCounts {
+        canonical_mark_nodes_visited: 0,
+        canonical_identity_predicate_nodes_visited: 0,
+        ..passes
+    }
+}
+
+fn edited_block_work_added_by_the_node(
+    node_free: FullPassCounts,
+    tagged: FullPassCounts,
+) -> [Option<usize>; 2] {
+    [
+        tagged
+            .canonical_mark_nodes_visited
+            .checked_sub(node_free.canonical_mark_nodes_visited),
+        tagged
+            .canonical_identity_predicate_nodes_visited
+            .checked_sub(node_free.canonical_identity_predicate_nodes_visited),
+    ]
+}
+
+fn assert_inline_node_adds_no_document_wide_work(
+    name: &str,
+    edit_node_free: impl Fn(&mut EditorSession) -> FullPassCounts,
+    edit_tagged: impl Fn(&mut EditorSession) -> FullPassCounts,
+) -> EditorSession {
+    let run = |document: Value, edit: &dyn Fn(&mut EditorSession) -> FullPassCounts| {
+        let mut session = inline_tag_session(&document);
+        take_localized_leaf_text_hashes_for_test();
+        let passes = edit(&mut session);
+        (session, passes, take_localized_leaf_text_hashes_for_test())
+    };
+    let (_, node_free, node_free_hashes) = run(node_free_paragraph_document(), &edit_node_free);
+    let (_, long_node_free, long_node_free_hashes) = run(
+        with_trailing_paragraphs(node_free_paragraph_document()),
+        &edit_node_free,
+    );
+    let (tagged_session, tagged, tagged_hashes) = run(tag_doc_json(), &edit_tagged);
+    let (_, long_tagged, long_tagged_hashes) =
+        run(with_trailing_paragraphs(tag_doc_json()), &edit_tagged);
+    eprintln!(
+        "{name}\nnode-free {node_free:#?}\ntagged {tagged:#?}\nnode-free with {TRAILING_PARAGRAPHS} trailing paragraphs {long_node_free:#?}\ntagged with {TRAILING_PARAGRAPHS} trailing paragraphs {long_tagged:#?}"
+    );
+    assert_eq!(
+        (long_node_free_hashes, long_tagged_hashes),
+        (node_free_hashes, tagged_hashes),
+        "{name}: the localized text index is carried, so rehashed leaves must not grow with the document"
+    );
+    assert_eq!(
+        without_edited_block_work(tagged),
+        without_edited_block_work(node_free),
+        "{name}: document-wide work must equal the same edit in a node-free paragraph"
+    );
+    assert_eq!(
+        without_edited_block_work(long_tagged),
+        without_edited_block_work(long_node_free),
+        "{name}: document-wide work in a long document must equal the same edit in a node-free paragraph"
+    );
+    let added = edited_block_work_added_by_the_node(node_free, tagged);
+    assert!(
+        added.iter().all(Option::is_some),
+        "{name}: the node can only add work inside the edited paragraph: {added:?}"
+    );
+    assert_eq!(
+        edited_block_work_added_by_the_node(long_node_free, long_tagged),
+        added,
+        "{name}: the work the node adds must not grow with the document"
+    );
+    tagged_session
+}
+
+fn type_at_doc_pos(session: &mut EditorSession, doc_pos: u32) -> FullPassCounts {
+    let caret = session
+        .engine
+        .position_map()
+        .expect("the fixture is ready")
+        .doc_to_scalar(
+            doc_pos,
+            session.engine.document().expect("the fixture is ready"),
+        );
+    let mut request: Value =
+        serde_json::from_str(&insert_request(session, caret)).expect("request is JSON");
+    request["intent"]["text"] = json!(INLINE_NODE_TYPED_TEXT);
+    reset_full_pass_counts_for_test();
+    let outcome = submit_insert(session, &request.to_string());
+    let passes = take_full_pass_counts_for_test();
+    assert!(
+        outcome.is_ok(),
+        "typing at document position {doc_pos}: {outcome:?}"
+    );
+    passes
+}
+
+fn toggle_bold_over_doc_range(session: &mut EditorSession, from: u32, to: u32) -> FullPassCounts {
+    use crate::yrs_engine::{
+        Affinity, EditorOffsetKind, HistoryPolicy, RevisionedPosition, SelectionInput,
+        SelectionIntent, TransactionOrigin, TypedCommand, TypedTransaction,
+    };
+    let document = session.engine.document().expect("the fixture is ready");
+    let map = session.engine.position_map().expect("the fixture is ready");
+    let point = |doc_pos| RevisionedPosition {
+        offset: map.doc_to_scalar(doc_pos, document),
+        kind: EditorOffsetKind::Scalar,
+        affinity: Affinity::Before,
+    };
+    let selection = TypedTransaction {
+        request_id: INSERT_REQUEST_ID - 1,
+        base_document_revision: session.engine.revision(),
+        origin: TransactionOrigin::LocalApi,
+        operations: Vec::new(),
+        selection_intent: SelectionIntent::Set(SelectionInput::Text {
+            anchor: point(from),
+            head: point(to),
+        }),
+        history_policy: HistoryPolicy::Skip,
+    };
+    session
+        .engine
+        .apply_typed_transaction(selection)
+        .expect("the fixture selects the range");
+    reset_full_pass_counts_for_test();
+    let toggled = session.engine.apply_command(
+        INSERT_REQUEST_ID,
+        TypedCommand::ToggleMark {
+            mark_type: BOLD_MARK.into(),
+        },
+    );
+    let passes = take_full_pass_counts_for_test();
+    assert!(
+        toggled.as_ref().is_ok_and(Option::is_some),
+        "toggling bold over {from}..{to}: {toggled:?}"
+    );
+    passes
+}
+
+fn assert_derived_state_matches_a_fresh_build(session: &EditorSession, name: &str) {
+    let document = session.engine.document().expect("the fixture is ready");
+    let schema = session.engine.schema();
+    let carried = session.engine.position_map().expect("the fixture is ready");
+    let fresh = crate::position::PositionMap::build(document, schema);
+    assert_eq!(
+        (carried.block_count(), carried.total_scalars()),
+        (fresh.block_count(), fresh.total_scalars()),
+        "{name}: position map shape"
+    );
+    for position in 0..=document.content_size() {
+        assert_eq!(
+            carried.doc_to_scalar(position, document),
+            fresh.doc_to_scalar(position, document),
+            "{name}: document position {position}"
+        );
+    }
+    let rendered = session
+        .engine
+        .cached_render_blocks()
+        .expect("the fixture is ready")
+        .rendered_text(schema);
+    assert_eq!(
+        u32::try_from(rendered.chars().count()).expect("rendered text fits u32"),
+        carried.total_scalars(),
+        "{name}: rendered text and position map scalar parity"
+    );
+    assert!(
+        session.engine.mutation_lookup_matches_fresh_for_test(),
+        "{name}: retained lookup payload matches a fresh full build"
+    );
+    assert!(
+        session
+            .engine
+            .localized_text_index_matches_rebuild_for_test(),
+        "{name}: carried localized text index matches a rebuild"
+    );
+    assert_render_matches_fresh(session, name);
+}
+
+fn stored_document_json(session: &EditorSession) -> Option<Value> {
+    use crate::yrs_engine::{InitializationMode, YrsDocumentEngine, YrsEngineConfig};
+    let mut replica = YrsDocumentEngine::new(YrsEngineConfig {
+        schema: session.engine.schema().clone(),
+        fragment_name: FRAGMENT_NAME.into(),
+        initialization_mode: InitializationMode::AwaitRemote,
+        resource_limits: ResourceLimits::default(),
+        editing_limits: EditingLimits::default(),
+        max_length: None,
+        scope: None,
+    })
+    .expect("the replica initializes");
+    replica
+        .apply_remote_update_v1(
+            REPLICA_REQUEST_ID,
+            &session.engine.encoded_state().expect("the fixture encodes"),
+        )
+        .expect("the replica applies the stored state");
+    replica.document_json()
+}
+
+fn assert_storage_matches_the_derived_document(session: &EditorSession, name: &str) {
+    let rebuilt = inline_tag_session(
+        &session
+            .engine
+            .document_json()
+            .expect("the fixture is ready"),
+    );
+    assert_eq!(
+        stored_document_json(session),
+        stored_document_json(&rebuilt),
+        "{name}: the stored document equals one rebuilt from the exported document"
+    );
+}
+
+#[test]
+fn typing_beside_an_inline_node_stays_on_the_localized_path() {
+    let _clients = super::deterministic_clients::DeterministicClients::new();
+    let tagged = assert_inline_node_adds_no_document_wide_work(
+        "typing beside an inline node",
+        |session| type_at_doc_pos(session, NODE_FREE_CONTENT_END),
+        |session| type_at_doc_pos(session, TAG_DOC_CONTENT_END),
+    );
+    assert_eq!(
+        tagged.engine.document_json().expect("the fixture is ready")["content"][0]["content"][2],
+        json!({ "type": "text", "text": format!("cd{INLINE_NODE_TYPED_TEXT}") })
+    );
+    assert_derived_state_matches_a_fresh_build(&tagged, "typing beside an inline node");
+    assert_storage_matches_the_derived_document(&tagged, "typing beside an inline node");
+}
+
+#[test]
+fn typing_against_either_side_of_an_inline_node_stays_on_the_localized_path() {
+    let _clients = super::deterministic_clients::DeterministicClients::new();
+    for (name, node_free_position, tagged_position, expected_runs) in [
+        (
+            "typing directly before an inline node",
+            NODE_FREE_AB_END,
+            TAG_DOC_NODE_POSITION,
+            [format!("ab{INLINE_NODE_TYPED_TEXT}"), "cd".to_owned()],
+        ),
+        (
+            "typing directly after an inline node",
+            NODE_FREE_CD_START,
+            TAG_DOC_AFTER_NODE_POSITION,
+            ["ab".to_owned(), format!("{INLINE_NODE_TYPED_TEXT}cd")],
+        ),
+    ] {
+        let tagged = assert_inline_node_adds_no_document_wide_work(
+            name,
+            |session| type_at_doc_pos(session, node_free_position),
+            |session| type_at_doc_pos(session, tagged_position),
+        );
+        let document = tagged.engine.document_json().expect("the fixture is ready");
+        let runs = &document["content"][0]["content"];
+        assert_eq!(
+            [
+                &runs[0]["text"],
+                &runs[1]["content"][0]["text"],
+                &runs[2]["text"]
+            ],
+            [
+                &json!(expected_runs[0]),
+                &json!("xy"),
+                &json!(expected_runs[1])
+            ],
+            "{name}: {document}"
+        );
+        assert_derived_state_matches_a_fresh_build(&tagged, name);
+        assert_storage_matches_the_derived_document(&tagged, name);
+    }
+}
+
+#[test]
+fn typing_before_an_inline_node_shifts_its_render_position() {
+    let _clients = super::deterministic_clients::DeterministicClients::new();
+    let session = assert_inline_node_adds_no_document_wide_work(
+        "typing before an inline node",
+        |session| type_at_doc_pos(session, PARAGRAPH_CONTENT_START),
+        |session| type_at_doc_pos(session, PARAGRAPH_CONTENT_START),
+    );
+    let cache = session
+        .engine
+        .cached_render_blocks()
+        .expect("the fixture is ready");
+    let node_positions: Vec<u32> = cache
+        .materialize()
+        .iter()
+        .flatten()
+        .filter_map(|element| match element {
+            RenderElement::InlineNodeStart { doc_pos, .. } => Some(*doc_pos),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(node_positions, [TAG_DOC_TYPED_NODE_POSITION]);
+    assert_eq!(
+        cache.rendered_text(session.engine.schema()),
+        format!("{INLINE_NODE_TYPED_TEXT}ab{INLINE_NODE_START_EDGE}xy{INLINE_NODE_END_EDGE}cd")
+    );
+    assert_derived_state_matches_a_fresh_build(&session, "typing before an inline node");
+    assert_storage_matches_the_derived_document(&session, "typing before an inline node");
+}
+
+#[test]
+fn toggling_bold_across_an_inline_node_uses_the_localized_format_path() {
+    let _clients = super::deterministic_clients::DeterministicClients::new();
+    let tagged = assert_inline_node_adds_no_document_wide_work(
+        "toggling bold across an inline node",
+        |session| {
+            toggle_bold_over_doc_range(session, PARAGRAPH_CONTENT_START, NODE_FREE_CONTENT_END)
+        },
+        |session| toggle_bold_over_doc_range(session, PARAGRAPH_CONTENT_START, TAG_DOC_CONTENT_END),
+    );
+    assert_derived_state_matches_a_fresh_build(&tagged, "toggling bold across an inline node");
+    assert_storage_matches_the_derived_document(&tagged, "toggling bold across an inline node");
 }

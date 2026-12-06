@@ -969,6 +969,20 @@ impl YrsDocumentEngine {
     }
 
     #[cfg(test)]
+    pub(crate) fn localized_text_index_matches_rebuild_for_test(&self) -> bool {
+        self.derived_state.as_ref().is_some_and(|state| {
+            let rebuilt =
+                state.rebuilt_localized_text_index_for_test(&self.resource_limits, &self.schema);
+            state.localized_text_index.is_some()
+                && state
+                    .localized_text_index
+                    .as_ref()
+                    .map(|index| index.leaves())
+                    == rebuilt.as_ref().map(|index| index.leaves())
+        })
+    }
+
+    #[cfg(test)]
     pub(crate) fn block_branch_index_for_test(
         &self,
     ) -> Option<&super::block_branch_index::BlockBranchIndex> {

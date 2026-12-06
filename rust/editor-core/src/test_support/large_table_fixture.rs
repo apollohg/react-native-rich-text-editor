@@ -25,7 +25,7 @@ const INLINE_ATOM_NODE: &str = "mention";
 const INLINE_ATOM_ID: &str = "fixture-atom";
 const TWO_TABLE_FIXTURE_SIZE: usize = 3;
 const TWO_TABLE_FIXTURE_PROSE: [&str; 2] = ["before tables", "between tables"];
-const FRAGMENT_NAME: &str = "prosemirror";
+pub(crate) const FRAGMENT_NAME: &str = "prosemirror";
 const FIXTURE_REQUEST_ID: u64 = 1;
 
 pub(crate) fn fixture_cell_text(row: usize, column: usize) -> String {

@@ -251,9 +251,9 @@ impl PositionMap {
             }
             let child_end = child_start.checked_add(child.node_size())?;
             if doc_pos < child_end {
-                return (child.is_element()
-                    && self.inline_content_node_types.contains(child.node_type()))
-                .then_some((child_start, child_end));
+                return self
+                    .is_inline_content_node(child)
+                    .then_some((child_start, child_end));
             }
             child_start = child_end;
         }
@@ -592,8 +592,12 @@ impl PositionMap {
             .then(|| inline_void_visible_scalar_len(node, &self.hard_break_node_types))
     }
 
+    pub(crate) fn is_inline_content_node(&self, node: &Node) -> bool {
+        node.is_element() && self.inline_content_node_types.contains(node.node_type())
+    }
+
     pub(crate) fn inline_content_node_scalar_len(&self, node: &Node) -> Option<u32> {
-        (node.is_element() && self.inline_content_node_types.contains(node.node_type()))
+        self.is_inline_content_node(node)
             .then(|| render::inline_content_node_scalar_len(node, &self.inline_node_types()))
     }
 

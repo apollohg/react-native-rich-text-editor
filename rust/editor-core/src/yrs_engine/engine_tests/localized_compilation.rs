@@ -362,6 +362,7 @@ fn localized_insert_shares_unchanged_branch_index_and_preserves_position_mapping
                 assoc,
                 &state.position_map,
                 &state.document,
+                &engine.schema,
             );
             let walked = crate::yrs_engine::position::doc_pos_to_sticky_index(
                 &txn,
@@ -378,6 +379,7 @@ fn localized_insert_shares_unchanged_branch_index_and_preserves_position_mapping
                     assoc,
                     &state.position_map,
                     &state.document,
+                    &engine.schema,
                 ),
                 "rebuilt position {position}, {assoc:?}"
             );
@@ -393,6 +395,7 @@ fn localized_insert_shares_unchanged_branch_index_and_preserves_position_mapping
                         &sticky.get_offset(&txn).unwrap(),
                         &state.position_map,
                         &state.document,
+                        &engine.schema,
                     ),
                     crate::yrs_engine::position::sticky_index_to_doc_pos(
                         &txn,

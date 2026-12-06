@@ -3,7 +3,7 @@ use super::position::{
     utf16_offset_to_scalar, xml_out_pm_size, xml_text_plain_string, VOID_NODE_SIZE,
 };
 use crate::model::Document;
-use crate::position::PositionMap;
+use crate::position::{InlineNodeExit, PositionMap};
 use crate::schema::Schema;
 use crate::tables::commands::{NODE_CLOSING_TOKENS, NODE_OPENING_TOKENS};
 use smallvec::SmallVec;
@@ -40,10 +40,11 @@ fn text_branches<T: ReadTxn>(txn: &T, element: &XmlElementRef) -> SmallVec<[Bran
         .collect()
 }
 
-fn inline_size<T: ReadTxn>(txn: &T, node: &XmlOut) -> Option<u32> {
+fn inline_size<T: ReadTxn>(txn: &T, node: &XmlOut, schema: &Schema) -> Option<u32> {
     match node {
         XmlOut::Text(text) => u32::try_from(xml_text_plain_string(text, txn)?.chars().count()).ok(),
-        XmlOut::Element(_) => Some(NODE_OPENING_TOKENS),
+        XmlOut::Element(element) if is_void_element(element, txn, schema) => Some(VOID_NODE_SIZE),
+        XmlOut::Element(_) => xml_out_pm_size(txn, node, schema),
         XmlOut::Fragment(_) => None,
     }
 }
@@ -56,9 +57,11 @@ fn supports_inline_index(map: &PositionMap, document: &Document, index: usize) -
         .node_at(&block.node_path)
         .and_then(|node| node.content())
         .is_some_and(|content| {
-            content
-                .iter()
-                .all(|node| node.is_text() || node.node_size() == NODE_OPENING_TOKENS)
+            content.iter().all(|node| {
+                node.is_text()
+                    || node.node_size() == VOID_NODE_SIZE
+                    || map.is_inline_content_node(node)
+            })
         })
 }
 
@@ -502,6 +505,7 @@ impl BlockBranchIndex {
         offset: &Offset,
         position_map: &PositionMap,
         document: &Document,
+        schema: &Schema,
     ) -> Option<u32> {
         let block_index = self.block_index_for_branch(&offset.branch.id())?;
         if !supports_inline_index(position_map, document, block_index) {
@@ -515,7 +519,7 @@ impl BlockBranchIndex {
                 txn,
                 element.children(txn),
                 offset.index,
-                &|child| inline_size(txn, child),
+                &|child| inline_size(txn, child, schema),
             )?;
             return start.checked_add(inner);
         }
@@ -529,7 +533,7 @@ impl BlockBranchIndex {
                     )?);
                 }
             }
-            position = position.checked_add(inline_size(txn, &child)?)?;
+            position = position.checked_add(inline_size(txn, &child, schema)?)?;
         }
         None
     }
@@ -541,6 +545,7 @@ impl BlockBranchIndex {
         assoc: Assoc,
         position_map: &PositionMap,
         document: &Document,
+        schema: &Schema,
     ) -> Option<StickyIndex> {
         let (mut low, mut high) = (0, position_map.block_count());
         while low < high {
@@ -554,6 +559,7 @@ impl BlockBranchIndex {
         let index = low.checked_sub(1)?;
         if !supports_inline_index(position_map, document, index)
             || doc_pos > position_map.effective_doc_end(index)
+            || position_map.exit_inline_node(doc_pos, document, InlineNodeExit::Nearest) != doc_pos
         {
             return None;
         }
@@ -565,7 +571,7 @@ impl BlockBranchIndex {
             doc_pos - position_map.effective_doc_start(index),
             assoc,
             BranchPtr::from(AsRef::<Branch>::as_ref(&element)),
-            &|child| inline_size(txn, child),
+            &|child| inline_size(txn, child, schema),
         )
     }
 }
