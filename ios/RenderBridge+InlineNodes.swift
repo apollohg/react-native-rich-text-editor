@@ -48,3 +48,23 @@ extension RenderBridge {
         return json
     }
 }
+
+struct InlineNodeElementPairing {
+    private static let boundaryElementTypes: Set<String> = ["blockStart", "blockEnd"]
+
+    private(set) var isOpen = false
+
+    mutating func accepts(_ type: String?) -> Bool {
+        switch type {
+        case RenderBridge.inlineNodeStartElementType?:
+            guard !isOpen else { return false }
+            isOpen = true
+        case RenderBridge.inlineNodeEndElementType?:
+            guard isOpen else { return false }
+            isOpen = false
+        default:
+            return !isOpen || !(type.map(Self.boundaryElementTypes.contains) ?? false)
+        }
+        return true
+    }
+}

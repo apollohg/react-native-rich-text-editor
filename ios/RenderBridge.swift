@@ -226,7 +226,9 @@ final class RenderBridge {
                 result.append(["type": type, "nodeType": nodeType, "docPos": position, "attrs": attrs, "label": label])
             }
         }
-        return result
+        var pairing = InlineNodeElementPairing()
+        let inlineNodesArePaired = result.allSatisfy { pairing.accepts($0["type"] as? String) } && !pairing.isOpen
+        return inlineNodesArePaired ? result : nil
     }
 
     static func renderElements(
@@ -588,6 +590,7 @@ final class RenderBridge {
 
             case "blockStart":
                 inlineNodeOrdinal = 0
+                activeInlineNode = nil
                 let nodeType = element["nodeType"] as? String ?? ""
                 let depth = jsonUInt8(element["depth"])
                 let listContext = element["listContext"] as? [String: Any]

@@ -512,4 +512,49 @@ extension EditorV2AdapterTests {
             XCTAssertFalse(EditorV2Adapter.validSemanticRenderElements(block), "\(name): \(block)")
         }
     }
+
+    func testValidatorRejectsUnpairedInlineNodeSequences() {
+        let paragraphStart: [String: Any] = ["type": "blockStart", "nodeType": "paragraph", "depth": 0]
+        let paragraphEnd: [String: Any] = ["type": "blockEnd"]
+        let text: [String: Any] = ["type": "textRun", "text": "xy", "marks": []]
+        let unpaired: [(name: String, elements: [[String: Any]])] = [
+            ("end with no open node", [paragraphStart, text, Self.inlineNodeEndElement, paragraphEnd]),
+            ("start while a node is open", [paragraphStart, Self.inlineNodeStartElement, Self.inlineNodeStartElement, text, Self.inlineNodeEndElement, Self.inlineNodeEndElement, paragraphEnd]),
+            ("blockStart while a node is open", [paragraphStart, Self.inlineNodeStartElement, text, paragraphStart, Self.inlineNodeEndElement, paragraphEnd, paragraphEnd]),
+            ("blockEnd while a node is open", [paragraphStart, Self.inlineNodeStartElement, text, paragraphEnd, paragraphStart, text, Self.inlineNodeEndElement, paragraphEnd]),
+            ("node still open at the end", [paragraphStart, text, Self.inlineNodeStartElement, text])
+        ]
+        for (name, elements) in unpaired {
+            XCTAssertFalse(EditorV2Adapter.validSemanticRenderElements(elements), "\(name): \(elements)")
+            let snapshot = renderSnapshotJSON(renderBlocks: [elements])
+            XCTAssertNil(EditorV2Adapter.parseAtomicRenderSnapshot(snapshot), "\(name) must make the render invalid")
+        }
+        XCTAssertNotNil(EditorV2Adapter.parseAtomicRenderSnapshot(renderSnapshotJSON(renderBlocks: [Self.inlineNodeBlock, Self.inlineNodeBlock])),
+            "paired nodes in consecutive blocks are valid")
+    }
+
+    func testTableCellElementsWithUnpairedInlineNodesAreRejected() {
+        let blockStart = FfiViewerElement.blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false)
+        let start = FfiViewerElement.inlineNodeStart(nodeType: "tag", docPos: 3, attrsJson: "{\"id\":7}", text: InlineNodeEdgeWrapTests.startEdge)
+        let end = FfiViewerElement.inlineNodeEnd(text: InlineNodeEdgeWrapTests.endEdge)
+        let text = FfiViewerElement.textRun(text: "xy", marks: [])
+        let unpaired: [(name: String, elements: [FfiViewerElement])] = [
+            ("end with no open node", [blockStart, text, end, .blockEnd]),
+            ("start while a node is open", [blockStart, start, start, text, end, end, .blockEnd]),
+            ("blockStart while a node is open", [blockStart, start, text, blockStart, end, .blockEnd, .blockEnd]),
+            ("blockEnd while a node is open", [blockStart, start, text, .blockEnd, blockStart, end, .blockEnd])
+        ]
+        for (name, elements) in unpaired {
+            XCTAssertNil(RenderBridge.inputElements(elements, voidElementIndices: [], cellDocStart: 0), name)
+        }
+        XCTAssertNotNil(RenderBridge.inputElements([blockStart, start, text, end, .blockEnd], voidElementIndices: [], cellDocStart: 0))
+    }
+
+    private func renderSnapshotJSON(renderBlocks: [[[String: Any]]]) -> String {
+        let adapter = makeAdapter()
+        let raw = editorV2RenderUpdate(editorId: adapter.editorId, mirrorScalarAnchor: nil, mirrorScalarHead: nil).value ?? ""
+        return mutatedObjectJSON(raw) { object in
+            object["renderBlocks"] = renderBlocks
+        }
+    }
 }

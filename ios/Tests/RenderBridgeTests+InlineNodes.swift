@@ -225,6 +225,28 @@ extension RenderBridgeTests {
         XCTAssertEqual(ordinals, [0, 0])
     }
 
+    func testBlockAfterANodeBlockStartsWithNoOpenNode() throws {
+        let laterText = Self.textBeforeNode + Self.textAfterNode
+        let rendered = render(Self.tagBlock() + Self.paragraph([Self.textRun(laterText)]))
+        let laterRange = (rendered.string as NSString).range(of: laterText, options: .backwards)
+
+        XCTAssertNotEqual(laterRange.location, NSNotFound, "rendered: \(rendered.string.debugDescription)")
+        for offset in laterRange.location..<NSMaxRange(laterRange) {
+            XCTAssertNil(rendered.attribute(editorInlineNodeBoxAttribute, at: offset, effectiveRange: nil), "later block offset \(offset)")
+            XCTAssertNil(rendered.attribute(editorInlineNodeEdgeAttribute, at: offset, effectiveRange: nil), "later block offset \(offset)")
+        }
+    }
+
+    func testUnclosedNodeDoesNotBoxTheNextBlock() throws {
+        let laterText = Self.textAfterNode
+        let unclosed = Self.paragraph([Self.textRun(Self.textBeforeNode)] + Array(Self.inlineNode([Self.textRun(Self.nodeText)]).dropLast()))
+        let rendered = render(unclosed + Self.paragraph([Self.textRun(laterText)]))
+        let laterRange = (rendered.string as NSString).range(of: laterText, options: .backwards)
+
+        XCTAssertNotEqual(laterRange.location, NSNotFound, "rendered: \(rendered.string.debugDescription)")
+        XCTAssertNil(rendered.attribute(editorInlineNodeBoxAttribute, at: laterRange.location, effectiveRange: nil), "the next block starts with no open node")
+    }
+
     func testNodeTextContainingEdgeCharactersHasNoEdgeAttribute() throws {
         let nodeText = "x" + InlineNodeEdgeWrapTests.startEdge + "y"
         let rendered = render(Self.paragraph([Self.textRun(Self.textBeforeNode)] + Self.inlineNode([Self.textRun(nodeText)]) + [Self.textRun(Self.textAfterNode)]))

@@ -296,8 +296,9 @@ extension EditorV2Adapter {
 
     static func validSemanticRenderElements(_ values: [Any], tableIndex: EditorTableIndex? = nil) -> Bool {
         var referenced = Set<String>()
-        return values.allSatisfy { value in
-            guard let object = value as? [String: Any] else { return false }
+        var pairing = InlineNodeElementPairing()
+        let elementsAreValid = values.allSatisfy { value in
+            guard let object = value as? [String: Any], pairing.accepts(object["type"] as? String) else { return false }
             if object["type"] as? String == "table" {
                 guard Set(object.keys) == ["type", "tableId"], let key = object["tableId"] as? String,
                       !key.isEmpty, referenced.insert(key).inserted else { return false }
@@ -305,6 +306,7 @@ extension EditorV2Adapter {
             }
             return isValidRenderElement(value)
         }
+        return elementsAreValid && !pairing.isOpen
     }
 
     private static func isValidRenderBlocks(_ value: Any, tableIndex: EditorTableIndex? = nil) -> Bool {
