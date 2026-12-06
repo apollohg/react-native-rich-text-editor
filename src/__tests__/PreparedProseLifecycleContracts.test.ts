@@ -183,12 +183,18 @@ describe('prepared prose native lifecycle contracts', () => {
     it('publishes exactly one iOS accessibility invalidation for a permission change', () => {
         const source = readSource('ios/Viewer/PreparedProseDrawingView.swift');
 
-        const setter = source.slice(
+        const linkSetter = source.slice(
             source.indexOf('var linkInteractionsEnabled = true'),
+            source.indexOf('var inlineNodeInteractionsEnabled = false')
+        );
+
+        const inlineNodeSetter = source.slice(
+            source.indexOf('var inlineNodeInteractionsEnabled = false'),
             source.indexOf('private var accessibilityElementsByIndex')
         );
 
-        expect(setter.match(/invalidateAccessibilityNodes\(\)/g)).toHaveLength(1);
+        expect(linkSetter.match(/invalidateAccessibilityNodes\(\)/g)).toHaveLength(1);
+        expect(inlineNodeSetter.match(/invalidateAccessibilityNodes\(\)/g)).toHaveLength(1);
     });
 
     it('starts Fabric semantic image ownership before a mount artifact can bind ordinal descriptors', () => {
