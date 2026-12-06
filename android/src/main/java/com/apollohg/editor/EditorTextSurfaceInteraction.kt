@@ -753,6 +753,8 @@ internal class EditorTextSurfaceInteraction(
                     view.setSelection(rawNext)
                 }
                 view.bringPointIntoView(rawNext)
+                val reached = accessible.accessibleOffset(view.selectionEnd.coerceAtLeast(0))
+
                 // Event constructors require API 30; keep API 24 support.
                 @Suppress("DEPRECATION")
                 val event = AccessibilityEvent.obtain(
@@ -760,8 +762,8 @@ internal class EditorTextSurfaceInteraction(
                 )
                 event.action = action
                 event.movementGranularity = granularity
-                event.fromIndex = minOf(offset, next)
-                event.toIndex = maxOf(offset, next)
+                event.fromIndex = minOf(offset, reached)
+                event.toIndex = maxOf(offset, reached)
                 view.sendSurfaceAccessibilityEvent(event)
                 return true
             }

@@ -109,14 +109,31 @@ internal fun NativeEditorExpoView.dispatchTableSelectionGeometry(payload: Map<St
     onTableSelectionGeometryForTesting?.invoke(payload) ?: onTableSelectionGeometry(payload)
 }
 
-internal fun NativeEditorExpoView.dispatchInlineNodePress(hit: EditorInlineNodeHit) {
-    val adapter = richTextView.editorEditText.v2Driver as? EditorV2Adapter ?: return
+private fun NativeEditorExpoView.inlineNodePressRevision(input: EditorEditText): String? {
+    val root = richTextView.editorEditText
+    if (!input.isTableCellInput) return root.lastAppliedDocumentVersion
+    val adapter = root.v2Driver as? EditorV2Adapter ?: return null
+    val revision = adapter.baseDocumentRevision.toString()
+    if (!input.isAuthorizedForTableCellInput() ||
+        root.lastAppliedDocumentVersion != revision ||
+        adapter.cachedAtomicRenderDocumentRevision != adapter.baseDocumentRevision
+    ) {
+        return null
+    }
+    return input.tableCellPositionMap?.binding?.revision
+}
+
+internal fun NativeEditorExpoView.dispatchInlineNodePress(
+    input: EditorEditText,
+    hit: EditorInlineNodeHit
+) {
+    val revision = inlineNodePressRevision(input) ?: return
     val payload = mapOf<String, Any>(
         INLINE_NODE_PRESS_NODE_TYPE to hit.nodeType,
         INLINE_NODE_PRESS_DOC_POS to hit.docPos.toDouble(),
         INLINE_NODE_PRESS_ATTRS_JSON to hit.attrsJson,
         INLINE_NODE_PRESS_TEXT to hit.text,
-        INLINE_NODE_PRESS_DOCUMENT_REVISION to adapter.baseDocumentRevision.toString(),
+        INLINE_NODE_PRESS_DOCUMENT_REVISION to revision,
         INLINE_NODE_PRESS_EDITOR_ID to eventEditorId(richTextView.editorId)
     )
     onInlineNodePressForTesting?.invoke(payload) ?: onInlineNodePress(payload)

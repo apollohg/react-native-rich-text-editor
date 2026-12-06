@@ -25,8 +25,10 @@ internal class ImeTextCoordinateMapper private constructor(
     )
 
     companion object {
-        internal fun hiddenRanges(raw: CharSequence): List<IntRange> =
-            hiddenRanges(raw, InlineNodeRawRanges.of(raw))
+        internal fun hiddenRanges(
+            raw: CharSequence,
+            holdsInlineNodes: Boolean = true
+        ): List<IntRange> = hiddenRanges(raw, InlineNodeRawRanges.of(raw, holdsInlineNodes))
 
         private fun hiddenRanges(
             raw: CharSequence,
@@ -40,8 +42,12 @@ internal class ImeTextCoordinateMapper private constructor(
             return if (inlineNodes.isEmpty) listMarkers else listMarkers + inlineNodes.interiors()
         }
 
-        fun build(raw: CharSequence, generation: Long): ImeTextCoordinateMapper {
-            val inlineNodes = InlineNodeRawRanges.of(raw)
+        fun build(
+            raw: CharSequence,
+            generation: Long,
+            holdsInlineNodes: Boolean = true
+        ): ImeTextCoordinateMapper {
+            val inlineNodes = InlineNodeRawRanges.of(raw, holdsInlineNodes)
             val hiddenRawOffsets = HiddenImeOffsets(raw, hiddenRanges(raw, inlineNodes)).scanAll()
             val visibleText = if (raw is Spanned) {
                 FrozenRenderedSpans(
@@ -74,7 +80,8 @@ internal class InlineNodeRawRanges private constructor(
     companion object {
         private val NONE = InlineNodeRawRanges(IntArray(0), IntArray(0))
 
-        fun of(raw: CharSequence): InlineNodeRawRanges {
+        fun of(raw: CharSequence, holdsInlineNodes: Boolean): InlineNodeRawRanges {
+            if (!holdsInlineNodes) return NONE
             val content = raw as? Spanned ?: return NONE
             val nodes = content.getSpans(0, content.length, EditorInlineNodeSpan::class.java)
             if (nodes.isEmpty()) return NONE

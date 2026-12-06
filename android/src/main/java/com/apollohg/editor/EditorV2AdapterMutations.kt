@@ -142,7 +142,12 @@ internal fun EditorV2Adapter.performNativeIntent(
                         notifyCollaborationMutation()
                     }
                     return EditorV2NativeIntentResult.Applied(
-                        EditorV2NativeMutationRender(recovery, changed, documentChanged)
+                        EditorV2NativeMutationRender(
+                            recovery,
+                            changed,
+                            documentChanged,
+                            outcome is MutationOutcome.NotApplicable
+                        )
                     )
                 }
                 return EditorV2NativeIntentResult.Rejected
@@ -152,7 +157,12 @@ internal fun EditorV2Adapter.performNativeIntent(
                 notifyCollaborationMutation()
             }
             EditorV2NativeIntentResult.Applied(
-                EditorV2NativeMutationRender(update, changed, documentChanged)
+                EditorV2NativeMutationRender(
+                    update,
+                    changed,
+                    documentChanged,
+                    outcome is MutationOutcome.NotApplicable
+                )
             )
         }
     }

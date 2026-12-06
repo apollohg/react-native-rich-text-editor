@@ -646,7 +646,7 @@ internal class EditorV2Adapter private constructor(
                 )
             ) {
                 is EditorV2NativeIntentResult.Applied ->
-                    outcome.render.takeIf { it.changed }?.updateJson
+                    outcome.render.takeUnless { it.notApplicable }?.updateJson
 
                 else -> outcome.updateJsonOrNull()
             }

@@ -14,38 +14,14 @@ internal data class EditorInlineNodeHit(
 )
 
 private val INLINE_NODE_PRESS_ACTION_IDS = intArrayOf(
-    androidx.core.R.id.accessibility_custom_action_0,
-    androidx.core.R.id.accessibility_custom_action_1,
-    androidx.core.R.id.accessibility_custom_action_2,
-    androidx.core.R.id.accessibility_custom_action_3,
-    androidx.core.R.id.accessibility_custom_action_4,
-    androidx.core.R.id.accessibility_custom_action_5,
-    androidx.core.R.id.accessibility_custom_action_6,
-    androidx.core.R.id.accessibility_custom_action_7,
-    androidx.core.R.id.accessibility_custom_action_8,
-    androidx.core.R.id.accessibility_custom_action_9,
-    androidx.core.R.id.accessibility_custom_action_10,
-    androidx.core.R.id.accessibility_custom_action_11,
-    androidx.core.R.id.accessibility_custom_action_12,
-    androidx.core.R.id.accessibility_custom_action_13,
-    androidx.core.R.id.accessibility_custom_action_14,
-    androidx.core.R.id.accessibility_custom_action_15,
-    androidx.core.R.id.accessibility_custom_action_16,
-    androidx.core.R.id.accessibility_custom_action_17,
-    androidx.core.R.id.accessibility_custom_action_18,
-    androidx.core.R.id.accessibility_custom_action_19,
-    androidx.core.R.id.accessibility_custom_action_20,
-    androidx.core.R.id.accessibility_custom_action_21,
-    androidx.core.R.id.accessibility_custom_action_22,
-    androidx.core.R.id.accessibility_custom_action_23,
-    androidx.core.R.id.accessibility_custom_action_24,
-    androidx.core.R.id.accessibility_custom_action_25,
-    androidx.core.R.id.accessibility_custom_action_26,
-    androidx.core.R.id.accessibility_custom_action_27,
-    androidx.core.R.id.accessibility_custom_action_28,
-    androidx.core.R.id.accessibility_custom_action_29,
-    androidx.core.R.id.accessibility_custom_action_30,
-    androidx.core.R.id.accessibility_custom_action_31
+    R.id.inline_node_accessibility_press_0,
+    R.id.inline_node_accessibility_press_1,
+    R.id.inline_node_accessibility_press_2,
+    R.id.inline_node_accessibility_press_3,
+    R.id.inline_node_accessibility_press_4,
+    R.id.inline_node_accessibility_press_5,
+    R.id.inline_node_accessibility_press_6,
+    R.id.inline_node_accessibility_press_7
 )
 
 internal class EditorAccessibleText private constructor(
@@ -144,31 +120,52 @@ internal fun EditorEditText.selectInlineNode(x: Float, y: Float): Boolean {
 }
 
 internal fun EditorEditText.caretOffsetOutsideInlineNode(offset: Int, x: Float, y: Float): Int {
+    if (!holdsInlineNodes) return offset
     val node = text.inlineNodeStrictlyContaining(offset) ?: return offset
     val character = layout.characterAt(offset, x - totalPaddingLeft + scrollX)
     if (character !in node.first until node.second) return nearerInlineNodeSide(node, offset)
     return if (character - node.first < node.second - 1 - character) node.first else node.second
 }
 
-internal fun EditorEditText.selectionOutsideInlineNodes(start: Int, end: Int): Pair<Int, Int>? {
-    if (start < 0 || end < 0) return null
+internal fun EditorEditText.selectionOutsideInlineNodes(anchor: Int, head: Int): Pair<Int, Int>? {
+    if (anchor < 0 || head < 0 || !holdsInlineNodes) return null
     val content = text
-    if (start == end) {
-        val node = content.inlineNodeStrictlyContaining(start) ?: return null
-        val previousCaret = lastAllowedAtomCaretSelection?.takeIf { it.first == it.second }?.first
-        val caret = when (previousCaret) {
-            node.first -> node.second
-            node.second -> node.first
-            else -> nearerInlineNodeSide(node, start)
+    val previous = lastAllowedAtomCaretSelection
+    if (anchor == head) {
+        val node = content.inlineNodeStrictlyContaining(anchor) ?: return null
+        val previousCaret = previous?.takeIf { it.first == it.second }?.first
+        val caret = boundaryOutsideInlineNode(node, previousCaret) {
+            nearerInlineNodeSide(node, anchor)
         }
         return caret to caret
     }
-    val from = minOf(start, end)
-    val to = maxOf(start, end)
-    val snappedFrom = content.inlineNodeStrictlyContaining(from)?.first ?: from
-    val snappedTo = content.inlineNodeStrictlyContaining(to)?.second ?: to
-    if (snappedFrom == from && snappedTo == to) return null
-    return if (start < end) snappedFrom to snappedTo else snappedTo to snappedFrom
+    val anchorNode = content.inlineNodeStrictlyContaining(anchor)
+    val headNode = content.inlineNodeStrictlyContaining(head)
+    if (anchorNode == null && headNode == null) return null
+    if (anchorNode != null && anchorNode == headNode) {
+        return if (anchor < head) anchorNode else anchorNode.second to anchorNode.first
+    }
+    val outerAnchor = anchorNode?.let { node ->
+        boundaryOutsideInlineNode(node, previous?.first) {
+            if (anchor < head) node.first else node.second
+        }
+    } ?: anchor
+    val outerHead = headNode?.let { node ->
+        boundaryOutsideInlineNode(node, previous?.second) {
+            if (anchor < head) node.second else node.first
+        }
+    } ?: head
+    return outerAnchor to outerHead
+}
+
+private inline fun boundaryOutsideInlineNode(
+    node: Pair<Int, Int>,
+    previous: Int?,
+    otherwise: () -> Int
+): Int = when (previous) {
+    node.first -> node.second
+    node.second -> node.first
+    else -> otherwise()
 }
 
 private fun EditorEditText.inlineNodesTouchingSelection(): List<EditorInlineNodeHit> {

@@ -14,4 +14,12 @@
     <item name="table_accessibility_split_cell" type="id" />
     <item name="table_accessibility_clear_cells" type="id" />
     <item name="table_accessibility_delete_table" type="id" />
+    <item name="inline_node_accessibility_press_0" type="id" />
+    <item name="inline_node_accessibility_press_1" type="id" />
+    <item name="inline_node_accessibility_press_2" type="id" />
+    <item name="inline_node_accessibility_press_3" type="id" />
+    <item name="inline_node_accessibility_press_4" type="id" />
+    <item name="inline_node_accessibility_press_5" type="id" />
+    <item name="inline_node_accessibility_press_6" type="id" />
+    <item name="inline_node_accessibility_press_7" type="id" />
 </resources>

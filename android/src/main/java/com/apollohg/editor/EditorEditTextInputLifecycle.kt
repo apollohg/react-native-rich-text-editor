@@ -115,10 +115,10 @@ internal fun EditorEditText.imeTextCoordinateMapperForEditorImpl(
     ) {
         return cached
     }
-    return ImeTextCoordinateMapper.build(text ?: "", boundGeneration).also { mapper ->
-        cachedImeTextCoordinateMapper = mapper
-        cachedImeTextCoordinateRevision = imeTextCoordinateRevision
-    }
+    val mapper = ImeTextCoordinateMapper.build(text ?: "", boundGeneration, holdsInlineNodes)
+    cachedImeTextCoordinateMapper = mapper
+    cachedImeTextCoordinateRevision = imeTextCoordinateRevision
+    return mapper
 }
 
 internal fun EditorEditText.invalidateImeTextCoordinateMapperForEditor() {

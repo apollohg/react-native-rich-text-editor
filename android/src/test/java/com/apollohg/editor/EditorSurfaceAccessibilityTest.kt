@@ -2,9 +2,11 @@ package com.apollohg.editor
 
 import android.app.Activity
 import android.content.Context
+import android.os.Bundle
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -124,6 +126,43 @@ class EditorSurfaceAccessibilityTest {
         assertEquals(spokenNodeEnd, typed.fromIndex)
         assertEquals(0, typed.removedCount)
         assertEquals(TYPED_TEXT.length, typed.addedCount)
+    }
+
+    @Test
+    fun `character traversal from a node edge announces the node text`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        shadowOf(activity.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
+        val parent = EventParent(activity)
+        val editor = EditorEditText(activity)
+        parent.addView(editor)
+        activity.setContentView(parent)
+        editor.applyRenderJSON(InlineNodeRenderFixture.tagBlock().toString())
+        editor.requestFocus()
+        val nodeStart = InlineNodeRenderFixture.TEXT_BEFORE_NODE.length
+        editor.setSelection(nodeStart)
+        parent.events.clear()
+
+        assertTrue(
+            editor.performAccessibilityAction(
+                AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY,
+                Bundle().apply {
+                    putInt(
+                        AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT,
+                        AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER
+                    )
+                }
+            )
+        )
+
+        val traversed = parent.events.single {
+            it.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY
+        }
+        val spoken = traversed.text.single().toString()
+        assertEquals(
+            "from=${traversed.fromIndex} to=${traversed.toIndex} text=$spoken",
+            InlineNodeRenderFixture.NODE_TEXT,
+            spoken.substring(traversed.fromIndex, traversed.toIndex)
+        )
     }
 
     private fun render(text: String) = """

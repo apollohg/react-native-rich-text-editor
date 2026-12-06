@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.RectF
 import android.os.Looper
 import android.text.Spanned
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityManager
@@ -238,6 +239,96 @@ internal class EditorInlineNodeInteractionTest {
             assertEquals("${fixture.presses} ${describe(editText)}", 1, fixture.presses.size)
             assertEquals(NODE_TEXT, fixture.presses.single()["text"])
             assertFalse(editText.hasFocus())
+        }
+    }
+
+    @Test
+    fun `double tap on a pressable node fires the press once and selects the whole node`() {
+        withFixture { fixture ->
+            val editText = fixture.editText
+            fixture.view.setInlineNodePressEnabled(true)
+
+            doubleTap(editText, pointOverCharacter(editText, nodeTextStart))
+            idle()
+
+            val context = "presses=${fixture.presses} ${describe(editText)}"
+            assertEquals(context, 1, fixture.presses.size)
+            assertEquals(
+                context,
+                nodeStart to nodeEnd,
+                editText.selectionStart to editText.selectionEnd
+            )
+            assertEquals(context, NODE_DOC_POS to POSITION_AFTER_NODE, engineSelection(fixture))
+        }
+    }
+
+    @Test
+    fun `shift arrows extend over a node and shrink back across it`() {
+        withFixture { fixture ->
+            val editText = fixture.editText
+            tap(editText, pointOverCharacter(editText, 0))
+            idle()
+            val cases = listOf(
+                Triple(nodeStart, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT) to
+                    nodeEnd,
+                Triple(nodeEnd, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT) to
+                    nodeStart
+            )
+            for ((keys, farSide) in cases) {
+                val (caret, extend, shrink) = keys
+                editText.setSelection(caret)
+                pressShifted(editText, extend)
+                val context = "caret=$caret ${describe(editText)}"
+                assertEquals(
+                    context,
+                    caret to farSide,
+                    editText.selectionStart to editText.selectionEnd
+                )
+
+                pressShifted(editText, shrink)
+                assertEquals(
+                    context,
+                    caret to caret,
+                    editText.selectionStart to editText.selectionEnd
+                )
+            }
+
+            editText.setSelection(nodeStart)
+            editText.setSelection(nodeTextStart, nodeTextStart + NODE_TEXT.length)
+            assertEquals(
+                "a word inside the node after a caret beside it ${describe(editText)}",
+                nodeStart to nodeEnd,
+                editText.selectionStart to editText.selectionEnd
+            )
+        }
+    }
+
+    @Test
+    fun `identical replacement without nodes still applies the engine selection`() {
+        withFixture(documentJson = plainDocument()) { fixture ->
+            val editText = fixture.editText
+            tap(editText, pointOverCharacter(editText, 0))
+            idle()
+            val replaced = TEXT_BEFORE_NODE.length
+            editText.setSelection(0, replaced)
+            idle()
+            val inputConnection = requireNotNull(editText.onCreateInputConnection(EditorInfo()))
+
+            assertTrue(inputConnection.replaceText(0, replaced, TEXT_BEFORE_NODE, 1, null))
+            idle()
+
+            val context = "${describe(editText)} trace=${editText.imeTraceSnapshotForTesting()}"
+            assertEquals(context, TEXT_BEFORE_NODE + TEXT_AFTER_NODE, editText.text.toString())
+            assertEquals(
+                context,
+                replaced to replaced,
+                editText.selectionStart to editText.selectionEnd
+            )
+            assertEquals(
+                context,
+                FIRST_TEXT_POSITION + replaced to FIRST_TEXT_POSITION + replaced,
+                engineSelection(fixture)
+            )
         }
     }
 
@@ -573,7 +664,69 @@ internal class EditorInlineNodeInteractionTest {
             assertEquals(context, TAG_ATTRS_JSON, payload["attrsJson"])
             assertEquals(context, NODE_TEXT, payload["text"])
             assertEquals(context, fixture.adapter.editorId, payload["editorId"])
+            assertEquals(
+                context,
+                fixture.adapter.baseDocumentRevision.toString(),
+                payload["documentRevision"]
+            )
             assertEquals(context, selectionBefore, input.selectionStart to input.selectionEnd)
+        }
+    }
+
+    @Test
+    fun `press in a cell whose binding is stale is dropped`() {
+        withFixture(
+            configJson = tableConfig(),
+            documentJson = tableDocument(),
+            tapFirstCell = true
+        ) { fixture ->
+            val input = fixture.view.richTextView.activeTextInput
+            fixture.view.setInlineNodePressEnabled(true)
+            val revisionBefore = fixture.adapter.baseDocumentRevision
+            val documentEnd = requireNotNull(fixture.adapter.cachedScalarLength)
+
+            assertNotNull(fixture.adapter.insertText(TYPED_TEXT, documentEnd))
+            val context = "revision $revisionBefore -> ${fixture.adapter.baseDocumentRevision} " +
+                describe(input)
+            assertTrue(context, fixture.adapter.baseDocumentRevision > revisionBefore)
+
+            tap(input, pointOverCharacter(input, nodeTextStart))
+            idle()
+
+            assertEquals("$context presses=${fixture.presses}", 0, fixture.presses.size)
+        }
+    }
+
+    @Test
+    fun `cell replacement that cuts a node is rejected and keeps the authoritative text`() {
+        withFixture(
+            configJson = tableConfig(),
+            documentJson = tableDocument(),
+            tapFirstCell = true
+        ) { fixture ->
+            val input = fixture.view.richTextView.activeTextInput
+            assertTrue("the first cell must be active", input !== fixture.editText)
+            val renderedText = input.text.toString()
+            val documentBefore = fixture.adapter.documentJson()
+
+            input.runWithTransientInputMutationGuard {
+                input.text.replace(1, nodeTextStart, REPLACEMENT_TEXT)
+                true
+            }
+            input.insertPlainTextRangeInRust(1, nodeTextStart, REPLACEMENT_TEXT)
+            assertEquals(
+                "restored as the rejection returns ${describe(input)}",
+                renderedText,
+                input.text.toString()
+            )
+            idle()
+
+            val active = fixture.view.richTextView.activeTextInput
+            val context = "${describe(active)} document=${fixture.adapter.documentJson()} " +
+                "trace=${input.imeTraceSnapshotForTesting()}"
+            assertEquals(context, documentBefore, fixture.adapter.documentJson())
+            assertEquals(context, renderedText, active.text.toString())
+            assertEquals(context, nodeStart..nodeEnd - 1, nodeRange(active))
         }
     }
 
@@ -718,6 +871,11 @@ internal class EditorInlineNodeInteractionTest {
         dispatch(editText, 0L, MotionEvent.ACTION_DOWN, downX to y)
         dispatch(editText, HANDLE_MOVE_MS, MotionEvent.ACTION_MOVE, downX + delta to y)
         dispatch(editText, HANDLE_UP_MS, MotionEvent.ACTION_UP, downX + delta to y)
+    }
+
+    private fun pressShifted(editText: EditorEditText, keyCode: Int) {
+        val event = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, keyCode, 0, KeyEvent.META_SHIFT_ON)
+        assertTrue("key $keyCode ${describe(editText)}", editText.onKeyDown(keyCode, event))
     }
 
     private fun dispatch(

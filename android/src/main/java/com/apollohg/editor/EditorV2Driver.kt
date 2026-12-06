@@ -15,7 +15,8 @@ internal data class EditorV2SelectionSync(
 internal data class EditorV2NativeMutationRender(
     val updateJson: String,
     val changed: Boolean,
-    val documentChanged: Boolean
+    val documentChanged: Boolean,
+    val notApplicable: Boolean
 )
 
 internal sealed interface EditorV2NativeIntentResult {

@@ -120,7 +120,7 @@ internal fun EditorInputConnection.publishInputStateIfNeeded() {
             composingRange?.second ?: -1
         ),
         hiddenRanges = unchangedContent?.hiddenRanges
-            ?: ImeTextCoordinateMapper.hiddenRanges(editable),
+            ?: ImeTextCoordinateMapper.hiddenRanges(editable, editorView.holdsInlineNodes),
         contentVersion = contentVersion
     )
     if (extractedTextRequest == null && rawState == lastPublishedRawInputState) return

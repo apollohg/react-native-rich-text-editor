@@ -318,7 +318,9 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
         richTextView.onTableSelectionGeometryMayChange =
             tableSelectionGeometryPublisher::scheduleFlush
         richTextView.editorEditText.editorListener = this
-        richTextView.editorEditText.onInlineNodePress = { dispatchInlineNodePress(it) }
+        richTextView.editorEditText.onInlineNodePress = {
+            dispatchInlineNodePress(richTextView.editorEditText, it)
+        }
         richTextView.editorEditText.rootTableNativeOwnerAuthority =
             ::hasTableRootNativeOwnerAuthority
         richTextView.onTableCellInputCreated = { input ->
@@ -331,7 +333,7 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
             input.setPrivateImeOptionsForEditor(root.privateImeOptions)
             input.pasteMode = root.pasteMode
             input.inlineNodePressEnabled = root.inlineNodePressEnabled
-            input.onInlineNodePress = { dispatchInlineNodePress(it) }
+            input.onInlineNodePress = { dispatchInlineNodePress(input, it) }
             input.contentDescription = root.contentDescription
             input.setEditorAccessibilityHint(root.editorAccessibilityHint?.toString())
             input.setOnFocusChangeListener { _, hasFocus ->
