@@ -1839,8 +1839,16 @@ internal class EditorTableSurface(private val host: RichTextEditorView) :
         val press = host.onTableCellInlineNodePress ?: return false
         val root = host.editorEditText
         val adapter = root.v2Driver as? EditorV2Adapter ?: return true
-        if (presentsCurrentDocument(root, adapter)) press(interaction, adapter.baseDocumentRevision)
+        if (!presentsCurrentDocument(root, adapter)) return true
+        if (activeCell?.holds(interaction.docPos, adapter) == true) return false
+        press(interaction, adapter.baseDocumentRevision)
         return true
+    }
+
+    private fun ActiveCell.holds(docPos: Long?, adapter: EditorV2Adapter): Boolean {
+        val position = docPos?.toUInt() ?: return false
+        return adapter.tableIndex.tableKeyContainingDoc(position) == tableId &&
+            adapter.tableIndex.cellIndexContainingDoc(tableId, position) == cellIndex
     }
 
     private fun toggleTaskMarker(

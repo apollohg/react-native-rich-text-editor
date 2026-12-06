@@ -1,6 +1,8 @@
 package com.apollohg.editor
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Looper
@@ -19,11 +21,13 @@ import com.apollohg.editor.InlineNodeRenderFixture.TAG_ATTRS_JSON
 import com.apollohg.editor.InlineNodeRenderFixture.TAG_NODE_TYPE
 import com.apollohg.editor.InlineNodeRenderFixture.TEXT_AFTER_NODE
 import com.apollohg.editor.InlineNodeRenderFixture.TEXT_BEFORE_NODE
+import com.apollohg.editor.viewer.PreparedProseDrawingView
 import com.apollohg.editor.viewer.PreparedProseFragmentKind
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -50,6 +54,7 @@ private const val REPLACEMENT_TEXT = "Q"
 private const val WRAPPED_NODE_WORD = "xxxx "
 private const val WRAPPED_NODE_WORD_COUNT = 40
 private const val NODE_COLOR = "#ff0000ff"
+private const val OPAQUE_BOX_COLOR = android.graphics.Color.RED
 private const val NODE_FONT_SIZE = 30
 private const val HORIZONTAL_PADDING = 10
 private const val VERTICAL_PADDING = 6
@@ -690,6 +695,61 @@ internal class EditorInlineNodeInteractionTest {
     }
 
     @Test
+    fun `node box in the active table cell is drawn once by the cell input`() {
+        withFixture(
+            themeJson = opaqueBoxThemeJson(),
+            configJson = tableConfig(),
+            documentJson = tableDocument()
+        ) { fixture ->
+            layoutWindow(fixture.view)
+            val inactiveProbe = canvasCellNodeProbe(fixture.view)
+            assertEquals(
+                "the canvas draws the inactive cell's box. probe $inactiveProbe",
+                OPAQUE_BOX_COLOR,
+                pixel(inactiveProbe.first, inactiveProbe.second)
+            )
+
+            tapFirstTableCell(fixture.view)
+            idle()
+            layoutWindow(fixture.view)
+            val input = fixture.view.richTextView.activeTextInput
+            assertTrue("the first cell must be active", input !== fixture.editText)
+            val activeProbe = canvasCellNodeProbe(fixture.view)
+            val before = viewPieces(input).single()
+            val inputProbe = before.left + INSIDE_DISTANCE_PX to before.centerY()
+            val context = "canvas probe $activeProbe input piece $before ${describe(input)}"
+
+            assertNotEquals(
+                "the canvas leaves the active cell's box to the input. $context",
+                OPAQUE_BOX_COLOR,
+                pixel(activeProbe.first, activeProbe.second)
+            )
+            assertEquals(context, OPAQUE_BOX_COLOR, pixel(input, inputProbe))
+
+            input.setSelection(0)
+            val inputConnection = requireNotNull(input.onCreateInputConnection(EditorInfo()))
+            assertTrue(inputConnection.commitText(WRAPPED_NODE_WORD, 1))
+            idle()
+            layoutWindow(fixture.view)
+            val active = fixture.view.richTextView.activeTextInput
+            val after = viewPieces(active).single()
+            val movedContext = "piece $before -> $after ${describe(active)}"
+
+            assertTrue(movedContext, after.left > inputProbe.first)
+            assertNotEquals(
+                "the old position is clear in the input. $movedContext",
+                OPAQUE_BOX_COLOR,
+                pixel(active, inputProbe)
+            )
+            assertNotEquals(
+                "the old position is clear on the canvas. $movedContext",
+                OPAQUE_BOX_COLOR,
+                pixel(activeProbe.first, activeProbe.second)
+            )
+        }
+    }
+
+    @Test
     fun `tap on a node in an inactive table cell without a handler activates the cell`() {
         withFixture(configJson = tableConfig(), documentJson = tableDocument()) { fixture ->
             assertTrue("the tap is consumed", tapInactiveCellNode(fixture.view))
@@ -929,9 +989,7 @@ internal class EditorInlineNodeInteractionTest {
     }
 
     private fun tapInactiveCellNode(view: NativeEditorExpoView): Boolean {
-        val canvas = object : NativeEditorExpoViewTestSupport() {
-            fun canvas() = laidOutTableCanvas(view)
-        }.canvas()
+        val canvas = tableCanvas(view)
         val table = requireNotNull(canvas.preparedLayout?.blocks?.singleOrNull())
         val surface = requireNotNull(table.tableSurface)
         val cell = surface.cells.single { it.sourceIndex == 0 }
@@ -955,6 +1013,48 @@ internal class EditorInlineNodeInteractionTest {
         } finally {
             down.recycle()
             up.recycle()
+        }
+    }
+
+    private fun tableCanvas(view: NativeEditorExpoView): PreparedProseDrawingView =
+        object : NativeEditorExpoViewTestSupport() {
+            fun canvas() = laidOutTableCanvas(view)
+        }.canvas()
+
+    private fun layoutWindow(view: NativeEditorExpoView) {
+        val window = view.rootView
+        window.measure(
+            View.MeasureSpec.makeMeasureSpec(VIEW_WIDTH_PX, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(VIEW_HEIGHT_PX, View.MeasureSpec.EXACTLY)
+        )
+        window.layout(0, 0, VIEW_WIDTH_PX, VIEW_HEIGHT_PX)
+        layoutView(view)
+        tableCanvas(view)
+    }
+
+    private fun canvasCellNodeProbe(
+        view: NativeEditorExpoView
+    ): Pair<PreparedProseDrawingView, Pair<Float, Float>> {
+        val canvas = tableCanvas(view)
+        val cell = canvas.presentedTableCells().single { it.sourceIndex == 0 }
+        val piece = requireNotNull(
+            cell.content.blocks.flatMap { it.fragments }
+                .singleOrNull { it.kind == PreparedProseFragmentKind.INLINE_NODE }
+                ?.inlineNodePiece
+        ) { "the cell lays out a node box: ${cell.content.blocks}" }
+        return canvas to (
+            cell.contentBounds.left + piece.bounds.left + INSIDE_DISTANCE_PX to
+                cell.contentBounds.top + piece.bounds.centerY()
+            )
+    }
+
+    private fun pixel(view: View, point: Pair<Float, Float>): Int {
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        return try {
+            view.draw(Canvas(bitmap))
+            bitmap.getPixel(point.first.toInt(), point.second.toInt())
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -1234,6 +1334,13 @@ internal class EditorInlineNodeInteractionTest {
             .put("paddingRight", HORIZONTAL_PADDING)
             .put("paddingTop", VERTICAL_PADDING)
             .put("paddingBottom", VERTICAL_PADDING)
+    )
+
+    private fun opaqueBoxThemeJson(): String = themeJson(
+        JSONObject()
+            .put("backgroundColor", NODE_COLOR)
+            .put("paddingLeft", HORIZONTAL_PADDING)
+            .put("paddingRight", HORIZONTAL_PADDING)
     )
 
     private fun styledNodeThemeJson(): String =

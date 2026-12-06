@@ -1037,7 +1037,18 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
                         bounds.top + presented.originY < paintClip.bottom
                 }
         }
-        drawHierarchicalBackgrounds(canvas, artifact, snapshot, mountedLayouts, paintClip, cells)
+        val activeCellContent = cells.firstOrNull {
+            (it.surface.editorTableId to it.sourceIndex) == suppressedTableCell
+        }?.content
+        drawHierarchicalBackgrounds(
+            canvas,
+            artifact,
+            snapshot,
+            mountedLayouts,
+            paintClip,
+            cells,
+            activeCellContent
+        )
         remoteTableCellSelections.forEach { remote ->
             cells.filter {
                 it.surface.editorTableId == remote.tableId &&
@@ -1061,9 +1072,6 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
         val attachmentsByBlock = snapshot.images.mapNotNull { image ->
             image.block?.let { block -> block to image.attachment }
         }.toMap()
-        val activeCellContent = cells.firstOrNull {
-            (it.surface.editorTableId to it.sourceIndex) == suppressedTableCell
-        }?.content
         visible.filter { it.layout !== activeCellContent }.forEach { presented ->
             drawPresented(canvas, presented, snapshot) {
                 val attachment = attachmentsByBlock[presented.block]
@@ -1320,7 +1328,8 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
         snapshot: com.apollohg.editor.tables.ViewerTablePresentationSnapshot,
         mountedLayouts: Set<PreparedProseLayout>,
         paintClip: Rect,
-        visibleCells: List<ViewerTablePresentedCell>
+        visibleCells: List<ViewerTablePresentedCell>,
+        activeCellContent: PreparedProseLayout?
     ) {
         val layouts =
             IdentityHashMap<
@@ -1354,7 +1363,11 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
             }
             val block = cursor.pendingBlocks.next()
             if (cursor.layout !== root || block.block.intersects(paintClip)) {
-                drawPresented(canvas, block, snapshot) { drawBackground(canvas, it) }
+                drawPresented(canvas, block, snapshot) {
+                    if (it.inlineNodePiece == null || block.layout !== activeCellContent) {
+                        drawBackground(canvas, it)
+                    }
+                }
             }
             val surface = block.block.tableSurface ?: continue
             val surfaceCells = cells[surface].orEmpty()

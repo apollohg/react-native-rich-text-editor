@@ -1652,9 +1652,11 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         val result = mutableListOf<PreparedProseInteraction>()
         var openInlineNodeIndex: Int? = null
         val inlineNodeText = StringBuilder()
+        var inlineNodeEdgePassed = false
         block.inlines.forEach { inline ->
             when (inline) {
                 is ViewerInline.InlineNodeStart -> {
+                    inlineNodeEdgePassed = true
                     openInlineNodeIndex = result.size
                     inlineNodeText.clear()
                     result += PreparedProseInteraction(
@@ -1669,17 +1671,23 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                     )
                 }
 
-                is ViewerInline.InlineNodeEnd -> openInlineNodeIndex?.let { index ->
-                    val text = inlineNodeText.toString()
-                    result[index] = result[index].copy(visibleText = text, label = text)
+                is ViewerInline.InlineNodeEnd -> {
+                    inlineNodeEdgePassed = true
+                    openInlineNodeIndex?.let { index ->
+                        val text = inlineNodeText.toString()
+                        result[index] = result[index].copy(visibleText = text, label = text)
+                    }
                     openInlineNodeIndex = null
                 }
 
                 is ViewerInline.Text -> {
                     if (openInlineNodeIndex != null) inlineNodeText.append(inline.text)
+                    val continuesLink = !inlineNodeEdgePassed
+                    inlineNodeEdgePassed = false
                     href(inline.marks)?.let { href ->
                         val previous = result.lastOrNull()
-                        if (previous?.kind == PreparedProseInteraction.Kind.LINK &&
+                        if (continuesLink &&
+                            previous?.kind == PreparedProseInteraction.Kind.LINK &&
                             previous.href == href
                         ) {
                             result[result.lastIndex] =

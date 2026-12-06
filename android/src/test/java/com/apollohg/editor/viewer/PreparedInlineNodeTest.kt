@@ -79,6 +79,12 @@ private const val PADDING_PROBE_INSET_PX = 3f
 private const val GEOMETRY_TOLERANCE_PX = 1f
 private const val EDGE_TOLERANCE_PX = 0.5f
 private const val OPAQUE_RED = "#ff0000ff"
+private const val OPAQUE_BLUE = "#0000ffff"
+private const val LINK_HREF = "https://node.example"
+private const val LINKED_PREFIX = "a"
+private const val LINK_MARKS_CONFIG = "\"marks\":[{\"name\":\"link\",\"attrs\":{\"href\":{}}}]"
+private const val EMPTY_MARKS_CONFIG = "\"marks\":[]"
+private const val SHAPE_GENERATION = "inline-node-shapes"
 private const val VIEWER_ERROR_DOMAIN = "viewer"
 private const val UNPAIRED_INLINE_NODE_CODE = "UNPAIRED_INLINE_NODE"
 private const val INVALID_ATTRS_JSON = "[7]"
@@ -482,7 +488,7 @@ internal class PreparedInlineNodeTest {
 
         drawing.inlineNodeInteractionsEnabled = false
         assertEquals(
-            "the node reads as paragraph text without a handler",
+            "without a handler the node has no virtual accessibility node",
             0,
             requireNotNull(provider.createAccessibilityNodeInfo(View.NO_ID)).childCount
         )
@@ -560,17 +566,7 @@ internal class PreparedInlineNodeTest {
                 .put("paddingLeft", HORIZONTAL_PADDING_DP)
                 .put("paddingRight", HORIZONTAL_PADDING_DP)
         )
-        val table = JSONObject().put("type", "table").put(
-            "content",
-            JSONArray().put(
-                JSONObject().put("type", "table_row").put(
-                    "content",
-                    JSONArray()
-                        .put(tableCell(tagParagraph()))
-                        .put(tableCell(textParagraph(TEXT_AFTER_NODE)))
-                )
-            )
-        )
+        val table = tableOf(tableCell(tagParagraph()), tableCell(textParagraph(TEXT_AFTER_NODE)))
         val layout = prepare(compile(table), WIDE_WIDTH_PX, theme)
         val snapshot = ViewerTablePresentation.project(
             layout,
@@ -600,17 +596,93 @@ internal class PreparedInlineNodeTest {
             cell.cell.accessibilityText
         )
 
-        val bitmap = Bitmap.createBitmap(layout.widthPx, layout.heightPx, Bitmap.Config.ARGB_8888)
+        assertEquals("the box paints in the cell. $context", Color.RED, pixel(drawing, x, y))
+    }
+
+    @Test
+    fun `cell shapes are keyed on inline node styles`() {
+        val document = compile(tableOf(tableCell(tagParagraph()), tableCell(tagParagraph())))
+        val context = PreparedCellShapeCatalog().newBuildContext()
         try {
-            drawing.draw(Canvas(bitmap))
-            assertEquals(
-                "the box paints in the cell. $context",
-                Color.RED,
-                bitmap.getPixel(x.toInt(), y.toInt())
-            )
+            for ((colour, expected) in listOf(OPAQUE_RED to Color.RED, OPAQUE_BLUE to Color.BLUE)) {
+                val theme = themeJson(JSONObject().put("backgroundColor", colour))
+                val layout = prepare(document, WIDE_WIDTH_PX, theme, context)
+                val cell = ViewerTablePresentation.project(
+                    layout,
+                    ViewerTablePresentationOwner(),
+                    ViewerTablePresentationViewport.Unknown
+                ).cells.first()
+                val piece = cell.content.blocks.flatMap { it.fragments }
+                    .single { it.kind == PreparedProseFragmentKind.INLINE_NODE }
+                val probe = RectF(requireNotNull(piece.inlineNodePiece).bounds).apply {
+                    offset(cell.contentBounds.left, cell.contentBounds.top)
+                }
+                val message = "theme $theme piece $probe"
+
+                assertEquals(message, expected, piece.box?.backgroundColor)
+                assertEquals(
+                    "the cell draws its own theme's box. $message",
+                    expected,
+                    pixel(drawingView(layout), probe.centerX(), probe.centerY())
+                )
+            }
         } finally {
-            bitmap.recycle()
+            context.close()
         }
+    }
+
+    @Test
+    fun `a cell with a link continuing past a node binds to the shape of an equal cell`() {
+        val linkedTag = JSONObject()
+            .put("type", TAG_NODE_TYPE)
+            .put("attrs", JSONObject().put("id", TAG_ID))
+            .put("content", JSONArray().put(linked(NODE_TEXT)))
+        val paragraph = paragraph(linked(LINKED_PREFIX), linkedTag, linked(TEXT_AFTER_NODE))
+        val document = compile(
+            tableOf(tableCell(paragraph), tableCell(paragraph)),
+            config = config().replace(EMPTY_MARKS_CONFIG, LINK_MARKS_CONFIG)
+        )
+        val built = mutableListOf<Int>()
+        val engine = StaticLayoutAndroidProseLayoutEngine().apply {
+            tableCellPreparationObserver = { index, _ -> built += index }
+        }
+        val context = PreparedCellShapeCatalog().newBuildContext()
+        val layout = try {
+            prepare(document, WIDE_WIDTH_PX, null, context, engine)
+        } finally {
+            context.close()
+        }
+        val cells = ViewerTablePresentation.project(
+            layout,
+            ViewerTablePresentationOwner(),
+            ViewerTablePresentationViewport.Unknown
+        ).cells
+        val interactions = cells.map { cell -> cell.content.interactions }
+        val message = "built $built interactions " +
+            interactions.map { cell -> cell.map { "${it.kind} ${it.label} ${it.docPos}" } }
+
+        assertEquals(message, listOf(0), built)
+        assertEquals(message, 2, cells.size)
+        for (cell in interactions) {
+            assertEquals(
+                message,
+                listOf(
+                    PreparedProseInteraction.Kind.LINK,
+                    PreparedProseInteraction.Kind.INLINE_NODE,
+                    PreparedProseInteraction.Kind.LINK,
+                    PreparedProseInteraction.Kind.LINK
+                ),
+                cell.map { it.kind }
+            )
+        }
+        val nodes = interactions.map { cell ->
+            cell.single { it.kind == PreparedProseInteraction.Kind.INLINE_NODE }
+        }
+        assertEquals(message, listOf(NODE_TEXT, NODE_TEXT), nodes.map { it.label })
+        assertTrue(
+            "the bound cell keeps its own node position. $message",
+            nodes[0].docPos != nodes[1].docPos
+        )
     }
 
     @Test
@@ -714,6 +786,34 @@ internal class PreparedInlineNodeTest {
     private fun arabicParagraph(nodeText: String): JSONObject =
         paragraph(text(ARABIC_BEFORE), tag(nodeText), text(ARABIC_AFTER))
 
+    private fun linked(value: String): JSONObject = text(value).put(
+        "marks",
+        JSONArray().put(
+            JSONObject().put("type", "link").put("attrs", JSONObject().put("href", LINK_HREF))
+        )
+    )
+
+    private fun tableOf(vararg cells: JSONObject): JSONObject = JSONObject()
+        .put("type", "table")
+        .put(
+            "content",
+            JSONArray().put(
+                JSONObject()
+                    .put("type", "table_row")
+                    .put("content", JSONArray().apply { cells.forEach(::put) })
+            )
+        )
+
+    private fun pixel(view: PreparedProseDrawingView, x: Float, y: Float): Int {
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        return try {
+            view.draw(Canvas(bitmap))
+            bitmap.getPixel(x.toInt(), y.toInt())
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun tableCell(content: JSONObject): JSONObject = JSONObject()
         .put("type", "table_cell")
         .put("content", JSONArray().put(content))
@@ -723,22 +823,25 @@ internal class PreparedInlineNodeTest {
         .put("inlineNodes", JSONObject().put(TAG_NODE_TYPE, style))
         .toString()
 
-    private fun compile(vararg blocks: JSONObject): ViewerDocument = compileWithRust(
-        ProseViewerRequest(
-            ProseViewerSource.Json(
-                JSONObject()
-                    .put("type", "doc")
-                    .put("content", JSONArray().apply { blocks.forEach(::put) })
-                    .toString()
-            ),
-            ProseViewerConfiguration(configJson = config())
+    private fun compile(vararg blocks: JSONObject, config: String = config()): ViewerDocument =
+        compileWithRust(
+            ProseViewerRequest(
+                ProseViewerSource.Json(
+                    JSONObject()
+                        .put("type", "doc")
+                        .put("content", JSONArray().apply { blocks.forEach(::put) })
+                        .toString()
+                ),
+                ProseViewerConfiguration(configJson = config)
+            )
         )
-    )
 
     private fun prepare(
         document: ViewerDocument,
         widthPx: Int,
-        themeJson: String? = null
+        themeJson: String? = null,
+        context: PreparedCellShapeBuildContext? = null,
+        engine: StaticLayoutAndroidProseLayoutEngine = StaticLayoutAndroidProseLayoutEngine()
     ): PreparedProseLayout {
         val key = ProseLayoutKey(
             document.semanticKey,
@@ -750,13 +853,15 @@ internal class PreparedInlineNodeTest {
             0,
             document.semanticKey
         )
-        return StaticLayoutAndroidProseLayoutEngine().prepare(
+        return engine.prepare(
             document,
             key,
             PreparedProseTheme.resolve(themeJson, VIEWER_DENSITY),
             widthPx,
             VIEWER_DENSITY,
-            false
+            false,
+            SHAPE_GENERATION,
+            context
         ).also { assertNull("preparation failed: ${it.error}", it.error) }
     }
 
