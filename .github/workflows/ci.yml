@@ -416,7 +416,7 @@ jobs:
           script: npm run test:android:api24
 
   ios:
-    runs-on: xcode-27
+    runs-on: macos-runner
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # Includes cold Rust/native builds, XCTest, and result collection.

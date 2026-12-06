@@ -1,4 +1,4 @@
 self-hosted-runner:
   labels:
     - linux-runner
-    - xcode-27
+    - macos-runner

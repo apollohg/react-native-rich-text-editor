@@ -36,8 +36,8 @@ env:
 
 jobs:
     build-package:
-        runs-on: xcode-27
-        env:
+        runs-on: macos-runner
+        env: &xcode-27-toolchain
             DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
         timeout-minutes: 45
         steps:
@@ -172,7 +172,8 @@ jobs:
                       ios/EditorCore.xcframework
 
     build-code-highlighting:
-        runs-on: macos-latest
+        runs-on: macos-runner
+        env: *xcode-27-toolchain
         timeout-minutes: 45
         steps:
             - name: Checkout
@@ -300,7 +301,8 @@ jobs:
 
     package-contracts:
         needs: build-package
-        runs-on: macos-latest
+        runs-on: macos-runner
+        env: *xcode-27-toolchain
         timeout-minutes: 45
         steps:
             - name: Checkout
@@ -421,7 +423,8 @@ jobs:
 
     security-ios:
         needs: build-package
-        runs-on: macos-latest
+        runs-on: macos-runner
+        env: *xcode-27-toolchain
         timeout-minutes: 90
         steps:
             - name: Checkout
@@ -546,7 +549,7 @@ jobs:
 
     ios-consumer-positive:
         needs: [build-package, build-code-highlighting]
-        runs-on: macos-latest
+        runs-on: macos-26
         timeout-minutes: 25
         steps:
             - name: Checkout
@@ -602,7 +605,8 @@ jobs:
 
     ios-consumer-negative:
         needs: build-package
-        runs-on: macos-latest
+        runs-on: macos-runner
+        env: *xcode-27-toolchain
         timeout-minutes: 25
         steps:
             - name: Checkout

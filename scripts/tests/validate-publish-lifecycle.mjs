@@ -107,10 +107,21 @@ for (const [job, jobName] of [
   [buildJob, 'build-package'],
   [requireCiJob('ios'), 'CI ios'],
 ]) {
-  assert.match(job, /runs-on:\s*xcode-27\s/, `${jobName} must prelink editor-core on the Xcode 27 image`);
+  assert.match(job, /runs-on:\s*macos-runner\s/, `${jobName} must prelink editor-core on the larger Xcode 27 runner`);
   assert.match(job, /DEVELOPER_DIR:\s*\/Applications\/Xcode_27\.2\.app\/Contents\/Developer\s/,
     `${jobName} must select the Xcode whose linker keeps the UniFFI exports while prelinking`);
 }
+assert.match(buildJob, /env: &xcode-27-toolchain\s+DEVELOPER_DIR:/, 'build-package must define the shared Xcode 27 toolchain selection');
+for (const jobName of ['build-code-highlighting', 'package-contracts', 'security-ios', 'ios-consumer-negative']) {
+  const job = requireJob(jobName);
+  assert.match(job, /runs-on:\s*macos-runner\s/, `${jobName} must run on the larger Xcode 27 runner`);
+  assert.match(job, /env: \*xcode-27-toolchain\s/, `${jobName} must use the same Xcode as the package build`);
+}
+const xcode26ConsumerJob = requireJob('ios-consumer-positive');
+assert.match(xcode26ConsumerJob, /runs-on:\s*macos-26\s/,
+  'One consumer must keep compiling and linking the packed artifact with Xcode 26');
+assert.doesNotMatch(xcode26ConsumerJob, /DEVELOPER_DIR|xcode-27-toolchain/,
+  'The Xcode 26 consumer must not select the Xcode 27 toolchain');
 assert.match(buildJob, /cargo install cargo-ndk --version 4\.1\.2 --locked/);
 assert.match(buildJob, /sdkmanager --install ['"]ndk;27\.1\.12297006['"]/);
 const nativeRestore = buildJob.split('- name: Restore native build cache')[1]?.split('\n            - name:')[0];
