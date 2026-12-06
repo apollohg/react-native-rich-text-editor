@@ -1,5 +1,5 @@
 import type { AtomViewport } from './AtomHost';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { View, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 
 import {
@@ -28,6 +28,7 @@ import {
     type PreparedProseViewerConfiguration,
 } from './ViewerConfiguration';
 import { defaultSchema, type SchemaDefinition } from './schemas';
+import { warnUndeclaredNodeTypes } from './schemaNodeTypeWarning';
 
 export type {
     RichTextViewerAtomAttrsUpdateEvent,
@@ -147,17 +148,16 @@ function stringifyCachedJson(value: DocumentJSON): string {
 }
 
 function resolveViewerConfiguration(
-    schema: SchemaDefinition | undefined,
+    schema: SchemaDefinition,
     allowBase64Images: boolean,
     resourceLimits: ResolvedEditorResourceLimits | undefined,
     mentions: RichTextViewerMentionsConfig | undefined,
-    atoms: readonly AtomNodeDefinition<any>[] | undefined,
     codeHighlighting: CodeHighlightingAddonOptions | undefined
 ): PreparedProseViewerConfiguration {
     return {
         initialization: { type: 'localEmpty' },
         ...(codeHighlighting ? { codeHighlighting } : {}),
-        schema: withAtomsSchema(withMentionsSchema(schema ?? defaultSchema), atoms ?? []),
+        schema,
         ...(allowBase64Images ? { policy: { allowBase64Images: true } } : {}),
         ...(resourceLimits ? { limits: { resource: resourceLimits } } : {}),
         ...(mentions?.trigger || mentions?.prefix
@@ -219,25 +219,36 @@ export function RichTextViewer(props: RichTextViewerProps) {
         [ resourceLimits ]
     );
 
+    const viewerSchema = useMemo(
+        () => withAtomsSchema(withMentionsSchema(schema ?? defaultSchema), atoms ?? []),
+        [ schema, atoms ]
+    );
+
     const configJson = useMemo(
         () =>
             serializePreparedProseViewerConfiguration(
                 resolveViewerConfiguration(
-                    schema,
+                    viewerSchema,
                     allowBase64Images,
                     resolvedResourceLimits,
                     mentions,
-                    atoms,
                     codeHighlighting
                 )
             ),
         [ allowBase64Images,
             mentions,
             resolvedResourceLimits,
-            schema,
-            atoms,
+            viewerSchema,
             codeHighlighting ]
     );
+
+    useEffect(() => {
+        if (!__DEV__ || contentJSON === undefined) {
+            return;
+        }
+
+        warnUndeclaredNodeTypes('RichTextViewer', contentJSON, viewerSchema);
+    }, [ contentJSON, viewerSchema ]);
 
     const themeJson = useMemo(
         () => serializeEditorTheme(theme, mentions?.theme),

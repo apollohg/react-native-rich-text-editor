@@ -392,6 +392,7 @@ describe('NativeProseViewer custom atoms', () => {
     });
 
     it('discards mounted measurements when a renderer is unregistered', () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
         const view = render(<NativeProseViewer contentJSON={content} atoms={atoms} />);
         publish(view);
 
@@ -400,6 +401,10 @@ describe('NativeProseViewer custom atoms', () => {
         });
 
         view.rerender(<NativeProseViewer contentJSON={content} atoms={[]} />);
+        expect(warn.mock.calls).toEqual([
+            [ "RichTextViewer: the schema does not declare node types 'counterCard', so they render as placeholder chips." ],
+        ]);
+        warn.mockRestore();
         view.rerender(<NativeProseViewer contentJSON={content} atoms={atoms} />);
         publish(view);
 

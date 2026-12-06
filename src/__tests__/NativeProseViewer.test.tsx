@@ -13,6 +13,7 @@ import type React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 
 import { NativeProseViewer } from '../NativeProseViewer';
+import { tiptapCompatibleSchema } from '../schemas';
 
 describe('NativeProseViewer', () => {
     it('updates callbacks per viewer and clears removed addon capabilities', () => {
@@ -290,5 +291,86 @@ describe('NativeProseViewer', () => {
 
         const nativeProps = getByTestId('public-viewer').props;
         expect(nativeProps).toMatchObject({ style: { marginTop: 12 }, accessible: true });
+    });
+
+    describe('undeclared node type warning', () => {
+        let warn: jest.SpyInstance;
+
+        beforeEach(() => {
+            warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        });
+
+        afterEach(() => {
+            warn.mockRestore();
+        });
+
+        const tiptapDocument = (text: string) => ({
+            type: 'doc',
+            content: [
+                {
+                    type: 'bulletList',
+                    content: [
+                        {
+                            type: 'listItem',
+                            content: [
+                                {
+                                    type: 'paragraph',
+                                    content: [
+                                        { type: 'text', text },
+                                        { type: 'hardBreak' },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        });
+
+        it('names Tiptap node types under the default schema once and suggests the Tiptap preset', () => {
+            const content = tiptapDocument('default schema');
+
+            render(
+                <>
+                    <NativeProseViewer contentJSON={content} />
+                    <NativeProseViewer contentJSON={JSON.stringify(content)} />
+                </>
+            );
+
+            expect(warn.mock.calls).toEqual([
+                [
+                    "RichTextViewer: the schema does not declare node types 'bulletList', 'hardBreak', 'listItem', " +
+                        'so they render as placeholder chips. These names match tiptapCompatibleSchema; ' +
+                        'pass schema={tiptapCompatibleSchema}.',
+                ],
+            ]);
+        });
+
+        it('stays silent when the schema declares every node type', () => {
+            render(
+                <NativeProseViewer
+                    contentJSON={JSON.stringify(tiptapDocument('tiptap schema'))}
+                    schema={tiptapCompatibleSchema}
+                />
+            );
+
+            expect(warn.mock.calls).toEqual([]);
+        });
+
+        it('omits the preset hint when no preset declares the node types', () => {
+            render(
+                <NativeProseViewer
+                    contentJSON={{ type: 'doc', content: [ { type: 'callout' }, { type: 'bullet_list' } ] }}
+                    schema={tiptapCompatibleSchema}
+                />
+            );
+
+            expect(warn.mock.calls).toEqual([
+                [
+                    "RichTextViewer: the schema does not declare node types 'bullet_list', 'callout', " +
+                        'so they render as placeholder chips.',
+                ],
+            ]);
+        });
     });
 });
