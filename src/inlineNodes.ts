@@ -1,4 +1,4 @@
-import { isPlainRecord } from './NativeEditorResultNormalization';
+import { parseJsonObject } from './JsonObject';
 
 export const INVALID_INLINE_NODE_ATTRIBUTES_ERROR_CODE = 'INVALID_INLINE_NODE_ATTRIBUTES';
 
@@ -22,17 +22,5 @@ export interface InlineNodeUpdate {
 }
 
 export function parseInlineNodeAttrsJson(attrsJson: string): Record<string, unknown> | null {
-    let attrs: unknown;
-
-    try {
-        attrs = JSON.parse(attrsJson);
-    } catch (error) {
-        if (error instanceof SyntaxError) {
-            return null;
-        }
-
-        throw error;
-    }
-
-    return isPlainRecord(attrs) ? attrs : null;
+    return parseJsonObject(attrsJson);
 }

@@ -12,8 +12,8 @@ import {
     type DocumentJSON,
     type ContentSnapshot,
 } from './NativeEditorTypes';
+import { isPlainRecord } from './JsonObject';
 import {
-    isPlainRecord,
     hasOnlyOwnKeys,
     nativeEditorV2U32,
     RENDER_ELEMENT_TYPES,

@@ -16,6 +16,7 @@ export interface NativeProps extends ViewProps {
     collapsesWhenEmpty?: WithDefault<boolean, true>;
     enableLinkTaps?: WithDefault<boolean, true>;
     mentionInteractionsEnabled?: WithDefault<boolean, false>;
+    inlineNodeInteractionsEnabled?: WithDefault<boolean, false>;
     fontEnvironmentRevision: Int32;
     onPressLink?: DirectEventHandler<{ href: string; text: string }>;
     /**
@@ -23,6 +24,12 @@ export interface NativeProps extends ViewProps {
      * UInt32 document position. Int32 would corrupt positions above 2^31 - 1.
      */
     onPressMention?: DirectEventHandler<{ docPos: Double; label: string; attrsJson: string }>;
+    onPressInlineNode?: DirectEventHandler<{
+        nodeType: string;
+        docPos: Double;
+        attrsJson: string;
+        text: string;
+    }>;
     onAtomLayout?: DirectEventHandler<{
         generation: string;
         revision: string;

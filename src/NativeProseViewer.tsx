@@ -29,6 +29,18 @@ import {
 } from './ViewerConfiguration';
 import { defaultSchema, type SchemaDefinition } from './schemas';
 import { warnUndeclaredNodeTypes } from './schemaNodeTypeWarning';
+import { parseJsonObject } from './JsonObject';
+import {
+    INVALID_INLINE_NODE_ATTRIBUTES_ERROR_CODE,
+    parseInlineNodeAttrsJson,
+    type InlineNodePressEvent,
+} from './inlineNodes';
+
+const VIEWER_ERROR_DOMAIN = 'viewer';
+const INVALID_MENTION_ATTRIBUTES_ERROR_CODE = 'INVALID_MENTION_ATTRIBUTES';
+const INVALID_MENTION_ATTRIBUTES_MESSAGE = 'The prepared mention attributes are not a JSON object.';
+const INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE =
+    'The prepared inline node attributes are not a JSON object.';
 
 export type {
     RichTextViewerAtomAttrsUpdateEvent,
@@ -44,6 +56,13 @@ interface RichTextViewerMentionPressNativeEvent {
     docPos: number;
     label: string;
     attrsJson: string;
+}
+
+interface RichTextViewerInlineNodePressNativeEvent {
+    nodeType: string;
+    docPos: number;
+    attrsJson: string;
+    text: string;
 }
 
 /** A parse, layout, or rendering failure reported by the native viewer. */
@@ -110,6 +129,8 @@ export interface RichTextViewerBaseProps extends ViewProps {
     addons?: RichTextViewerAddons;
     /** Called when link-marked text is tapped. */
     onPressLink?: (event: RichTextViewerLinkPressEvent) => void;
+    /** Called when an inline content node is tapped. Setting it enables inline node taps. */
+    onPressInlineNode?: (event: InlineNodePressEvent) => void;
     /** Called when the viewer cannot parse, lay out, or render the content. */
     onError?: (error: RichTextViewerErrorEvent) => void;
 }
@@ -208,6 +229,7 @@ export function RichTextViewer(props: RichTextViewerProps) {
         fontEnvironmentRevision = 0,
         addons,
         onPressLink,
+        onPressInlineNode,
         onError,
         ...viewProps
     } = props;
@@ -307,28 +329,43 @@ export function RichTextViewer(props: RichTextViewerProps) {
     const handlePressMention = useCallback(
         (event: NativeSyntheticEvent<RichTextViewerMentionPressNativeEvent>) => {
             const { docPos, label, attrsJson } = event.nativeEvent;
-            let attrs: unknown;
+            const attrs = parseJsonObject(attrsJson);
 
-            try {
-                attrs = JSON.parse(attrsJson);
-            } catch {
-                attrs = null;
-            }
-
-            if (attrs === null || typeof attrs !== 'object' || Array.isArray(attrs)) {
+            if (attrs === null) {
                 onError?.({
-                    domain: 'viewer',
-                    code: 'INVALID_MENTION_ATTRIBUTES',
-                    message: 'The prepared mention attributes are not a JSON object.',
+                    domain: VIEWER_ERROR_DOMAIN,
+                    code: INVALID_MENTION_ATTRIBUTES_ERROR_CODE,
+                    message: INVALID_MENTION_ATTRIBUTES_MESSAGE,
                     fatal: false,
                 });
 
                 return;
             }
 
-            mentions?.onPress?.({ docPos, label, attrs: attrs as Record<string, unknown> });
+            mentions?.onPress?.({ docPos, label, attrs });
         },
         [ mentions, onError ]
+    );
+
+    const handlePressInlineNode = useCallback(
+        (event: NativeSyntheticEvent<RichTextViewerInlineNodePressNativeEvent>) => {
+            const { nodeType, docPos, attrsJson, text } = event.nativeEvent;
+            const attrs = parseInlineNodeAttrsJson(attrsJson);
+
+            if (attrs === null) {
+                onError?.({
+                    domain: VIEWER_ERROR_DOMAIN,
+                    code: INVALID_INLINE_NODE_ATTRIBUTES_ERROR_CODE,
+                    message: INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE,
+                    fatal: false,
+                });
+
+                return;
+            }
+
+            onPressInlineNode?.({ nodeType, docPos, attrs, text });
+        },
+        [ onPressInlineNode, onError ]
     );
 
     const handleError = useCallback(
@@ -351,9 +388,11 @@ export function RichTextViewer(props: RichTextViewerProps) {
             collapsesWhenEmpty={collapseTrailingEmptyParagraphs}
             enableLinkTaps={enableLinkTaps && onPressLink != null}
             mentionInteractionsEnabled={mentions?.onPress != null}
+            inlineNodeInteractionsEnabled={onPressInlineNode != null}
             fontEnvironmentRevision={fontEnvironmentRevision}
             onPressLink={onPressLink ? handlePressLink : undefined}
             onPressMention={mentions?.onPress ? handlePressMention : undefined}
+            onPressInlineNode={onPressInlineNode ? handlePressInlineNode : undefined}
             onError={onError ? handleError : undefined}
         />
     );
