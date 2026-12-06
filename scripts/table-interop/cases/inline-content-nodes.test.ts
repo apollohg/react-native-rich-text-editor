@@ -156,6 +156,14 @@ test('concurrent native delete and tiptap edit converge', async () => {
         await exchangeUntilIdle([web, native]);
 
         await assertConverged([web, native]);
+        const nativeDocument = await documentOf(native);
+        assert.deepEqual(
+            nativeDocument,
+            canonicalDocumentShape(
+                doc([paragraph([text(`${TEXT_BEFORE_NODE}${TEXT_AFTER_NODE}`)])]),
+            ),
+            `the native delete did not remove the node edited concurrently: ${JSON.stringify(nativeDocument)}`,
+        );
     });
 });
 
