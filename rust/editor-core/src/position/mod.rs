@@ -223,6 +223,18 @@ impl PositionMap {
             .unwrap_or(0)
     }
 
+    pub(crate) fn scalar_range_to_doc(
+        &self,
+        scalar_from: u32,
+        scalar_to: u32,
+        doc: &Document,
+    ) -> (u32, u32) {
+        (
+            self.scalar_to_doc_exiting(scalar_from, doc, InlineNodeExit::Before),
+            self.scalar_to_doc_exiting(scalar_to, doc, InlineNodeExit::After),
+        )
+    }
+
     pub(crate) fn exit_inline_node(
         &self,
         doc_pos: u32,
@@ -241,6 +253,52 @@ impl PositionMap {
 
     pub(crate) fn declares_inline_content_nodes(&self) -> bool {
         !self.inline_content_node_types.is_empty()
+    }
+
+    pub(crate) fn scalar_is_inside_inline_node(&self, scalar_offset: u32, doc: &Document) -> bool {
+        if !self.declares_inline_content_nodes() {
+            return false;
+        }
+        self.scalar_to_doc_exiting(scalar_offset, doc, InlineNodeExit::Before)
+            != self.scalar_to_doc_exiting(scalar_offset, doc, InlineNodeExit::After)
+    }
+
+    pub(crate) fn ranges_outside_inline_nodes(
+        &self,
+        from: u32,
+        to: u32,
+        doc: &Document,
+    ) -> SmallVec<[(u32, u32); 1]> {
+        let whole = SmallVec::from_buf([(from, to)]);
+        if !self.declares_inline_content_nodes() {
+            return whole;
+        }
+        let Ok(resolved) = doc.resolve(from) else {
+            return whole;
+        };
+        let Some(content) = resolved.parent(doc).content() else {
+            return whole;
+        };
+        let mut ranges = SmallVec::new();
+        let mut start = from;
+        let mut child_start = from - resolved.parent_offset;
+        for child in content.iter() {
+            if child_start >= to {
+                break;
+            }
+            let child_end = child_start.saturating_add(child.node_size());
+            if child_end > start && self.is_inline_content_node(child) {
+                if child_start > start {
+                    ranges.push((start, child_start));
+                }
+                start = child_end;
+            }
+            child_start = child_end;
+        }
+        if start < to {
+            ranges.push((start, to));
+        }
+        ranges
     }
 
     pub(crate) fn is_inside_inline_node(

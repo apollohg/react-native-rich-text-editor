@@ -1066,10 +1066,11 @@ pub(super) fn plan(
             else {
                 return Ok(CommandPlan::NotApplicable);
             };
-            let selection = crate::selection::Selection::text(
-                context.position_map.scalar_to_doc(from, context.document),
-                context.position_map.scalar_to_doc(to, context.document),
-            );
+            let (doc_from, doc_to) =
+                context
+                    .position_map
+                    .scalar_range_to_doc(from, to, context.document);
+            let selection = crate::selection::Selection::text(doc_from, doc_to);
             return textblock_local_or_semantic_transaction(&context, &selection, plan);
         }
         TypedCommand::DeleteBackward

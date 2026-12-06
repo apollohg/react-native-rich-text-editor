@@ -350,3 +350,503 @@ fn document_content_size(document: &Value) -> u32 {
     let schema = crate::test_support::inline_node_schema::inline_tag_schema();
     crate::test_support::inline_node_schema::inline_tag_document(document, &schema).content_size()
 }
+
+const TAG_DOC_CONTENT_START: u32 = 1;
+const TAG_DOC_CONTENT_END: u32 = 9;
+const TAG_DOC_CONTENT_START_SCALAR: u32 = 0;
+const TAG_DOC_TEXT_BEFORE_NODE_INDEX: usize = 0;
+const TAG_DOC_NODE_INDEX: usize = 1;
+const TAG_DOC_TEXT_AFTER_NODE_INDEX: usize = 2;
+const PASTED_TAG_INDEX: usize = 3;
+const TAG_DOC_NODE_TEXT_INSERTION_OFFSET: u32 = 1;
+const BACK_TO_BACK_TAGS_BETWEEN_POSITION: u32 = 4;
+const TAG_ID: f64 = 7.0;
+const NATIVE_EDIT_OWNER_ID: &str = "7100";
+const TRANSACTION: &str = "transaction";
+const NOT_APPLICABLE: &str = "notApplicable";
+const BOLD: &str = "bold";
+const ITALIC: &str = "italic";
+const REMOTE_INSERTED_TEXT: &str = "q";
+
+fn tag_doc_editor() -> String {
+    create_handle(inline_tag_config(
+        crate::test_support::inline_node_schema::tag_doc_json(),
+    ))
+}
+
+fn tag_doc_with_marks(node_text_marks: &[&str], outside_text_marks: &[&str]) -> Value {
+    let marks = |names: &[&str]| {
+        Value::Array(
+            names
+                .iter()
+                .map(|name| json!({ "type": name }))
+                .collect(),
+        )
+    };
+    let mut document = crate::test_support::inline_node_schema::tag_doc_json();
+    let paragraph = &mut document["content"][0]["content"];
+    if !outside_text_marks.is_empty() {
+        for index in [TAG_DOC_TEXT_BEFORE_NODE_INDEX, TAG_DOC_TEXT_AFTER_NODE_INDEX] {
+            paragraph[index]["marks"] = marks(outside_text_marks);
+        }
+    }
+    if !node_text_marks.is_empty() {
+        paragraph[TAG_DOC_NODE_INDEX]["content"][0]["marks"] = marks(node_text_marks);
+    }
+    document
+}
+
+fn paragraph_content_of(id: &str) -> Value {
+    document_json_of(id)["content"][0]["content"].take()
+}
+
+fn abcd_content() -> Value {
+    json!([{ "type": "paragraph", "content": [{ "type": "text", "text": "abcd" }] }])
+}
+
+fn place_caret(id: &str, request_id: u64, doc_pos: u32) {
+    let scalar = doc_to_scalar_of(id, doc_pos);
+    select_scalars_as_the_native_adapters_do(id, request_id, scalar, scalar);
+}
+
+fn select_doc_range(id: &str, request_id: u64, from: u32, to: u32) {
+    let (anchor, head) = (doc_to_scalar_of(id, from), doc_to_scalar_of(id, to));
+    select_scalars_as_the_native_adapters_do(id, request_id, anchor, head);
+}
+
+fn command_outcome(id: &str, request_id: u64, command: Value) -> Value {
+    ok_json(&v2::editor_v2_apply_command(
+        id.to_string(),
+        command_envelope(request_id, revision_of(id), command),
+    ))
+}
+
+fn apply_command_transaction(id: &str, request_id: u64, command: Value) {
+    let outcome = command_outcome(id, request_id, command.clone());
+    assert_eq!(outcome["type"], TRANSACTION, "{command}: {outcome:?}");
+    assert_eq!(outcome["changed"], true, "{command}: {outcome:?}");
+}
+
+fn native_intent_outcome(id: &str, request_id: u64, intent: Value) -> Value {
+    let (_, epoch) = native_frame(id, NATIVE_EDIT_OWNER_ID);
+    let request = json!({
+        "version": 1,
+        "requestId": request_id.to_string(),
+        "ownerId": NATIVE_EDIT_OWNER_ID,
+        "positionEpoch": epoch,
+        "intent": intent,
+    });
+    ok_json(&v2::editor_v2_apply_native_intent(
+        id.to_string(),
+        request.to_string(),
+    ))
+}
+
+fn scalar_range_command(command_type: &str, from: u32, to: u32) -> Value {
+    let point = |offset: u32| {
+        json!({ "offset": offset, "kind": "scalar", "affinity": FALLBACK_SELECTION_AFFINITY })
+    };
+    json!({ "type": command_type, "range": { "from": point(from), "to": point(to) } })
+}
+
+fn assert_undo_restores_the_tag_doc(id: &str, request_id: u64) {
+    let outcome = ok_json(&v2::editor_v2_undo(id.to_string(), history_envelope(request_id)));
+    assert_eq!(outcome, json!({ "changed": true }), "{outcome:?}");
+    let document = document_json_of(id);
+    assert_eq!(
+        document["content"].as_array().map(Vec::len),
+        Some(1),
+        "{document}"
+    );
+    let paragraph = &document["content"][0]["content"];
+    assert_eq!(
+        paragraph.as_array().map(Vec::len),
+        Some(TAG_DOC_TEXT_AFTER_NODE_INDEX + 1),
+        "{document}"
+    );
+    assert_eq!(
+        paragraph[TAG_DOC_TEXT_BEFORE_NODE_INDEX],
+        json!({ "type": "text", "text": "ab" }),
+        "{document}"
+    );
+    assert_whole_tag(&paragraph[TAG_DOC_NODE_INDEX]);
+    assert_eq!(
+        paragraph[TAG_DOC_TEXT_AFTER_NODE_INDEX],
+        json!({ "type": "text", "text": "cd" }),
+        "{document}"
+    );
+}
+
+#[test]
+fn backspace_directly_after_a_node_deletes_it_in_one_step() {
+    let id = tag_doc_editor();
+    place_caret(&id, 1, TAG_DOC_AFTER_NODE_POSITION);
+    apply_command_transaction(&id, 2, json!({ "type": "deleteBackward" }));
+    assert_eq!(document_json_of(&id)["content"], abcd_content());
+    assert_undo_restores_the_tag_doc(&id, 3);
+    destroy_handle(&id);
+}
+
+#[test]
+fn forward_delete_directly_before_a_node_deletes_it_in_one_step() {
+    let id = tag_doc_editor();
+    let caret = doc_to_scalar_of(&id, TAG_DOC_NODE_POSITION);
+    place_caret(&id, 1, TAG_DOC_NODE_POSITION);
+    let outcome = native_intent_outcome(
+        &id,
+        2,
+        json!({ "type": "deleteForward", "anchor": caret, "head": caret }),
+    );
+    assert_eq!(outcome["type"], TRANSACTION, "{outcome:?}");
+    assert_eq!(document_json_of(&id)["content"], abcd_content());
+    assert_undo_restores_the_tag_doc(&id, 3);
+    destroy_handle(&id);
+}
+
+#[test]
+fn backspace_between_two_nodes_removes_only_the_first() {
+    let id = create_handle(inline_tag_config(
+        crate::test_support::inline_node_schema::back_to_back_tags_doc_json(),
+    ));
+    place_caret(&id, 1, BACK_TO_BACK_TAGS_BETWEEN_POSITION);
+    apply_command_transaction(&id, 2, json!({ "type": "deleteBackward" }));
+    let paragraph = paragraph_content_of(&id);
+    assert_eq!(paragraph.as_array().map(Vec::len), Some(1), "{paragraph}");
+    assert_eq!(paragraph[0]["type"], crate::test_support::inline_node_schema::INLINE_TAG_NODE, "{paragraph}");
+    assert_eq!(
+        paragraph[0]["content"],
+        json!([{ "type": "text", "text": "b" }]),
+        "{paragraph}"
+    );
+    destroy_handle(&id);
+}
+
+#[test]
+fn typing_beside_a_node_lands_outside_and_inherits_no_marks() {
+    for (caret, expected_before, expected_after) in [
+        (TAG_DOC_AFTER_NODE_POSITION, "ab", "zcd"),
+        (TAG_DOC_NODE_POSITION, "abz", "cd"),
+    ] {
+        let id = create_handle(inline_tag_config(tag_doc_with_marks(&[BOLD], &[])));
+        let node = paragraph_content_of(&id)[TAG_DOC_NODE_INDEX].clone();
+        place_caret(&id, 1, caret);
+        apply_command_transaction(&id, 2, json!({ "type": "insertText", "text": "z" }));
+        assert_eq!(
+            paragraph_content_of(&id),
+            json!([
+                { "type": "text", "text": expected_before },
+                node,
+                { "type": "text", "text": expected_after },
+            ]),
+            "typing at {caret}"
+        );
+        destroy_handle(&id);
+    }
+}
+
+#[test]
+fn pasted_and_inserted_content_beside_a_node_lands_outside() {
+    let id = tag_doc_editor();
+    let node = paragraph_content_of(&id)[TAG_DOC_NODE_INDEX].clone();
+    place_caret(&id, 1, TAG_DOC_AFTER_NODE_POSITION);
+    apply_command_transaction(
+        &id,
+        2,
+        json!({ "type": "paste", "text": "p", "plainText": true }),
+    );
+    apply_command_transaction(
+        &id,
+        3,
+        json!({
+            "type": "insertContentJson",
+            "json": { "type": "doc", "content": [{ "type": "text", "text": "j" }] },
+        }),
+    );
+    assert_eq!(
+        paragraph_content_of(&id),
+        json!([
+            { "type": "text", "text": "ab" },
+            node,
+            { "type": "text", "text": "pjcd" },
+        ])
+    );
+    destroy_handle(&id);
+}
+
+#[test]
+fn enter_beside_a_node_splits_the_paragraph_not_the_node() {
+    let id = tag_doc_editor();
+    let node = paragraph_content_of(&id)[TAG_DOC_NODE_INDEX].clone();
+    place_caret(&id, 1, TAG_DOC_AFTER_NODE_POSITION);
+    apply_command_transaction(&id, 2, json!({ "type": "splitBlock" }));
+    assert_eq!(
+        document_json_of(&id)["content"],
+        json!([
+            { "type": "paragraph", "content": [{ "type": "text", "text": "ab" }, node] },
+            { "type": "paragraph", "content": [{ "type": "text", "text": "cd" }] },
+        ])
+    );
+    destroy_handle(&id);
+}
+
+#[test]
+fn mark_commands_leave_node_text_unchanged() {
+    let id = create_handle(inline_tag_config(tag_doc_with_marks(&[BOLD], &[])));
+    let node = paragraph_content_of(&id)[TAG_DOC_NODE_INDEX].clone();
+    select_doc_range(&id, 1, TAG_DOC_CONTENT_START, TAG_DOC_CONTENT_END);
+    apply_command_transaction(
+        &id,
+        2,
+        json!({ "type": "toggleMark", "markType": ITALIC }),
+    );
+    assert_eq!(
+        paragraph_content_of(&id),
+        json!([
+            { "type": "text", "text": "ab", "marks": [{ "type": ITALIC }] },
+            node,
+            { "type": "text", "text": "cd", "marks": [{ "type": ITALIC }] },
+        ])
+    );
+    destroy_handle(&id);
+}
+
+#[test]
+fn active_marks_ignore_node_text() {
+    let id = create_handle(inline_tag_config(tag_doc_with_marks(&[], &[BOLD])));
+    select_doc_range(&id, 1, TAG_DOC_CONTENT_START, TAG_DOC_CONTENT_END);
+    let active = render_of(&id)["activeState"]["marks"].take();
+    assert_eq!(active[BOLD], json!(true), "{active}");
+    let node = paragraph_content_of(&id)[TAG_DOC_NODE_INDEX].clone();
+    apply_command_transaction(&id, 2, json!({ "type": "toggleMark", "markType": BOLD }));
+    assert_eq!(
+        paragraph_content_of(&id),
+        json!([
+            { "type": "text", "text": "ab" },
+            node,
+            { "type": "text", "text": "cd" },
+        ])
+    );
+    destroy_handle(&id);
+}
+
+fn clipboard_of_doc_range(id: &str, request_id: u64, from: u32, to: u32) -> Value {
+    select_doc_range(id, request_id, from, to);
+    ok_json(&v2::editor_v2_get_clipboard(id.to_string()))
+}
+
+fn assert_whole_tag(node: &Value) {
+    assert_eq!(node["type"], crate::test_support::inline_node_schema::INLINE_TAG_NODE, "{node}");
+    assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{node}");
+    assert_eq!(
+        node["content"],
+        json!([{ "type": "text", "text": "xy" }]),
+        "{node}"
+    );
+}
+
+#[test]
+fn copy_cut_and_paste_carry_the_whole_node() {
+    let id = tag_doc_editor();
+    let clipboard =
+        clipboard_of_doc_range(&id, 1, TAG_DOC_NODE_POSITION, TAG_DOC_AFTER_NODE_POSITION);
+    let fragment: Value = serde_json::from_str(
+        clipboard["fragment"]
+            .as_str()
+            .expect("a text selection copies a fragment"),
+    )
+    .expect("the fragment is JSON");
+    let copied = &fragment["document"]["content"][0]["content"];
+    assert_eq!(copied.as_array().map(Vec::len), Some(1), "{fragment}");
+    assert_whole_tag(&copied[0]);
+
+    place_caret(&id, 2, TAG_DOC_CONTENT_END);
+    apply_command_transaction(
+        &id,
+        3,
+        json!({
+            "type": "paste",
+            "fragment": clipboard["fragment"],
+            "html": clipboard["html"],
+            "text": clipboard["text"],
+        }),
+    );
+    let paragraph = paragraph_content_of(&id);
+    let children = paragraph.as_array().expect("the paragraph keeps its content");
+    assert_eq!(children.len(), PASTED_TAG_INDEX + 1, "{paragraph}");
+    assert_whole_tag(&children[TAG_DOC_NODE_INDEX]);
+    assert_whole_tag(&children[PASTED_TAG_INDEX]);
+    destroy_handle(&id);
+
+    let id = tag_doc_editor();
+    let cut = clipboard_of_doc_range(&id, 1, TAG_DOC_NODE_POSITION, TAG_DOC_AFTER_NODE_POSITION);
+    assert_eq!(cut, clipboard, "cut reads the same clipboard content as copy");
+    apply_command_transaction(&id, 2, json!({ "type": "deleteBackward" }));
+    assert_eq!(document_json_of(&id)["content"], abcd_content());
+    destroy_handle(&id);
+}
+
+#[test]
+fn replacement_text_with_a_range_ending_inside_a_node_is_not_applicable() {
+    let id = tag_doc_editor();
+    let original = document_json_of(&id);
+    let inside = 3 + inline_node_edge_scalars();
+    let replacement_json = json!({ "type": "doc", "content": [{ "type": "text", "text": "Z" }] });
+    for (request_id, intent) in [
+        json!({ "type": "insertText", "text": "Z" }),
+        json!({ "type": "replaceSelectionText", "text": "Z" }),
+        json!({ "type": "insertContentHtml", "html": "<p>Z</p>" }),
+        json!({ "type": "insertContentJson", "json": replacement_json }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut intent = intent;
+        intent["anchor"] = json!(TAG_DOC_CONTENT_START_SCALAR);
+        intent["head"] = json!(inside);
+        let outcome = native_intent_outcome(&id, request_id as u64 + 1, intent.clone());
+        assert_eq!(outcome["type"], NOT_APPLICABLE, "{intent}: {outcome:?}");
+        assert_eq!(document_json_of(&id), original, "{intent}");
+    }
+    destroy_handle(&id);
+}
+
+#[test]
+fn explicit_delete_range_ending_inside_a_node_takes_the_whole_node() {
+    let l = inline_node_edge_scalars();
+    let id = tag_doc_editor();
+    apply_command_transaction(
+        &id,
+        1,
+        scalar_range_command("deleteRange", 0, TAG_DOC_NODE_START_SCALAR + l),
+    );
+    assert_eq!(
+        document_json_of(&id)["content"],
+        json!([{ "type": "paragraph", "content": [{ "type": "text", "text": "cd" }] }]),
+        "a range ending inside the node ends after it"
+    );
+    destroy_handle(&id);
+
+    let id = tag_doc_editor();
+    apply_command_transaction(
+        &id,
+        1,
+        scalar_range_command(
+            "deleteRange",
+            TAG_DOC_NODE_START_SCALAR + l + 1,
+            tag_doc_node_end_scalar() + 1,
+        ),
+    );
+    assert_eq!(
+        document_json_of(&id)["content"],
+        json!([{ "type": "paragraph", "content": [{ "type": "text", "text": "abd" }] }]),
+        "a range starting inside the node starts before it"
+    );
+    destroy_handle(&id);
+}
+
+fn inline_tag_room_editors(count: usize) -> (RawPeer, Vec<(String, String)>) {
+    let snapshot = snapshot_source_with(
+        crate::test_support::inline_node_schema::inline_tag_schema(),
+        &crate::test_support::inline_node_schema::tag_doc_json().to_string(),
+    );
+    let server = RawPeer::from_snapshot(&snapshot);
+    let editors = (0..count)
+        .map(|_| {
+            let mut config = room_config(Some(&snapshot));
+            config["schema"] = crate::test_support::inline_node_schema::inline_tag_schema_json();
+            let id = create_handle_with_state(config, Some(snapshot.encoded_state.clone()));
+            let generation = synchronize_v2(&id, &server);
+            (id, generation)
+        })
+        .collect();
+    (server, editors)
+}
+
+fn forward_document_updates(from: &(String, String), to: &(String, String)) {
+    let mut forwarded = 0;
+    loop {
+        let result = v2_collab::editor_v2_collaboration_lease_outbound(from.0.clone(), from.1.clone());
+        if result.empty {
+            break;
+        }
+        let lease = ok_lease(&result);
+        if let Message::Sync(SyncMessage::Update(_)) =
+            Message::decode_v1(&lease.frame).expect("outbound frame must decode")
+        {
+            receive_v2(&to.0, &to.1, lease.frame.clone(), 0);
+            forwarded += 1;
+        }
+        ack_v2(&from.0, &from.1, lease.lease_id);
+    }
+    assert!(forwarded > 0, "the peer published its edit");
+}
+
+fn insert_into_first_tag_text(server: &RawPeer, offset: u32, text: &str) -> Vec<u8> {
+    let before = server.doc.transact().state_vector();
+    {
+        let mut txn = server.doc.transact_mut();
+        let fragment = txn
+            .get_xml_fragment(FRAGMENT_NAME)
+            .expect("peer must hold the configured fragment");
+        let Some(XmlOut::Element(paragraph)) = fragment.get(&txn, 0) else {
+            panic!("the fixture starts with a paragraph");
+        };
+        let Some(XmlOut::Element(tag)) = paragraph.get(&txn, TAG_DOC_NODE_INDEX as u32) else {
+            panic!("the paragraph holds the tag after its first text");
+        };
+        let Some(XmlOut::Text(content)) = tag.get(&txn, 0) else {
+            panic!("the tag holds text");
+        };
+        content.insert(&mut txn, offset, text);
+    }
+    server.doc.transact().encode_state_as_update_v1(&before)
+}
+
+fn selection_positions(id: &str) -> (Value, Value) {
+    let selection = render_of(id)["selection"].take();
+    (selection["anchor"].clone(), selection["head"].clone())
+}
+
+#[test]
+fn remote_delete_of_a_node_beside_the_caret_keeps_a_valid_selection() {
+    let (_server, editors) = inline_tag_room_editors(2);
+    let (local, peer) = (&editors[0], &editors[1]);
+    place_caret(&local.0, 1, TAG_DOC_AFTER_NODE_POSITION);
+    select_doc_range(&peer.0, 1, TAG_DOC_NODE_POSITION, TAG_DOC_AFTER_NODE_POSITION);
+    apply_command_transaction(&peer.0, 2, json!({ "type": "deleteBackward" }));
+    forward_document_updates(peer, local);
+    assert_eq!(
+        selection_positions(&local.0),
+        (json!(TAG_DOC_NODE_POSITION), json!(TAG_DOC_NODE_POSITION))
+    );
+    assert_eq!(document_json_of(&local.0)["content"], abcd_content());
+    assert_eq!(document_json_of(&local.0), document_json_of(&peer.0));
+    for (id, _) in &editors {
+        destroy_handle(id);
+    }
+}
+
+#[test]
+fn remote_text_change_inside_a_selected_node_keeps_the_selection_outside() {
+    let (server, editors) = inline_tag_room_editors(1);
+    let local = &editors[0];
+    select_doc_range(&local.0, 1, TAG_DOC_NODE_POSITION, TAG_DOC_AFTER_NODE_POSITION);
+    let update = insert_into_first_tag_text(
+        &server,
+        TAG_DOC_NODE_TEXT_INSERTION_OFFSET,
+        REMOTE_INSERTED_TEXT,
+    );
+    receive_v2(&local.0, &local.1, sync_frame(SyncMessage::Update(update)), 0);
+    assert_eq!(
+        paragraph_content_of(&local.0)[TAG_DOC_NODE_INDEX]["content"],
+        json!([{ "type": "text", "text": format!("x{REMOTE_INSERTED_TEXT}y") }])
+    );
+    assert_eq!(
+        selection_positions(&local.0),
+        (
+            json!(TAG_DOC_NODE_POSITION),
+            json!(TAG_DOC_AFTER_NODE_POSITION + REMOTE_INSERTED_TEXT.len() as u32)
+        )
+    );
+    destroy_handle(&local.0);
+}

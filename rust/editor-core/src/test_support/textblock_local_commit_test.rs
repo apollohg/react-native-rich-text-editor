@@ -53,6 +53,14 @@ const MULTI_PARAGRAPH_ATOM_PARAGRAPH: [u32; 4] = [0, 1, 1, 0];
 const NESTED_TABLE_CELL_PARAGRAPH: [u32; 7] = [0, 2, 2, 0, 0, 0, 0];
 const INLINE_NODE_TYPED_TEXT: &str = "z";
 const BOLD_MARK: &str = "bold";
+const ITALIC_MARK: &str = "italic";
+const TAG_DOC_NODE_POINTER: &str = "/content/0/content/1";
+const TAG_DOC_TEXT_POINTERS: [&str; 3] = [
+    "/content/0/content/0",
+    "/content/0/content/1/content/0",
+    "/content/0/content/2",
+];
+const PARAGRAPH_BOUNDARY_TOKENS: u32 = 2;
 const PARAGRAPH_CONTENT_START: u32 = 1;
 const TAG_DOC_CONTENT_END: u32 = 9;
 const TAG_DOC_TYPED_NODE_POSITION: u32 = 4;
@@ -1302,6 +1310,22 @@ fn type_at_doc_pos(session: &mut EditorSession, doc_pos: u32) -> FullPassCounts 
 }
 
 fn toggle_bold_over_doc_range(session: &mut EditorSession, from: u32, to: u32) -> FullPassCounts {
+    let (passes, format_lowering) =
+        toggle_mark_counting_format_lowering(session, BOLD_MARK, from, to);
+    assert_eq!(
+        format_lowering,
+        (LOCALIZED_FORMAT_HITS_PER_TOGGLE, 0),
+        "toggling bold over {from}..{to} must lower through the localized format path"
+    );
+    passes
+}
+
+fn toggle_mark_counting_format_lowering(
+    session: &mut EditorSession,
+    mark_type: &str,
+    from: u32,
+    to: u32,
+) -> (FullPassCounts, (usize, usize)) {
     let document = session.engine.document().expect("the fixture is ready");
     let map = session.engine.position_map().expect("the fixture is ready");
     let point = |doc_pos| RevisionedPosition {
@@ -1329,7 +1353,7 @@ fn toggle_bold_over_doc_range(session: &mut EditorSession, from: u32, to: u32) -
     let toggled = session.engine.apply_command(
         INSERT_REQUEST_ID,
         TypedCommand::ToggleMark {
-            mark_type: BOLD_MARK.into(),
+            mark_type: mark_type.into(),
         },
     );
     let passes = take_full_pass_counts_for_test();
@@ -1337,14 +1361,9 @@ fn toggle_bold_over_doc_range(session: &mut EditorSession, from: u32, to: u32) -
         take_range_format_lowering_counts_for_test();
     assert!(
         toggled.as_ref().is_ok_and(Option::is_some),
-        "toggling bold over {from}..{to}: {toggled:?}"
+        "toggling {mark_type} over {from}..{to}: {toggled:?}"
     );
-    assert_eq!(
-        (localized_format_hits, eager_format_fallbacks),
-        (LOCALIZED_FORMAT_HITS_PER_TOGGLE, 0),
-        "toggling bold over {from}..{to} must lower through the localized format path"
-    );
-    passes
+    (passes, (localized_format_hits, eager_format_fallbacks))
 }
 
 fn assert_derived_state_matches_a_fresh_build(session: &EditorSession, name: &str) {
@@ -1521,4 +1540,69 @@ fn toggling_bold_across_an_inline_node_uses_the_localized_format_path() {
     );
     assert_derived_state_matches_a_fresh_build(&tagged, "toggling bold across an inline node");
     assert_storage_matches_the_derived_document(&tagged, "toggling bold across an inline node");
+}
+
+#[test]
+fn toggling_marks_across_paragraphs_skips_inline_node_text_in_the_model_and_in_storage() {
+    let _clients = super::deterministic_clients::DeterministicClients::new();
+    let bold = json!([{ "type": BOLD_MARK }]);
+    let mut document = tag_doc_json();
+    for pointer in TAG_DOC_TEXT_POINTERS {
+        document
+            .pointer_mut(pointer)
+            .expect("the fixture holds the text")["marks"] = bold.clone();
+    }
+    document["content"]
+        .as_array_mut()
+        .expect("the fixture document has content")
+        .push(json!({
+            "type": "paragraph",
+            "content": [{ "type": "text", "text": TRAILING_PARAGRAPH_TEXT, "marks": bold }]
+        }));
+    let node = document
+        .pointer(TAG_DOC_NODE_POINTER)
+        .expect("the fixture holds the node")
+        .clone();
+    let mut session = inline_tag_session(&document);
+    let selection_end = TAG_DOC_CONTENT_END
+        + PARAGRAPH_BOUNDARY_TOKENS
+        + u32::try_from(TRAILING_PARAGRAPH_TEXT.chars().count()).expect("the text fits u32");
+    for (mark_type, outside_text) in [
+        (BOLD_MARK, json!({ "type": "text" })),
+        (
+            ITALIC_MARK,
+            json!({ "type": "text", "marks": [{ "type": ITALIC_MARK }] }),
+        ),
+    ] {
+        let name = format!("toggling {mark_type} across paragraphs");
+        let text = |value: &str| {
+            let mut text = outside_text.clone();
+            text["text"] = json!(value);
+            text
+        };
+        let (_, (localized_format_hits, _)) = toggle_mark_counting_format_lowering(
+            &mut session,
+            mark_type,
+            PARAGRAPH_CONTENT_START,
+            selection_end,
+        );
+        assert_eq!(
+            localized_format_hits, 0,
+            "{name}: a toggle across paragraphs lowers through the generic format path"
+        );
+        let exported = session
+            .engine
+            .document_json()
+            .expect("the fixture is ready");
+        assert_eq!(
+            exported["content"],
+            json!([
+                { "type": "paragraph", "content": [text("ab"), node, text("cd")] },
+                { "type": "paragraph", "content": [text(TRAILING_PARAGRAPH_TEXT)] },
+            ]),
+            "{name}: {exported}"
+        );
+        assert_derived_state_matches_a_fresh_build(&session, &name);
+        assert_storage_matches_the_derived_document(&session, &name);
+    }
 }
