@@ -309,7 +309,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         let layoutManager = EditorLayoutManager()
-        let container = textContainer ?? NSTextContainer(
+        let container = textContainer ?? EditorInlineNodeEdgeTextContainer(
             size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         )
         let textStorage = NSTextStorage()

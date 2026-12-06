@@ -819,7 +819,7 @@ final class RenderBridge {
         let textStorage = NSTextStorage(attributedString: attributedString)
         let layoutManager = EditorLayoutManager()
         let containerWidth = width - leftInset - rightInset - lineFragmentPadding * 2
-        let textContainer = NSTextContainer(
+        let textContainer = EditorInlineNodeEdgeTextContainer(
             size: CGSize(width: max(containerWidth, 0), height: .greatestFiniteMagnitude)
         )
         textContainer.lineFragmentPadding = 0
