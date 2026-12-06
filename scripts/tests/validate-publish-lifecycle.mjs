@@ -103,7 +103,14 @@ assert.doesNotMatch(
 );
 
 const buildJob = requireJob('build-package');
-assert.match(buildJob, /runs-on:\s*macos-[^\s]+/);
+for (const [job, jobName] of [
+  [buildJob, 'build-package'],
+  [requireCiJob('ios'), 'CI ios'],
+]) {
+  assert.match(job, /runs-on:\s*xcode-27\s/, `${jobName} must prelink editor-core on the Xcode 27 image`);
+  assert.match(job, /DEVELOPER_DIR:\s*\/Applications\/Xcode_27\.2\.app\/Contents\/Developer\s/,
+    `${jobName} must select the Xcode whose linker keeps the UniFFI exports while prelinking`);
+}
 assert.match(buildJob, /cargo install cargo-ndk --version 4\.1\.2 --locked/);
 assert.match(buildJob, /sdkmanager --install ['"]ndk;27\.1\.12297006['"]/);
 const nativeRestore = buildJob.split('- name: Restore native build cache')[1]?.split('\n            - name:')[0];
@@ -229,6 +236,10 @@ assert.match(
   /runs-on:\s*linux-runner/,
   'CI API 24 validation must use Linux',
 );
+assert.match(ciAndroidApi24Job, /needs:\s*android-native\s/,
+  'CI API 24 validation must wait for the compressed native libraries');
+assert.match(ciAndroidApi24Job, /- \*download-android-native-outputs\s/,
+  'CI API 24 validation must download the compressed native libraries Gradle expands');
 assert.match(
   ciAndroidApi24Job,
   linuxKvmSetup,

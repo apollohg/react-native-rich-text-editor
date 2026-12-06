@@ -255,7 +255,8 @@ jobs:
       - name: Install example dependencies
         run: npm --prefix example ci
 
-      - name: Download Android native outputs
+      - &download-android-native-outputs
+        name: Download Android native outputs
         uses: actions/download-artifact@v8
         with:
           name: ci-android-native
@@ -319,11 +320,7 @@ jobs:
       - name: Build package
         run: npm run build
 
-      - name: Download Android native outputs
-        uses: actions/download-artifact@v8
-        with:
-          name: ci-android-native
-          path: rust/android
+      - *download-android-native-outputs
 
       - name: Pack Android release candidate
         run: |
@@ -356,6 +353,7 @@ jobs:
           done
 
   android-api-24:
+    needs: android-native
     runs-on: linux-runner
     env: *x86-64-example-app
     timeout-minutes: 45
@@ -398,6 +396,8 @@ jobs:
       - name: Install example dependencies
         run: npm --prefix example ci
 
+      - *download-android-native-outputs
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -416,7 +416,9 @@ jobs:
           script: npm run test:android:api24
 
   ios:
-    runs-on: macos-latest
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # Includes cold Rust/native builds, XCTest, and result collection.
     timeout-minutes: 90
     steps:
