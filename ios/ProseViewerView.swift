@@ -148,7 +148,7 @@ public final class ProseViewerView: UIView {
                 interactionDelegate?.proseViewer(
                     self,
                     didFail: .compiler(
-                        domain: "viewer",
+                        domain: Self.viewerErrorDomain,
                         code: "INVALID_MENTION_ATTRIBUTES",
                         message: "The prepared mention attributes are not a JSON object."
                     )

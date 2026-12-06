@@ -25,6 +25,30 @@ private final class DependencyRecordingTap: UITapGestureRecognizer {
     }
 }
 
+private enum FailureRequirementCapture {
+    static var requirements: [(recognizer: UIGestureRecognizer, requiredToFail: UIGestureRecognizer)] = []
+
+    static func capture<Result>(_ body: () throws -> Result) rethrows -> Result {
+        let original = class_getInstanceMethod(UIGestureRecognizer.self, #selector(UIGestureRecognizer.require(toFail:)))
+        let recording = class_getInstanceMethod(UIGestureRecognizer.self, #selector(UIGestureRecognizer.recordingRequire(toFail:)))
+        guard let original, let recording else { return try body() }
+        requirements.removeAll()
+        method_exchangeImplementations(original, recording)
+        defer {
+            method_exchangeImplementations(original, recording)
+            requirements.removeAll()
+        }
+        return try body()
+    }
+}
+
+private extension UIGestureRecognizer {
+    @objc func recordingRequire(toFail otherGestureRecognizer: UIGestureRecognizer) {
+        FailureRequirementCapture.requirements.append((self, otherGestureRecognizer))
+        recordingRequire(toFail: otherGestureRecognizer)
+    }
+}
+
 private final class RecognizedTap: UITapGestureRecognizer {
     private let point: CGPoint
 
@@ -641,9 +665,16 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
     }
 
     func testPressOnANodeInAnInactiveTableCellFiresWithoutActivatingTheCell() throws {
-        try withFixture(config: tableConfig(), document: try tableDocument()) { fixture in
+        try FailureRequirementCapture.capture { try withFixture(config: tableConfig(), document: try tableDocument()) { fixture in
             let view = fixture.host.richTextView
             let textView = view.textView
+            let cellTapRequirements = FailureRequirementCapture.requirements
+                .filter { $0.recognizer === view.tableCellTapRecognizer }
+                .map(\.requiredToFail)
+            XCTAssertTrue(
+                cellTapRequirements.contains { $0 === textView.inlineNodePressRecognizer },
+                "the cell tap must wait for the node press to fail; it waits for \(cellTapRequirements)"
+            )
             let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? EditorTableSurface }.first)
             let drawing = try XCTUnwrap(surface.subviews.compactMap { $0 as? PreparedProseDrawingView }.first)
             let tableID = try fixture.adapter.editableTableID()
@@ -676,7 +707,7 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
             tapPressableNode(at: point, in: textView, context, expectsReceive: false)
             flushMainQueue()
             XCTAssertEqual(fixture.presses.payloads.count, 1, "a press on a stale presentation is dropped: \(fixture.presses.payloads)")
-        }
+        } }
     }
 
     private func tapPressableNode(

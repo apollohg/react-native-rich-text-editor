@@ -57,6 +57,10 @@ final class PreparedProseInlineNodeTests: XCTestCase {
     private static let verticalPadding: CGFloat = 4
     private static let displayScale: CGFloat = 2
     private static let wideWidth: CGFloat = 320
+    private static let facadeHeight: CGFloat = 200
+    private static let nonObjectAttrsJSON = "[]"
+    private static let viewerErrorDomain = "viewer"
+    private static let invalidInlineNodeAttributesCode = "INVALID_INLINE_NODE_ATTRIBUTES"
     private static let geometryTolerance: CGFloat = 0.5
     private static let lineFitSlack: CGFloat = 1
     private static let paddingProbeInset: CGFloat = 3
@@ -398,6 +402,54 @@ final class PreparedProseInlineNodeTests: XCTestCase {
         harness.setInlineNodeInteractionsEnabled(true)
         XCTAssertEqual(drawing.interaction(at: center)?.kind, .inlineNode, "on again with the same source")
         XCTAssertTrue(drawing.layout === layout, "toggling never replaces the prepared layout")
+    }
+
+    func testViewerFacadePressesNodesOnlyWithAHandlerAndRejectsNonObjectAttributes() throws {
+        let viewer = ProseViewerView(frame: CGRect(x: 0, y: 0, width: Self.wideWidth, height: Self.facadeHeight))
+        let delegate = PreparedProseLayoutTests.FailureRecordingDelegate()
+        viewer.interactionDelegate = delegate
+        XCTAssertTrue(viewer.apply(
+            source: .json(try jsonString(["type": "doc", "content": [Self.tagParagraph()]])),
+            configuration: ProseViewerConfiguration(configJSON: Self.config)
+        ))
+        viewer.layoutIfNeeded()
+        let drawing = viewer.drawingViewForTesting
+        let layout = try XCTUnwrap(drawing.layout, "the viewer installs a layout. errors \(delegate.errors)")
+        let center = try XCTUnwrap(layout.blocks.flatMap(\.fragments).compactMap(\.inlineNodePiece).first).rect.center
+        var presses: [ProseViewerInlineNode] = []
+
+        XCTAssertNil(drawing.interaction(at: center), "no handler, no press")
+        viewer.onPressInlineNode = { presses.append($0) }
+        let interaction = try XCTUnwrap(drawing.interaction(at: center), "the handler turns presses on")
+        XCTAssertEqual(interaction.kind, .inlineNode)
+        XCTAssertTrue(viewer.activatePreparedInteractionForTesting(interaction))
+        let press = try XCTUnwrap(presses.first)
+        XCTAssertEqual(presses.count, 1)
+        XCTAssertEqual(press.nodeType, Self.tagNodeType)
+        XCTAssertEqual(press.docPos, Self.tagDocPos)
+        XCTAssertEqual(press.text, Self.nodeText)
+        XCTAssertEqual(press.attrs["id"] as? Int, Self.tagID, "\(press.attrs)")
+
+        let invalid = PreparedProseInteraction(
+            kind: .inlineNode,
+            rects: interaction.rects,
+            href: nil,
+            visibleText: Self.nodeText,
+            docPos: Self.tagDocPos,
+            label: Self.nodeText,
+            attrsJSON: Self.nonObjectAttrsJSON,
+            nodeType: Self.tagNodeType
+        )
+        XCTAssertFalse(viewer.activatePreparedInteractionForTesting(invalid))
+        XCTAssertEqual(presses.count, 1, "a press with non-object attributes is not delivered")
+        let error = try XCTUnwrap(delegate.errors.last, "the failure reaches the delegate")
+        XCTAssertEqual(error.domain, Self.viewerErrorDomain)
+        XCTAssertEqual(error.code, Self.invalidInlineNodeAttributesCode)
+
+        viewer.onPressInlineNode = nil
+        XCTAssertNil(drawing.interaction(at: center), "clearing the handler turns presses off")
+        XCTAssertFalse(viewer.activatePreparedInteractionForTesting(interaction))
+        XCTAssertEqual(presses.count, 1)
     }
 
     private static func text(_ value: String) -> [String: Any] {

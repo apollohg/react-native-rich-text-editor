@@ -117,7 +117,7 @@ final class RichTextEditorView: UIView, UIGestureRecognizerDelegate {
     let textView: EditorTextView
     private lazy var tableInputCoordinator = EditorTableInputCoordinator()
     private lazy var tableSurface = EditorTableSurface(inputCoordinator: tableInputCoordinator)
-    private lazy var tableCellTapRecognizer: UITapGestureRecognizer = {
+    private(set) lazy var tableCellTapRecognizer: UITapGestureRecognizer = {
         let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleTableCellTap(_:)))
         recognizer.delegate = self
         return recognizer
