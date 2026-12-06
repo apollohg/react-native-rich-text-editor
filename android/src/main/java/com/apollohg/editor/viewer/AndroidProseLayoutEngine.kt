@@ -2776,7 +2776,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
     private val PreparedTextPaint.canUsePlainTextLayout: Boolean
         get() = letterSpacing == 0f && lineHeightPx == null && textAlign == null
 
-    private fun staticLayout(
+    internal fun staticLayout(
         text: CharSequence,
         paint: PreparedTextPaint,
         width: Int,
