@@ -2,7 +2,7 @@ package com.apollohg.editor.tables
 
 import com.apollohg.editor.INLINE_NODE_END_ELEMENT_TYPE
 import com.apollohg.editor.INLINE_NODE_START_ELEMENT_TYPE
-import com.apollohg.editor.inlineNodeElementsPaired
+import com.apollohg.editor.inlineNodeOpenAfter
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.editor_core.FfiViewerElement
@@ -22,6 +22,7 @@ internal fun inputElements(
 ): JSONArray? {
     val result = JSONArray()
     val voidIndices = voidElementIndices.toSet()
+    var inlineNodeOpen = false
     for ((index, element) in elements.withIndex()) {
         val value = JSONObject()
         when (element) {
@@ -104,7 +105,8 @@ internal fun inputElements(
                 )
                 .put("attrs", JSONObject(element.attrsJson)).put("label", element.label)
         }
+        inlineNodeOpen = inlineNodeOpenAfter(inlineNodeOpen, value) ?: return null
         result.put(value)
     }
-    return result.takeIf(::inlineNodeElementsPaired)
+    return result.takeIf { !inlineNodeOpen }
 }

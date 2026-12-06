@@ -17,13 +17,18 @@ internal open class EditorResolvedTextSpan(
     internal val density: Float,
     val verticalInsetPx: Int = 0
 ) : MetricAffectingSpan() {
+    private var insetLineHeightPx: Int? = null
+
     val lineHeightPx: Int?
         get() {
             val styledLineHeightPx = style.lineHeight?.times(density)?.toInt()
             if (verticalInsetPx == 0) return styledLineHeightPx
+            insetLineHeightPx?.let { return it }
             val metrics = TextPaint().also(::updateMeasureState).fontMetricsInt
-            return maxOf(styledLineHeightPx ?: 0, metrics.descent - metrics.ascent) +
-                verticalInsetPx
+            return (
+                maxOf(styledLineHeightPx ?: 0, metrics.descent - metrics.ascent) +
+                    verticalInsetPx
+                ).also { insetLineHeightPx = it }
         }
 
     override fun updateMeasureState(paint: TextPaint) {

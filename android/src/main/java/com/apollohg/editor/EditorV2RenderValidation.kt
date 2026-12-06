@@ -301,17 +301,14 @@ internal fun semanticBlockTableIds(block: JSONArray): List<String>? {
 
 private val INLINE_NODE_CONTENT_ELEMENT_TYPES = setOf("textRun", "voidInline")
 
-internal fun inlineNodeElementsPaired(block: JSONArray): Boolean {
-    var open = false
-    for (index in 0 until block.length()) {
-        val type = (block.opt(index) as? JSONObject)?.opt("type")
-        when {
-            type == INLINE_NODE_START_ELEMENT_TYPE -> if (open) return false else open = true
-            type == INLINE_NODE_END_ELEMENT_TYPE -> if (open) open = false else return false
-            open && type !in INLINE_NODE_CONTENT_ELEMENT_TYPES -> return false
-        }
+internal fun inlineNodeOpenAfter(open: Boolean, element: Any?): Boolean? {
+    val type = (element as? JSONObject)?.opt("type")
+    return when {
+        type == INLINE_NODE_START_ELEMENT_TYPE -> if (open) null else true
+        type == INLINE_NODE_END_ELEMENT_TYPE -> if (open) false else null
+        open && type !in INLINE_NODE_CONTENT_ELEMENT_TYPES -> null
+        else -> open
     }
-    return !open
 }
 
 private fun validRenderBlocks(value: Any?): Boolean {
@@ -319,8 +316,13 @@ private fun validRenderBlocks(value: Any?): Boolean {
     val elements = mutableListOf<Any?>()
     for (blockIndex in 0 until blocks.length()) {
         val block = blocks.optJSONArray(blockIndex) ?: return false
-        if (!inlineNodeElementsPaired(block)) return false
-        for (index in 0 until block.length()) elements.add(block.opt(index))
+        var inlineNodeOpen = false
+        for (index in 0 until block.length()) {
+            val element = block.opt(index)
+            inlineNodeOpen = inlineNodeOpenAfter(inlineNodeOpen, element) ?: return false
+            elements.add(element)
+        }
+        if (inlineNodeOpen) return false
     }
     return validSemanticRenderElements(elements)
 }
