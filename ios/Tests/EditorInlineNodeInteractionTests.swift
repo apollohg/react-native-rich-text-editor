@@ -1,5 +1,52 @@
-import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import XCTest
+
+private final class StubTouch: UITouch {
+    private let point: CGPoint
+    private let taps: Int
+
+    init(at point: CGPoint, tapCount: Int) {
+        self.point = point
+        taps = tapCount
+        super.init()
+    }
+
+    override var tapCount: Int { taps }
+
+    override func location(in view: UIView?) -> CGPoint { point }
+}
+
+private final class RecognizedTap: UITapGestureRecognizer {
+    private let point: CGPoint
+
+    init(at point: CGPoint) {
+        self.point = point
+        super.init(target: nil, action: nil)
+    }
+
+    override var state: UIGestureRecognizer.State {
+        get { .ended }
+        set { _ = newValue }
+    }
+
+    override func location(in view: UIView?) -> CGPoint { point }
+}
+
+private final class RecognizedLongPress: UILongPressGestureRecognizer {
+    private let point: CGPoint
+
+    init(at point: CGPoint) {
+        self.point = point
+        super.init(target: nil, action: nil)
+    }
+
+    override var state: UIGestureRecognizer.State {
+        get { .began }
+        set { _ = newValue }
+    }
+
+    override func location(in view: UIView?) -> CGPoint { point }
+}
 
 final class EditorInlineNodeInteractionTests: XCTestCase {
     private static let tagNodeType = "tag"
@@ -24,11 +71,14 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
     private static let verticalPadding: CGFloat = 6
     private static let outsideDistance: CGFloat = 2
     private static let insideDistance: CGFloat = 2
+    private static let cellTagDocPos: UInt32 = 6
+    private static let tableTextNodeSpec = #"{"name":"text","content":"","group":"inline","role":"text"}"#
+    private static let tagNodeSpec = #"{"name":"tag","content":"inline*","group":"inline","role":"inline","attrs":{"id":{"default":null}}}"#
     private static let config = #"{"initialization":{"type":"localEmpty"},"schema":{"nodes":["#
         + #"{"name":"doc","content":"block+","role":"doc"},"#
         + #"{"name":"paragraph","content":"inline*","group":"block","role":"textBlock","htmlTag":"p"},"#
-        + #"{"name":"text","content":"","group":"inline","role":"text"},"#
-        + #"{"name":"tag","content":"inline*","group":"inline","role":"inline","attrs":{"id":{"default":null}}}"#
+        + tableTextNodeSpec + ","
+        + tagNodeSpec
         + #"],"marks":[{"name":"bold"}]}}"#
 
     private final class PressRecorder {
@@ -52,7 +102,7 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
     private struct WordCase {
         let offset: Int
         let direction: UITextDirection
-        let expected: NSRange
+        let expected: NSRange?
     }
 
     private struct Fixture {
@@ -87,7 +137,7 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
 
                 XCTAssertEqual(textView.isFirstResponder, focused, context)
                 XCTAssertFalse(textView.canPlaceCaret(at: point), "a pressable node must not take the caret tap. \(context)")
-                XCTAssertTrue(textView.pressInlineNode(at: point), context)
+                tapPressableNode(at: point, in: textView, context)
                 flushMainQueue()
 
                 XCTAssertEqual(fixture.presses.payloads.count, 1, "\(fixture.presses.payloads) \(context)")
@@ -202,7 +252,7 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
             fixture.host.setEditable(false)
             XCTAssertFalse(textView.isEditable)
 
-            XCTAssertTrue(textView.pressInlineNode(at: point(overCharacterAt: nodeTextStart + 1, in: textView)), describe(textView))
+            tapPressableNode(at: point(overCharacterAt: nodeTextStart + 1, in: textView), in: textView, describe(textView))
             flushMainQueue()
 
             XCTAssertEqual(fixture.presses.payloads.count, 1, "\(fixture.presses.payloads)")
@@ -214,7 +264,9 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
     func testDoubleTapAndLongPressSelectTheWholeNode() throws {
         try withFixture { fixture in
             let textView = fixture.textView
-            XCTAssertTrue(textView.selectInlineNode(at: point(overCharacterAt: nodeTextStart, in: textView)), describe(textView))
+            let longPressPoint = point(overCharacterAt: nodeTextStart, in: textView)
+            XCTAssertTrue(textView.gestureRecognizer(textView.inlineNodeSelectionPressRecognizer, shouldReceive: StubTouch(at: longPressPoint, tapCount: 1)))
+            textView.handleInlineNodeSelectionGesture(RecognizedLongPress(at: longPressPoint))
             XCTAssertEqual(textView.selectedRange, tagNodeRange, "long press. \(describe(textView))")
             flushMainQueue()
             assertEngineSelection(fixture, anchor: Self.tagDocPos, head: Self.positionAfterNode, "long press")
@@ -289,11 +341,15 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
             let textView = fixture.textView
             let beforeNode = NSRange(location: 0, length: nodeStart)
             let afterNode = NSRange(location: nodeEnd, length: (Self.textAfterNode as NSString).length)
+            let startEdgeObject = NSRange(location: nodeStart, length: 1)
+            let endEdgeObject = NSRange(location: nodeEnd - 1, length: 1)
             let cases = [
                 WordCase(offset: nodeStart - 1, direction: .storage(.forward), expected: beforeNode),
                 WordCase(offset: nodeStart - 1, direction: .storage(.backward), expected: beforeNode),
                 WordCase(offset: nodeEnd, direction: .storage(.forward), expected: afterNode),
-                WordCase(offset: nodeEnd + 1, direction: .storage(.backward), expected: afterNode)
+                WordCase(offset: nodeEnd + 1, direction: .storage(.backward), expected: afterNode),
+                WordCase(offset: nodeEnd, direction: .storage(.backward), expected: endEdgeObject),
+                WordCase(offset: nodeStart, direction: .storage(.forward), expected: startEdgeObject)
             ]
             for testCase in cases {
                 let position = try XCTUnwrap(textView.position(from: textView.beginningOfDocument, offset: testCase.offset))
@@ -303,6 +359,11 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
             }
 
             XCTAssertTrue(textView.placeCaret(at: point(overCharacterAt: 0, in: textView)))
+            for edgeWord in [startEdgeObject, endEdgeObject] {
+                select(NSRange(location: 0, length: 0), in: textView)
+                select(edgeWord, in: textView)
+                XCTAssertEqual(textView.selectedRange, tagNodeRange, "a word at the node edge \(edgeWord) selects the whole node")
+            }
             for caret in [nodeStart, nodeEnd] {
                 select(NSRange(location: caret, length: 0), in: textView)
                 textView.setMarkedText(Self.markedText, selectedRange: NSRange(location: (Self.markedText as NSString).length, length: 0))
@@ -413,6 +474,139 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
         }
     }
 
+    func testDoubleTapOnANodeWithAHandlerPressesOnceThenSelectsTheWholeNode() throws {
+        try withFixture { fixture in
+            let textView = fixture.textView
+            XCTAssertTrue(textView.placeCaret(at: point(overCharacterAt: 0, in: textView)))
+            flushMainQueue()
+            let nodePoint = point(overCharacterAt: nodeTextStart, in: textView)
+            let textPoint = point(overCharacterAt: 0, in: textView)
+            let press = textView.inlineNodePressRecognizer
+            let selectionTap = textView.inlineNodeSelectionTapRecognizer
+            func receives(_ recognizer: UIGestureRecognizer, _ point: CGPoint, tapCount: Int) -> Bool {
+                textView.gestureRecognizer(recognizer, shouldReceive: StubTouch(at: point, tapCount: tapCount))
+            }
+
+            XCTAssertFalse(receives(press, nodePoint, tapCount: 1), "no press recognizer without a handler")
+            XCTAssertFalse(receives(selectionTap, nodePoint, tapCount: 1), "no node double tap without a handler")
+            XCTAssertTrue(receives(textView.caretPlacementTapRecognizer, nodePoint, tapCount: 1), "without a handler the tap places the caret")
+
+            fixture.host.setInlineNodePressEnabled(true)
+            XCTAssertEqual(selectionTap.numberOfTapsRequired, EditorTextView.inlineNodeSelectionTapCount)
+            XCTAssertTrue(receives(press, nodePoint, tapCount: 1), "first tap presses")
+            XCTAssertFalse(receives(press, nodePoint, tapCount: 2), "the second tap is not a second press")
+            XCTAssertTrue(receives(selectionTap, nodePoint, tapCount: 1), "the node double tap tracks the first tap")
+            XCTAssertTrue(receives(selectionTap, nodePoint, tapCount: 2), "the node double tap owns the second tap")
+            XCTAssertFalse(receives(textView.caretPlacementTapRecognizer, nodePoint, tapCount: 1), "no caret on the first tap")
+            XCTAssertFalse(receives(textView.caretPlacementTapRecognizer, nodePoint, tapCount: 2), "no caret on the second tap")
+            XCTAssertTrue(textView.gestureRecognizer(press, shouldRecognizeSimultaneouslyWith: selectionTap), "the press must not cancel the double tap")
+            XCTAssertTrue(textView.gestureRecognizer(selectionTap, shouldRecognizeSimultaneouslyWith: press))
+            for recognizer in [press, selectionTap, textView.inlineNodeSelectionPressRecognizer] {
+                XCTAssertFalse(receives(recognizer, textPoint, tapCount: 1), "\(recognizer) must ignore text outside nodes")
+            }
+
+            let textInteractionGestures = textView.interactions.compactMap { $0 as? UITextInteraction }.flatMap(\.gesturesForFailureRequirements)
+            XCTAssertFalse(textInteractionGestures.isEmpty, "UIKit text interaction gestures")
+            for gesture in textInteractionGestures {
+                XCTAssertTrue(textView.gestureRecognizer(textView.inlineNodeSelectionPressRecognizer, shouldBeRequiredToFailBy: gesture), "\(gesture) waits for the node long press")
+            }
+            XCTAssertFalse(textView.gestureRecognizer(textView.inlineNodeSelectionPressRecognizer, shouldBeRequiredToFailBy: textView.caretPlacementTapRecognizer))
+
+            textView.handleInlineNodePressTap(RecognizedTap(at: nodePoint))
+            textView.handleInlineNodeSelectionGesture(RecognizedTap(at: nodePoint))
+            flushMainQueue()
+
+            XCTAssertEqual(fixture.presses.payloads.count, 1, "\(fixture.presses.payloads)")
+            XCTAssertEqual(textView.selectedRange, tagNodeRange, describe(textView))
+            assertEngineSelection(fixture, anchor: Self.tagDocPos, head: Self.positionAfterNode, "double tap with a handler")
+        }
+    }
+
+    func testShiftArrowShrinksAForwardSelectionBackAcrossANode() throws {
+        try withFixture { fixture in
+            let textView = fixture.textView
+            XCTAssertTrue(textView.placeCaret(at: point(overCharacterAt: 0, in: textView)))
+            select(NSRange(location: 0, length: nodeEnd), in: textView)
+            select(NSRange(location: 0, length: nodeEnd - 1), in: textView)
+
+            XCTAssertEqual(textView.selectedRange, NSRange(location: 0, length: nodeStart), describe(textView))
+            flushMainQueue()
+            assertEngineSelection(fixture, anchor: Self.firstTextPosition, head: Self.tagDocPos, "shift left")
+        }
+    }
+
+    func testShiftArrowShrinksABackwardSelectionAcrossANodeAndKeepsItsDirection() throws {
+        try withFixture { fixture in
+            let textView = fixture.textView
+            XCTAssertTrue(textView.placeCaret(at: point(overCharacterAt: 0, in: textView)))
+            let length = textView.textStorage.length
+            let sync = EditorV2Shadow.setSelectionScalar(id: fixture.editorId, scalarAnchor: UInt32(length), scalarHead: UInt32(nodeStart))
+            XCTAssertTrue(textView.applyUpdateJSON(try XCTUnwrap(sync?.refreshedUpdateJSON ?? EditorV2Shadow.getCurrentState(id: fixture.editorId))))
+            XCTAssertEqual(textView.selectedRange, NSRange(location: nodeStart, length: length - nodeStart), describe(textView))
+            XCTAssertTrue(textView.lastAuthorizedSelectionIsBackward, "precondition: the selection is backward")
+
+            select(NSRange(location: nodeStart + 1, length: length - nodeStart - 1), in: textView)
+
+            XCTAssertEqual(textView.selectedRange, NSRange(location: nodeEnd, length: length - nodeEnd), describe(textView))
+            let logical = textView.currentLogicalScalarSelection()
+            XCTAssertEqual(logical?.anchor, UInt32(length), "anchor stays at the end")
+            XCTAssertEqual(logical?.head, UInt32(nodeEnd))
+            XCTAssertTrue(textView.lastAuthorizedSelectionIsBackward)
+            flushMainQueue()
+            assertEngineSelection(fixture, anchor: Self.paragraphContentEnd, head: Self.positionAfterNode, "shift right")
+        }
+    }
+
+    func testPressAndCustomActionInAnActiveTableCellUseTheCellBinding() throws {
+        try withFixture(config: tableConfig(), document: try tableDocument()) { fixture in
+            XCTAssertTrue(fixture.host.richTextView.bindTableCell(tableID: try fixture.adapter.editableTableID(), cellIndex: 0, contentRect: .zero))
+            let input = try XCTUnwrap(fixture.host.richTextView.activeTextInput as? TableCellInputTextView, "the cell input is active")
+            input.layoutManager.ensureLayout(for: input.textContainer)
+            fixture.host.setInlineNodePressEnabled(true)
+            let binding = try XCTUnwrap(input.tableCellPositionMap?.binding)
+            let node = try onlyNodeRange(in: input)
+            let nodePoint = point(overCharacterAt: node.location + startEdgeLength, in: input)
+
+            tapPressableNode(at: nodePoint, in: input, describe(input))
+            flushMainQueue()
+
+            let payload = try XCTUnwrap(fixture.presses.payloads.last, describe(input))
+            XCTAssertEqual((payload["docPos"] as? NSNumber)?.uint32Value, Self.cellTagDocPos, "absolute docPos: \(payload)")
+            XCTAssertEqual(payload["documentRevision"] as? String, String(binding.documentRevision), "\(payload)")
+            XCTAssertEqual(payload["text"] as? String, Self.nodeText)
+            XCTAssertEqual(payload["editorId"] as? String, String(fixture.editorId))
+
+            XCTAssertNotNil(input.tableAccessibilityCell, "the active cell exposes its table actions")
+            input.selectedRange = NSRange(location: node.location, length: 0)
+            let actions = input.accessibilityCustomActions ?? []
+            let nodeActions = actions.filter { $0.name == Self.nodeText }
+            XCTAssertEqual(nodeActions.count, 1, "actions \(actions.map(\.name))")
+            XCTAssertGreaterThan(actions.count, nodeActions.count, "the cell actions are kept: \(actions.map(\.name))")
+            let pressesBefore = fixture.presses.payloads.count
+            XCTAssertTrue(nodeActions.first.map { $0.actionHandler?($0) ?? false } ?? false)
+            flushMainQueue()
+            XCTAssertEqual(fixture.presses.payloads.count, pressesBefore + 1)
+            XCTAssertEqual((fixture.presses.payloads.last?["docPos"] as? NSNumber)?.uint32Value, Self.cellTagDocPos)
+
+            XCTAssertNotNil(fixture.adapter.setContentJson(try tableDocument(secondCellText: Self.typedText)), "the engine moves on without the cell rebinding")
+            XCTAssertNotEqual(fixture.adapter.baseDocumentRevision, binding.documentRevision)
+            let pressesBeforeStaleTap = fixture.presses.payloads.count
+            tapPressableNode(at: nodePoint, in: input, describe(input))
+            flushMainQueue()
+            XCTAssertEqual(fixture.presses.payloads.count, pressesBeforeStaleTap, "a press on a stale cell binding is dropped: \(fixture.presses.payloads)")
+        }
+    }
+
+    private func tapPressableNode(at point: CGPoint, in textView: EditorTextView, _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(
+            textView.gestureRecognizer(textView.inlineNodePressRecognizer, shouldReceive: StubTouch(at: point, tapCount: 1)),
+            "the press recognizer must receive the tap. \(context)",
+            file: file,
+            line: line
+        )
+        textView.handleInlineNodePressTap(RecognizedTap(at: point))
+    }
+
     private func nodeActions(in textView: EditorTextView) -> [UIAccessibilityCustomAction] {
         (textView.accessibilityCustomActions ?? []).filter { $0.name == Self.nodeText }
     }
@@ -420,9 +614,11 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
     private func withFixture(
         nodeText: String = nodeText,
         themeJSON: String? = nil,
+        config: String = config,
+        document: String? = nil,
         _ body: (Fixture) throws -> Void
     ) throws {
-        let editorId = makeV2Editor(configJson: Self.config)
+        let editorId = makeV2Editor(configJson: config)
         defer { destroyV2Editor(id: editorId) }
         let adapter = try XCTUnwrap(EditorV2Registry.adapter(forLegacyId: editorId))
         let window = makeTestWindow(frame: Self.windowFrame)
@@ -439,25 +635,44 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
         host.onInlineNodePressForTesting = { presses.payloads.append($0) }
         if let themeJSON { host.setThemeJson(themeJSON) }
         host.setEditorId(editorId)
-        XCTAssertTrue(host.richTextView.textView.applyUpdateJSON(try XCTUnwrap(adapter.setContentJson(try tagDocument(nodeText: nodeText)))))
+        XCTAssertTrue(host.richTextView.textView.applyUpdateJSON(try XCTUnwrap(adapter.setContentJson(try document ?? tagDocument(nodeText: nodeText)))))
         host.layoutIfNeeded()
         host.richTextView.textView.layoutManager.ensureLayout(for: host.richTextView.textView.textContainer)
         try body(Fixture(host: host, adapter: adapter, editorId: editorId, presses: presses))
     }
 
-    private func tagDocument(nodeText: String) throws -> String {
-        let document: [String: Any] = [
-            "type": "doc",
-            "content": [[
-                "type": "paragraph",
-                "content": [
-                    ["type": "text", "text": Self.textBeforeNode],
-                    ["type": Self.tagNodeType, "attrs": ["id": Self.tagID], "content": [["type": "text", "text": nodeText]]],
-                    ["type": "text", "text": Self.textAfterNode]
-                ]
-            ]]
+    private func tagParagraph(nodeText: String) -> [String: Any] {
+        [
+            "type": "paragraph",
+            "content": [
+                ["type": "text", "text": Self.textBeforeNode],
+                ["type": Self.tagNodeType, "attrs": ["id": Self.tagID], "content": [["type": "text", "text": nodeText]]],
+                ["type": "text", "text": Self.textAfterNode]
+            ]
         ]
-        return try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: document), encoding: .utf8))
+    }
+
+    private func tagDocument(nodeText: String) throws -> String {
+        try jsonString(["type": "doc", "content": [tagParagraph(nodeText: nodeText)]])
+    }
+
+    private func tableDocument(secondCellText: String = textAfterNode) throws -> String {
+        let cells: [[String: Any]] = [
+            ["type": "table_cell", "content": [tagParagraph(nodeText: Self.nodeText)]],
+            ["type": "table_cell", "content": [["type": "paragraph", "content": [["type": "text", "text": secondCellText]]]]]
+        ]
+        return try jsonString(["type": "doc", "content": [["type": "table", "content": [["type": "table_row", "content": cells]]]]])
+    }
+
+    private func tableConfig() -> String {
+        TableInputTestSchema.tableConfig.replacingOccurrences(
+            of: Self.tableTextNodeSpec,
+            with: Self.tableTextNodeSpec + "," + Self.tagNodeSpec
+        )
+    }
+
+    private func jsonString(_ object: [String: Any]) throws -> String {
+        try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: object), encoding: .utf8))
     }
 
     private func paddedThemeJSON() -> String {

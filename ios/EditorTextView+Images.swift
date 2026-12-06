@@ -123,7 +123,7 @@ extension EditorTextView {
     }
 
     func installExclusiveTapDependencies() {
-        let exclusiveRecognizers = [imageSelectionTapRecognizer, inlineNodePressRecognizer]
+        let exclusiveRecognizers = [imageSelectionTapRecognizer, inlineNodePressRecognizer, inlineNodeSelectionTapRecognizer]
         for view in gestureDependencyViews(startingAt: self) {
             guard let recognizers = view.gestureRecognizers else { continue }
             for recognizer in recognizers {
@@ -229,7 +229,10 @@ extension EditorTextView {
         if gestureRecognizer === inlineNodePressRecognizer {
             return touch.tapCount == 1 && hasPressableInlineNode(at: touch.location(in: self))
         }
-        if gestureRecognizer === inlineNodeSelectionRecognizer {
+        if gestureRecognizer === inlineNodeSelectionTapRecognizer {
+            return isSelectable && hasPressableInlineNode(at: touch.location(in: self))
+        }
+        if gestureRecognizer === inlineNodeSelectionPressRecognizer {
             return isSelectable && inlineNode(at: touch.location(in: self)) != nil
         }
         guard gestureRecognizer === imageSelectionTapRecognizer,
@@ -245,7 +248,9 @@ extension EditorTextView {
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        (gestureRecognizer === caretPlacementTapRecognizer || otherGestureRecognizer === caretPlacementTapRecognizer)
+        let inlineNodeTaps: [UIGestureRecognizer] = [inlineNodePressRecognizer, inlineNodeSelectionTapRecognizer]
+        if inlineNodeTaps.contains(gestureRecognizer), inlineNodeTaps.contains(otherGestureRecognizer) { return true }
+        return (gestureRecognizer === caretPlacementTapRecognizer || otherGestureRecognizer === caretPlacementTapRecognizer)
             && gestureRecognizer !== imageSelectionTapRecognizer
             && otherGestureRecognizer !== imageSelectionTapRecognizer
     }
@@ -261,7 +266,7 @@ extension EditorTextView {
         _ gestureRecognizer: UIGestureRecognizer,
         shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        gestureRecognizer === inlineNodeSelectionRecognizer
+        gestureRecognizer === inlineNodeSelectionPressRecognizer
             && interactions.contains {
                 ($0 as? UITextInteraction)?.gesturesForFailureRequirements.contains(otherGestureRecognizer) == true
             }

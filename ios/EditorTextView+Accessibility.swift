@@ -95,13 +95,17 @@ extension EditorTextView {
     override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
         get {
             let inherited = super.accessibilityCustomActions
-            guard inlineNodePressEnabled, editorLayoutManager.holdsInlineNodeEdges else { return inherited }
-            let pressActions = inlineNodeRanges(touching: selectedRange)
-                .compactMap(inlineNodeHit(forCharacterRange:))
-                .map(inlineNodePressAction)
+            let pressActions = inlineNodePressAccessibilityActions()
             return pressActions.isEmpty ? inherited : (inherited ?? []) + pressActions
         }
         set { super.accessibilityCustomActions = newValue }
+    }
+
+    func inlineNodePressAccessibilityActions() -> [UIAccessibilityCustomAction] {
+        guard inlineNodePressEnabled, editorLayoutManager.holdsInlineNodeEdges else { return [] }
+        return inlineNodeRanges(touching: selectedRange)
+            .compactMap(inlineNodeHit(forCharacterRange:))
+            .map(inlineNodePressAction)
     }
 
     private func inlineNodePressAction(_ hit: EditorInlineNodeHit) -> UIAccessibilityCustomAction {

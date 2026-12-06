@@ -14,7 +14,7 @@ extension NativeEditorExpoView {
         for input in richTextView.textInputs {
             input.onInlineNodePress = { [weak self, weak input] hit in
                 guard let self, let input else { return }
-                self.dispatchInlineNodePress(hit, originatingEditorId: input.editorId)
+                self.dispatchInlineNodePress(hit, from: input)
             }
         }
     }
@@ -23,15 +23,17 @@ extension NativeEditorExpoView {
         richTextView.textInputs.forEach { $0.inlineNodePressEnabled = enabled }
     }
 
-    private func dispatchInlineNodePress(_ hit: EditorInlineNodeHit, originatingEditorId: UInt64) {
+    private func dispatchInlineNodePress(_ hit: EditorInlineNodeHit, from input: EditorTextView) {
+        let originatingEditorId = input.editorId
         guard let adapter = EditorV2Registry.adapter(forLegacyId: originatingEditorId),
+              let documentRevision = Self.inlineNodePressRevision(of: input, adapter: adapter),
               let event = Self.editorScopedEventPayload(
                   [
                       InlineNodePressEventField.nodeType: hit.nodeType,
                       InlineNodePressEventField.docPos: Int(hit.docPos),
                       InlineNodePressEventField.attrsJson: hit.attrsJSON,
                       InlineNodePressEventField.text: hit.text,
-                      InlineNodePressEventField.documentRevision: String(adapter.baseDocumentRevision)
+                      InlineNodePressEventField.documentRevision: String(documentRevision)
                   ],
                   originatingEditorId: originatingEditorId
               )
@@ -41,5 +43,13 @@ extension NativeEditorExpoView {
         } else {
             onInlineNodePress(event)
         }
+    }
+
+    private static func inlineNodePressRevision(of input: EditorTextView, adapter: EditorV2Adapter) -> UInt64? {
+        guard let binding = input.tableCellPositionMap?.binding else { return adapter.baseDocumentRevision }
+        guard adapter.baseDocumentRevision == binding.documentRevision,
+              adapter.positionEpoch == binding.positionEpoch
+        else { return nil }
+        return binding.documentRevision
     }
 }

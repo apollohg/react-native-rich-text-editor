@@ -230,15 +230,26 @@ final class PositionBridge {
 
     static func selectionOutsideInlineNodes(_ selection: NSRange, previous: NSRange?, in text: NSAttributedString) -> NSRange {
         guard selection.length > 0 else {
-            guard let node = inlineNodeRange(strictlyContaining: selection.location, in: text) else { return selection }
-            let leavesForward = previous?.length == 0 && previous?.location == node.location
-            let leavesBackward = previous?.length == 0 && previous?.location == NSMaxRange(node)
-            let caret = leavesForward ? NSMaxRange(node) : leavesBackward ? node.location : nearerInlineNodeSide(of: node, to: selection.location)
+            let caret = boundaryOutsideInlineNode(selection.location, previous: previous?.length == 0 ? previous?.location : nil, in: text) {
+                nearerInlineNodeSide(of: $0, to: selection.location)
+            }
             return NSRange(location: caret, length: 0)
         }
-        let start = inlineNodeRange(strictlyContaining: selection.location, in: text)?.location ?? selection.location
-        let end = inlineNodeRange(strictlyContaining: NSMaxRange(selection), in: text).map(NSMaxRange) ?? NSMaxRange(selection)
-        return NSRange(location: start, length: end - start)
+        let start = boundaryOutsideInlineNode(selection.location, previous: previous?.location, in: text) { $0.location }
+        let end = boundaryOutsideInlineNode(NSMaxRange(selection), previous: previous.map(NSMaxRange), in: text) { NSMaxRange($0) }
+        return NSRange(location: min(start, end), length: abs(end - start))
+    }
+
+    private static func boundaryOutsideInlineNode(
+        _ boundary: Int,
+        previous: Int?,
+        in text: NSAttributedString,
+        otherwise side: (NSRange) -> Int
+    ) -> Int {
+        guard let node = inlineNodeRange(strictlyContaining: boundary, in: text) else { return boundary }
+        if previous == node.location { return NSMaxRange(node) }
+        if previous == NSMaxRange(node) { return node.location }
+        return side(node)
     }
 
     // MARK: - UITextRange <-> Scalar Range

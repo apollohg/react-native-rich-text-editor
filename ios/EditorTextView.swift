@@ -14,6 +14,7 @@ import UIKit
 /// synchronous.
 class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegate, UITextDropDelegate {
     static let emptyBlockPlaceholderScalar = UnicodeScalar(0x200B)!
+    static let inlineNodeSelectionTapCount = 2
 
     lazy var internalTextViewDelegate = EditorTextViewInternalDelegate(editor: self)
     var imageLoadOwner: RenderImageLoadOwner?
@@ -247,8 +248,17 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         recognizer.delegate = self
         return recognizer
     }()
-    lazy var inlineNodeSelectionRecognizer: UILongPressGestureRecognizer = {
-        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleInlineNodeSelectionPress(_:)))
+    lazy var inlineNodeSelectionTapRecognizer: UITapGestureRecognizer = {
+        let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleInlineNodeSelectionGesture(_:)))
+        recognizer.numberOfTapsRequired = Self.inlineNodeSelectionTapCount
+        recognizer.cancelsTouchesInView = true
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        return recognizer
+    }()
+    lazy var inlineNodeSelectionPressRecognizer: UILongPressGestureRecognizer = {
+        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleInlineNodeSelectionGesture(_:)))
         recognizer.delegate = self
         return recognizer
     }()
@@ -395,7 +405,8 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         addGestureRecognizer(caretPlacementTapRecognizer)
         addGestureRecognizer(imageSelectionTapRecognizer)
         addGestureRecognizer(inlineNodePressRecognizer)
-        addGestureRecognizer(inlineNodeSelectionRecognizer)
+        addGestureRecognizer(inlineNodeSelectionTapRecognizer)
+        addGestureRecognizer(inlineNodeSelectionPressRecognizer)
         installExclusiveTapDependencies()
         installTextInteractionDelegates()
 

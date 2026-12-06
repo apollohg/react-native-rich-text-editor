@@ -59,27 +59,17 @@ extension EditorTextView {
 
     @objc
     func handleInlineNodePressTap(_ recognizer: UITapGestureRecognizer) {
-        guard recognizer.state == .ended else { return }
-        pressInlineNode(at: recognizer.location(in: self))
-    }
-
-    @discardableResult
-    func pressInlineNode(at point: CGPoint) -> Bool {
-        guard inlineNodePressEnabled, let hit = inlineNode(at: point) else { return false }
+        guard recognizer.state == .ended, inlineNodePressEnabled,
+              let hit = inlineNode(at: recognizer.location(in: self))
+        else { return }
         onInlineNodePress?(hit)
-        return true
     }
 
     @objc
-    func handleInlineNodeSelectionPress(_ recognizer: UILongPressGestureRecognizer) {
-        guard recognizer.state == .began else { return }
-        selectInlineNode(at: recognizer.location(in: self))
-    }
-
-    @discardableResult
-    func selectInlineNode(at point: CGPoint) -> Bool {
-        guard let hit = inlineNode(at: point) else { return false }
-        return selectCharacterRange(hit.characterRange)
+    func handleInlineNodeSelectionGesture(_ recognizer: UIGestureRecognizer) {
+        let recognizedState: UIGestureRecognizer.State = recognizer is UITapGestureRecognizer ? .ended : .began
+        guard recognizer.state == recognizedState, let hit = inlineNode(at: recognizer.location(in: self)) else { return }
+        selectCharacterRange(hit.characterRange)
     }
 
     func caretOffsetOutsideInlineNode(_ offset: Int, at point: CGPoint) -> Int {
@@ -93,8 +83,17 @@ extension EditorTextView {
 
     func moveSelectionOutOfInlineNodes() {
         guard editorLayoutManager.holdsInlineNodeEdges, let selection = selectedUtf16Range() else { return }
-        let moved = PositionBridge.selectionOutsideInlineNodes(selection, previous: lastAuthorizedSelectedUtf16Range, in: textStorage)
-        if moved != selection { selectedRange = moved }
+        let previous = lastAuthorizedSelectedUtf16Range
+        let moved = PositionBridge.selectionOutsideInlineNodes(selection, previous: previous, in: textStorage)
+        if moved != selection {
+            let keepsBackwardAnchor = lastAuthorizedSelectionIsBackward && moved.length > 0
+                && NSMaxRange(selection) == previous.map(NSMaxRange)
+            selectedRange = moved
+            if keepsBackwardAnchor, let scalars = scalarRange(forUtf16Range: moved) {
+                logicalSelectionScalarRange = (anchor: scalars.to, head: scalars.from)
+                logicalSelectionUtf16Range = moved
+            }
+        }
         refreshTypingAttributesForSelection()
     }
 

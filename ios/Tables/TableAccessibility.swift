@@ -478,7 +478,7 @@ final class TableCellInputTextView: EditorTextView, UIAccessibilityContainerData
     }
 
     override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
-        get { tableAccessibilityCell.map { $0.actions() } ?? super.accessibilityCustomActions }
+        get { tableAccessibilityCell.map { $0.actions() + inlineNodePressAccessibilityActions() } ?? super.accessibilityCustomActions }
         set { super.accessibilityCustomActions = newValue }
     }
 
