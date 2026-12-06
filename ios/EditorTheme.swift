@@ -410,6 +410,7 @@ struct EditorTheme {
     var fontScale = EditorTheme.unscaledFontScale
     var styleSheet: EditorStyleSheet?
     var styleSheetMentionOverrides: [String: Any]?
+    var inlineNodes: [String: [String: Any]] = [:]
     var text: EditorTextStyle?
     var paragraph: EditorTextStyle?
     var blockquote: EditorBlockquoteTheme?
@@ -457,6 +458,7 @@ struct EditorTheme {
             let styles = dictionary["styles"] as? [String: [String: Any]] ?? [:]
             self.init(legacyDictionary: Self.legacyProjection(styles: styles, root: dictionary))
             styleSheet = EditorStyleSheet(styles: styles, rules: EditorStyleSheet.decodeRules(dictionary["rules"]))
+            inlineNodes = dictionary["inlineNodes"] as? [String: [String: Any]] ?? [:]
             styleSheetMentionOverrides = dictionary["mentions"] as? [String: Any]
             return
         }

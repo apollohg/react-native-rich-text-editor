@@ -242,6 +242,17 @@ extension EditorV2Adapter {
                 return false
             }
             return object["mentionTheme"].map(isValidMentionTheme) ?? true
+        case RenderBridge.inlineNodeStartElementType:
+            guard hasOnlyKeys(object, ["type", "nodeType", "docPos", "attrs", "text"]),
+                  object["nodeType"] is String,
+                  uint32Field(object, "docPos") != nil,
+                  object["text"] is String
+            else {
+                return false
+            }
+            return object["attrs"].map { $0 is [String: Any] } ?? true
+        case RenderBridge.inlineNodeEndElementType:
+            return Set(object.keys) == ["type", "text"] && object["text"] is String
         case "opaqueBlockAtom":
             guard hasOnlyKeys(object, ["type", "nodeType", "label", "docPos", "attrs"]),
                   object["nodeType"] is String,

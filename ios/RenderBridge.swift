@@ -210,8 +210,11 @@ final class RenderBridge {
                     values.append(attrs)
                 }
                 result.append(["type": "textRun", "text": text, "marks": values])
-            case let .inlineNodeStart(_, _, _, text), let .inlineNodeEnd(text):
-                result.append(["type": "textRun", "text": text, "marks": [[String: Any]]()])
+            case let .inlineNodeStart(nodeType, docPos, attrsJson, text):
+                guard let attrs = object(attrsJson), let position = UInt32(exactly: UInt64(cellDocStart) + UInt64(docPos)) else { return nil }
+                result.append(["type": inlineNodeStartElementType, "nodeType": nodeType, "docPos": position, "attrs": attrs, "text": text])
+            case let .inlineNodeEnd(text):
+                result.append(["type": inlineNodeEndElementType, "text": text])
             case let .inlineAtom(nodeType, docPos, attrsJson, label), let .blockAtom(nodeType, docPos, attrsJson, label):
                 guard let attrs = object(attrsJson), let position = UInt32(exactly: UInt64(cellDocStart) + UInt64(docPos)) else { return nil }
                 let type: String
@@ -276,6 +279,82 @@ final class RenderBridge {
         var atomOccurrences: [String: Int] = [:]
         var resolvedBlockTextStyles: [[String]: ResolvedBlockTextStyle] = [:]
         var fontEnvironmentRevision = ViewerFontEnvironment.shared.revision
+        var inlineNodeOrdinal = 0
+        var activeInlineNode: EditorInlineNodeRenderedBox?
+
+        func textRunAttributes(_ marks: [Any], inlineNode: EditorInlineNodeRenderedBox?) -> [NSAttributedString.Key: Any] {
+            let isCodeBlock = blockStack.last?.nodeType == "codeBlock"
+            let blockFont: UIFont
+            let blockColor: UIColor
+            let blockTextStyle: EditorTextStyle?
+            if let sheet = theme?.styleSheet {
+                let currentFontRevision = ViewerFontEnvironment.shared.revision
+                if currentFontRevision != fontEnvironmentRevision {
+                    resolvedBlockTextStyles.removeAll(keepingCapacity: true)
+                    fontEnvironmentRevision = currentFontRevision
+                }
+                let ancestry = blockStack.map(\.nodeType)
+                let resolved: ResolvedBlockTextStyle
+                if let cached = resolvedBlockTextStyles[ancestry] {
+                    resolved = cached
+                } else {
+                    let style = sheet.textStyle(blockStack.last?.nodeType ?? "paragraph",
+                        ancestors: blockStack.dropLast().map(\.nodeType))
+                    resolved = ResolvedBlockTextStyle(style: style,
+                        font: resolvedFont(for: blockStack, baseFont: baseFont,
+                            theme: theme, blockTextStyle: style),
+                        color: style.color ?? textColor)
+                    resolvedBlockTextStyles[ancestry] = resolved
+                }
+                blockFont = resolved.font
+                blockColor = resolved.color
+                blockTextStyle = resolved.style
+            } else {
+                blockFont = resolvedFont(for: blockStack, baseFont: baseFont, theme: theme)
+                blockColor = resolvedTextColor(for: blockStack, textColor: textColor, theme: theme)
+                blockTextStyle = nil
+            }
+            var baseAttrs = attributesForMarks(
+                marks,
+                baseFont: blockFont,
+                textColor: blockColor,
+                theme: theme
+            )
+            if let sheet = theme?.styleSheet {
+                var base = defaultAttributes(baseFont: blockFont, textColor: blockColor)
+                EditorStyleSheet.applyText(sheet.textValues(blockStack.last?.nodeType ?? "paragraph", ancestors: blockStack.dropLast().map(\.nodeType)), to: &base, scale: EditorTheme.fontScale(of: theme))
+                if let inlineNode {
+                    EditorStyleSheet.applyText(inlineNode.typography, to: &base, scale: EditorTheme.fontScale(of: theme))
+                }
+                baseAttrs = sheet.inlineAttributes(marks, base: base, scale: EditorTheme.fontScale(of: theme), ancestors: blockStack.map(\.nodeType))
+                EditorStyleSheet.applyMarkAppearance(marks, to: &baseAttrs, bareHighlightColor: nil)
+            }
+            if isCodeBlock {
+                // Preserve explicit code families through the final monospace fallback.
+                let resolvedFont = baseAttrs[.font] as? UIFont ?? blockFont
+                let markTraits = resolvedFont.fontDescriptor.symbolicTraits
+                    .intersection([.traitBold, .traitItalic])
+                let codeValues = theme?.styleSheet?.resolvedValues("codeBlock", ancestors: blockStack.dropLast().map(\.nodeType))
+                let themedFamily = (codeValues?["fontFamily"] as? String) ?? theme?.codeBlock?.text?.fontFamily
+                let hasInlineFamily = theme?.styleSheet?.hasInlineFontRule(marks, ancestors: blockStack.map(\.nodeType)) == true
+                baseAttrs[.font] = ViewerFontEnvironment.shared.resolveFont(
+                    family: themedFamily != nil || hasInlineFamily ? nil : "monospace",
+                    size: resolvedFont.pointSize,
+                    fallback: resolvedFont,
+                    additionalTraits: markTraits,
+                    semanticGeneration: "legacy-editor-theme"
+                )
+            }
+            var attrs = applyBlockStyle(
+                to: baseAttrs,
+                blockStack: blockStack,
+                theme: theme,
+                blockBaseFont: blockFont,
+                blockTextStyle: blockTextStyle
+            )
+            if let inlineNode { applyInlineNode(inlineNode, to: &attrs) }
+            return attrs
+        }
 
         for (elementIndex, element) in elements.enumerated() {
             guard let type = element["type"] as? String else { continue }
@@ -317,72 +396,7 @@ final class RenderBridge {
             case "textRun":
                 let text = element["text"] as? String ?? ""
                 let marks = element["marks"] as? [Any] ?? []
-                let isCodeBlock = blockStack.last?.nodeType == "codeBlock"
-                let blockFont: UIFont
-                let blockColor: UIColor
-                let blockTextStyle: EditorTextStyle?
-                if let sheet = theme?.styleSheet {
-                    let currentFontRevision = ViewerFontEnvironment.shared.revision
-                    if currentFontRevision != fontEnvironmentRevision {
-                        resolvedBlockTextStyles.removeAll(keepingCapacity: true)
-                        fontEnvironmentRevision = currentFontRevision
-                    }
-                    let ancestry = blockStack.map(\.nodeType)
-                    let resolved: ResolvedBlockTextStyle
-                    if let cached = resolvedBlockTextStyles[ancestry] {
-                        resolved = cached
-                    } else {
-                        let style = sheet.textStyle(blockStack.last?.nodeType ?? "paragraph",
-                            ancestors: blockStack.dropLast().map(\.nodeType))
-                        resolved = ResolvedBlockTextStyle(style: style,
-                            font: resolvedFont(for: blockStack, baseFont: baseFont,
-                                theme: theme, blockTextStyle: style),
-                            color: style.color ?? textColor)
-                        resolvedBlockTextStyles[ancestry] = resolved
-                    }
-                    blockFont = resolved.font
-                    blockColor = resolved.color
-                    blockTextStyle = resolved.style
-                } else {
-                    blockFont = resolvedFont(for: blockStack, baseFont: baseFont, theme: theme)
-                    blockColor = resolvedTextColor(for: blockStack, textColor: textColor, theme: theme)
-                    blockTextStyle = nil
-                }
-                var baseAttrs = attributesForMarks(
-                    marks,
-                    baseFont: blockFont,
-                    textColor: blockColor,
-                    theme: theme
-                )
-                if let sheet = theme?.styleSheet {
-                    var base = defaultAttributes(baseFont: blockFont, textColor: blockColor)
-                    EditorStyleSheet.applyText(sheet.textValues(blockStack.last?.nodeType ?? "paragraph", ancestors: blockStack.dropLast().map(\.nodeType)), to: &base, scale: EditorTheme.fontScale(of: theme))
-                    baseAttrs = sheet.inlineAttributes(marks, base: base, scale: EditorTheme.fontScale(of: theme), ancestors: blockStack.map(\.nodeType))
-                    EditorStyleSheet.applyMarkAppearance(marks, to: &baseAttrs, bareHighlightColor: nil)
-                }
-                if isCodeBlock {
-                    // Preserve explicit code families through the final monospace fallback.
-                    let resolvedFont = baseAttrs[.font] as? UIFont ?? blockFont
-                    let markTraits = resolvedFont.fontDescriptor.symbolicTraits
-                        .intersection([.traitBold, .traitItalic])
-                    let codeValues = theme?.styleSheet?.resolvedValues("codeBlock", ancestors: blockStack.dropLast().map(\.nodeType))
-                    let themedFamily = (codeValues?["fontFamily"] as? String) ?? theme?.codeBlock?.text?.fontFamily
-                    let hasInlineFamily = theme?.styleSheet?.hasInlineFontRule(marks, ancestors: blockStack.map(\.nodeType)) == true
-                    baseAttrs[.font] = ViewerFontEnvironment.shared.resolveFont(
-                        family: themedFamily != nil || hasInlineFamily ? nil : "monospace",
-                        size: resolvedFont.pointSize,
-                        fallback: resolvedFont,
-                        additionalTraits: markTraits,
-                        semanticGeneration: "legacy-editor-theme"
-                    )
-                }
-                let attrs = applyBlockStyle(
-                    to: baseAttrs,
-                    blockStack: blockStack,
-                    theme: theme,
-                    blockBaseFont: blockFont,
-                    blockTextStyle: blockTextStyle
-                )
+                let attrs = textRunAttributes(marks, inlineNode: activeInlineNode)
                 let attributedText = NSAttributedString(string: text, attributes: attrs)
                 result.append(
                     attributedStringApplyingLeadingTopLevelChildIndexIfNeeded(
@@ -399,7 +413,7 @@ final class RenderBridge {
                 if EditorNodeTypes.isHardBreak(nodeType) {
                     overrideTrailingParagraphSpacing(in: result, paragraphSpacing: 0)
                 }
-                let attrStr = attributedStringForVoidInline(
+                var attrStr = attributedStringForVoidInline(
                     nodeType: nodeType,
                     docPos: docPos,
                     attrs: attrs,
@@ -409,6 +423,11 @@ final class RenderBridge {
                     topLevelChildIndex: topLevelChildIndex,
                     theme: theme
                 )
+                if let activeInlineNode {
+                    let boxed = NSMutableAttributedString(attributedString: attrStr)
+                    boxed.addAttribute(editorInlineNodeBoxAttribute, value: activeInlineNode, range: NSRange(location: 0, length: boxed.length))
+                    attrStr = boxed
+                }
                 result.append(
                     attributedStringApplyingLeadingTopLevelChildIndexIfNeeded(
                         attrStr,
@@ -508,6 +527,32 @@ final class RenderBridge {
                     )
                 )
 
+            case inlineNodeStartElementType:
+                guard let docPos = jsonUInt32(element["docPos"]) else { continue }
+                let node = inlineNodeRenderedBox(for: element, ordinal: inlineNodeOrdinal, theme: theme)
+                inlineNodeOrdinal += 1
+                activeInlineNode = node
+                result.append(
+                    attributedStringApplyingLeadingTopLevelChildIndexIfNeeded(
+                        inlineNodeEdge(.start, text: element["text"] as? String ?? "", docPos: docPos, node: node,
+                            attributes: textRunAttributes([], inlineNode: node)),
+                        topLevelChildIndex: topLevelChildIndex,
+                        resultIsEmpty: result.length == 0
+                    )
+                )
+
+            case inlineNodeEndElementType:
+                guard let node = activeInlineNode else { continue }
+                activeInlineNode = nil
+                result.append(
+                    attributedStringApplyingLeadingTopLevelChildIndexIfNeeded(
+                        inlineNodeEdge(.end, text: element["text"] as? String ?? "", docPos: nil, node: node,
+                            attributes: textRunAttributes([], inlineNode: node)),
+                        topLevelChildIndex: topLevelChildIndex,
+                        resultIsEmpty: result.length == 0
+                    )
+                )
+
             case "opaqueBlockAtom":
                 let nodeType = element["nodeType"] as? String ?? ""
                 let label = element["label"] as? String ?? "?"
@@ -542,6 +587,7 @@ final class RenderBridge {
                 result.append(attrStr)
 
             case "blockStart":
+                inlineNodeOrdinal = 0
                 let nodeType = element["nodeType"] as? String ?? ""
                 let depth = jsonUInt8(element["depth"])
                 let listContext = element["listContext"] as? [String: Any]

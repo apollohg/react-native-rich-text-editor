@@ -464,3 +464,52 @@ extension EditorV2AdapterTests {
         XCTAssertTrue((paragraph["attrs"] as? [String: Any])?["textAlign"] == nil || (paragraph["attrs"] as? [String: Any])?["textAlign"] is NSNull)
     }
 }
+
+extension EditorV2AdapterTests {
+    private static let inlineNodeStartIndex = 2
+    private static let inlineNodeEndIndex = 4
+    private static let inlineNodeStartElement: [String: Any] = [
+        "type": "inlineNodeStart",
+        "nodeType": "tag",
+        "docPos": 3,
+        "attrs": ["id": 7],
+        "text": InlineNodeEdgeWrapTests.startEdge
+    ]
+    private static let inlineNodeEndElement: [String: Any] = ["type": "inlineNodeEnd", "text": InlineNodeEdgeWrapTests.endEdge]
+    private static let inlineNodeBlock: [[String: Any]] = [
+        ["type": "blockStart", "nodeType": "paragraph", "depth": 0],
+        ["type": "textRun", "text": "ab", "marks": []],
+        inlineNodeStartElement,
+        ["type": "textRun", "text": "xy", "marks": []],
+        inlineNodeEndElement,
+        ["type": "textRun", "text": "cd", "marks": []],
+        ["type": "blockEnd"]
+    ]
+
+    func testValidatorAcceptsInlineNodeElements() {
+        var withoutAttrs = Self.inlineNodeBlock
+        withoutAttrs[Self.inlineNodeStartIndex] = Self.inlineNodeStartElement.filter { $0.key != "attrs" }
+
+        XCTAssertTrue(EditorV2Adapter.validSemanticRenderElements(Self.inlineNodeBlock))
+        XCTAssertTrue(EditorV2Adapter.validSemanticRenderElements(withoutAttrs), "attrs are omitted when empty")
+    }
+
+    func testValidatorRejectsMalformedInlineNodeElements() {
+        func block(replacing index: Int, with element: [String: Any]) -> [[String: Any]] {
+            var block = Self.inlineNodeBlock
+            block[index] = element
+            return block
+        }
+        let malformed: [(name: String, block: [[String: Any]])] = [
+            ("start without text", block(replacing: Self.inlineNodeStartIndex, with: Self.inlineNodeStartElement.filter { $0.key != "text" })),
+            ("start with negative docPos", block(replacing: Self.inlineNodeStartIndex, with: Self.inlineNodeStartElement.merging(["docPos": -1]) { _, new in new })),
+            ("start with array attrs", block(replacing: Self.inlineNodeStartIndex, with: Self.inlineNodeStartElement.merging(["attrs": [Any]()]) { _, new in new })),
+            ("start with extra label key", block(replacing: Self.inlineNodeStartIndex, with: Self.inlineNodeStartElement.merging(["label": "tag"]) { _, new in new })),
+            ("end with extra nodeType key", block(replacing: Self.inlineNodeEndIndex, with: Self.inlineNodeEndElement.merging(["nodeType": "tag"]) { _, new in new })),
+            ("end without text", block(replacing: Self.inlineNodeEndIndex, with: Self.inlineNodeEndElement.filter { $0.key != "text" }))
+        ]
+        for (name, block) in malformed {
+            XCTAssertFalse(EditorV2Adapter.validSemanticRenderElements(block), "\(name): \(block)")
+        }
+    }
+}
