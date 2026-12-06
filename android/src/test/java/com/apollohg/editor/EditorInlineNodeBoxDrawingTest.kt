@@ -59,6 +59,10 @@ internal class EditorInlineNodeBoxDrawingTest {
         const val ARABIC_BEFORE = "\u0628\u062A "
         const val ARABIC_NODE_TEXT = "\u0633\u064A\u0646"
         const val ARABIC_AFTER = " \u062F\u0631"
+        const val ARABIC_LETTERS_BEFORE = "\u0628\u062A"
+        const val MIXED_DIRECTION_BEFORE = "$TEXT_BEFORE_NODE$WORD_SEPARATOR$ARABIC_LETTERS_BEFORE"
+        const val MIXED_DIRECTION_AFTER = "$WORD_SEPARATOR$TEXT_AFTER_NODE"
+        const val LAYOUT_ORIGIN_X_PX = 0f
         const val ARABIC_WRAPPING_NODE_TEXT =
             "$ARABIC_NODE_TEXT$WORD_SEPARATOR$ARABIC_NODE_TEXT$WORD_SEPARATOR$ARABIC_NODE_TEXT"
         const val SECOND_NODE_DOC_POS = 7
@@ -324,6 +328,30 @@ internal class EditorInlineNodeBoxDrawingTest {
                 node.layout.getPrimaryHorizontal(node.end),
                 piece.bounds.left,
                 GEOMETRY_TOLERANCE_PX
+            )
+        }
+    }
+
+    @Test
+    fun `mixed direction node box covers only the node`() {
+        val text = render(
+            paragraph(
+                textRun(MIXED_DIRECTION_BEFORE),
+                *inlineNode(textRun(ARABIC_NODE_TEXT)),
+                textRun(MIXED_DIRECTION_AFTER)
+            )
+        )
+        for (path in InlineNodeLayoutPath.EDITOR_PATHS) {
+            val node = nodeLayout(path, text, LAYOUT_WIDTH_PX)
+
+            assertLeftToRightNodeBoxCoversOnlyItsNode(
+                node.layout,
+                node.start,
+                node.end,
+                node.start - ARABIC_LETTERS_BEFORE.length,
+                node.pieces,
+                LAYOUT_ORIGIN_X_PX,
+                node.describe()
             )
         }
     }

@@ -14,6 +14,7 @@ import android.view.View
 import com.apollohg.editor.viewer.PreparedProseTheme
 import com.apollohg.editor.viewer.PreparedTextPaint
 import com.apollohg.editor.viewer.StaticLayoutAndroidProseLayoutEngine
+import com.apollohg.editor.viewer.selectionRectsForLine
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -21,13 +22,14 @@ import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.robolectric.RuntimeEnvironment
 
-internal const val START_EDGE = "\uFFFC\u2060"
-internal const val END_EDGE = "\u2060\uFFFC"
+internal const val START_EDGE = "\uFFFC\u2068\u2060"
+internal const val END_EDGE = "\u2060\u2069\uFFFC"
 
 private const val FONT_SIZE_DP = 17f
 private const val EDGE_WIDTH_DP = 4f
@@ -381,6 +383,59 @@ internal fun assertEdgeSpanLeavesFontMetricsOfItsLineUnchanged(paths: List<Inlin
             assertEquals("descent. $context", plain.getLineDescent(0), layout.getLineDescent(0))
         }
     }
+}
+
+internal fun assertLeftToRightNodeBoxCoversOnlyItsNode(
+    layout: Layout,
+    nodeStart: Int,
+    nodeEnd: Int,
+    precedingTextStart: Int,
+    pieces: List<EditorInlineNodeBoxPiece>,
+    layoutX: Float,
+    context: String
+) {
+    val text = layout.text as Spanned
+    val line = layout.getLineForOffset(nodeStart)
+    fun rects(start: Int, end: Int) = selectionRectsForLine(layout, start, end, line, layout.width)
+    fun edgeRects(side: EditorInlineNodeEdgeSpan.Side) =
+        text.getSpans(nodeStart, nodeEnd, EditorInlineNodeEdgeSpan::class.java)
+            .single { it.side == side }
+            .let { rects(text.getSpanStart(it), text.getSpanEnd(it)) }
+    val preceding = rects(precedingTextStart, nodeStart)
+    val startEdgeLeft = layoutX + edgeRects(EditorInlineNodeEdgeSpan.Side.START).minOf { it.left }
+    val endEdgeRight = layoutX + edgeRects(EditorInlineNodeEdgeSpan.Side.END).maxOf { it.right }
+    val nodeAdvance = rects(nodeStart, nodeEnd).sumOf { it.width().toDouble() }.toFloat()
+    val precedingLeft = layoutX + preceding.minOf { it.left }
+    val precedingRight = layoutX + preceding.maxOf { it.right }
+    val detail = "text before node [$precedingLeft, $precedingRight] start edge left " +
+        "$startEdgeLeft end edge right $endEdgeRight node advance $nodeAdvance. $context"
+
+    assertEquals(detail, 1, pieces.size)
+    val piece = pieces.single()
+    assertFalse(detail, piece.isRightToLeft)
+    assertTrue(
+        "the box covers none of the text before the node. $detail",
+        minOf(piece.bounds.right, precedingRight) - maxOf(piece.bounds.left, precedingLeft) <=
+            GEOMETRY_TOLERANCE_PX
+    )
+    assertEquals(
+        "the box spans only its edges and text. $detail",
+        nodeAdvance,
+        piece.bounds.width(),
+        GEOMETRY_TOLERANCE_PX
+    )
+    assertEquals(
+        "the start edge is on the start cap side. $detail",
+        startEdgeLeft,
+        piece.bounds.left,
+        GEOMETRY_TOLERANCE_PX
+    )
+    assertEquals(
+        "the end edge is on the end cap side. $detail",
+        endEdgeRight,
+        piece.bounds.right,
+        GEOMETRY_TOLERANCE_PX
+    )
 }
 
 private class InlineNodeText(val before: String, val node: String, val after: String)

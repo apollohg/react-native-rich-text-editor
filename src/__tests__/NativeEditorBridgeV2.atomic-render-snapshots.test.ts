@@ -12,8 +12,8 @@ import {
     catchThrown,
 } from './helpers/NativeEditorBridgeV2Fixture';
 
-const INLINE_NODE_START_EDGE_TEXT = '\uFFFC\u2060';
-const INLINE_NODE_END_EDGE_TEXT = '\u2060\uFFFC';
+const INLINE_NODE_START_EDGE_TEXT = '\uFFFC\u2068\u2060';
+const INLINE_NODE_END_EDGE_TEXT = '\u2060\u2069\uFFFC';
 const INLINE_NODE_START_INDEX = 2;
 const INLINE_NODE_END_INDEX = 4;
 const INLINE_NODE_START = {

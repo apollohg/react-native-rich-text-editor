@@ -29,6 +29,8 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
     private static let arabicTextBeforeNode = "\u{0627}\u{0628}"
     private static let arabicNodeText = "\u{0645}\u{0631}\u{062D}\u{0628}\u{0627}"
     private static let arabicTextAfterNode = "\u{062C}\u{062F}"
+    private static let mixedDirectionTextBeforeNode = textBeforeNode + wordSeparator + arabicTextBeforeNode
+    private static let mixedDirectionTextAfterNode = wordSeparator + textAfterNode
     private static let solidNodeText = "\u{2588}\u{2588}"
     private static let paddingLeft: CGFloat = 5
     private static let paddingRight: CGFloat = 7
@@ -129,6 +131,30 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
         XCTAssertTrue(piece.hasStartCap && piece.hasEndCap, context)
         XCTAssertEqual(piece.rect.maxX, glyphBounds(of: startEdge(of: node), in: textView).maxX, accuracy: Self.geometryTolerance, "start edge on the right. \(context)")
         XCTAssertEqual(piece.rect.minX, glyphBounds(of: endEdge(of: node), in: textView).minX, accuracy: Self.geometryTolerance, "end edge on the left. \(context)")
+    }
+
+    func testMixedDirectionNodeBoxCoversOnlyTheNode() throws {
+        let textView = try editor(Self.mixedDirectionDocument(), style: [:], textWidth: Self.wideTextWidth)
+        let node = try onlyNodeRange(in: textView)
+        let pieces = textView.editorLayoutManager.inlineNodeBoxPieces(forCharacterRange: node)
+        let arabicBeforeNodeLength = (Self.arabicTextBeforeNode as NSString).length
+        let preceding = glyphBounds(of: NSRange(location: node.location - arabicBeforeNodeLength, length: arabicBeforeNodeLength), in: textView)
+        let nodeText = glyphBounds(of: NSRange(location: NSMaxRange(startEdge(of: node)), length: (Self.arabicNodeText as NSString).length), in: textView)
+        let startGlyph = EditorInlineNodeEdgeTypesetting.firstGlyphRange(in: textView.textStorage, edgeRange: startEdge(of: node))
+        let start = glyphBounds(of: startGlyph, in: textView)
+        let context = "text before node \(preceding) node text \(nodeText) start edge \(start). \(describe(pieces, node: node, in: textView))"
+
+        XCTAssertEqual(pieces.count, 1, context)
+        let piece = try XCTUnwrap(pieces.first, context)
+        XCTAssertFalse(piece.isRightToLeft, context)
+        XCTAssertLessThanOrEqual(
+            min(piece.rect.maxX, preceding.maxX) - max(piece.rect.minX, preceding.minX),
+            Self.geometryTolerance,
+            "the box covers none of the text before the node. \(context)"
+        )
+        XCTAssertEqual(piece.rect.width, nodeText.width + 2 * Self.defaultEdgeWidth, accuracy: Self.geometryTolerance, "the box spans only its edges and text. \(context)")
+        XCTAssertEqual(piece.rect.minX, start.minX, accuracy: Self.geometryTolerance, "the start edge is on the start cap side. \(context)")
+        XCTAssertEqual(piece.rect.maxX - nodeText.maxX, Self.defaultEdgeWidth, accuracy: Self.geometryTolerance, "the end edge pads the end cap side. \(context)")
     }
 
     func testEdgesReserveThePaddingOfTheSideTheyLandOn() throws {
@@ -447,6 +473,14 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
             [RenderBridgeTests.textRun(arabicTextBeforeNode)]
                 + RenderBridgeTests.inlineNode([RenderBridgeTests.textRun(arabicNodeText)])
                 + [RenderBridgeTests.textRun(arabicTextAfterNode)]
+        )
+    }
+
+    private static func mixedDirectionDocument() -> [[String: Any]] {
+        RenderBridgeTests.paragraph(
+            [RenderBridgeTests.textRun(mixedDirectionTextBeforeNode)]
+                + RenderBridgeTests.inlineNode([RenderBridgeTests.textRun(arabicNodeText)])
+                + [RenderBridgeTests.textRun(mixedDirectionTextAfterNode)]
         )
     }
 

@@ -21,6 +21,7 @@ import com.apollohg.editor.ProseViewerInteractionListenerAdapter
 import com.apollohg.editor.ProseViewerSource
 import com.apollohg.editor.ProseViewerView
 import com.apollohg.editor.START_EDGE
+import com.apollohg.editor.assertLeftToRightNodeBoxCoversOnlyItsNode
 import com.apollohg.editor.tables.TableSurfaceCell
 import com.apollohg.editor.tables.ViewerTablePresentation
 import com.apollohg.editor.tables.ViewerTablePresentationOwner
@@ -64,8 +65,11 @@ private const val THREE_LINE_NODE_LENGTH = 50
 private const val ARABIC_BEFORE = "بت "
 private const val ARABIC_NODE_WORD = "سين"
 private const val ARABIC_AFTER = " در"
+private const val ARABIC_LETTERS_BEFORE = "بت"
 private const val ARABIC_WORD_COUNT = 6
 private const val WORD_SEPARATOR = " "
+private const val MIXED_DIRECTION_BEFORE = "$TEXT_BEFORE_NODE$WORD_SEPARATOR$ARABIC_LETTERS_BEFORE"
+private const val MIXED_DIRECTION_AFTER = "$WORD_SEPARATOR$TEXT_AFTER_NODE"
 private const val VIEWER_DENSITY = 3f
 private const val WIDE_WIDTH_PX = 1_200
 private const val DEFAULT_EDGE_WIDTH_DP = 4f
@@ -279,6 +283,21 @@ internal class PreparedInlineNodeTest {
             wrapped.x(wrapped.start),
             first.bounds.right,
             GEOMETRY_TOLERANCE_PX
+        )
+    }
+
+    @Test
+    fun `viewer mixed direction node box covers only the node`() {
+        val laidOut = NodeLayout(prepare(compile(mixedDirectionParagraph()), WIDE_WIDTH_PX))
+
+        assertLeftToRightNodeBoxCoversOnlyItsNode(
+            laidOut.staticLayout,
+            laidOut.start,
+            laidOut.end,
+            laidOut.start - ARABIC_LETTERS_BEFORE.length,
+            laidOut.pieces,
+            laidOut.text.layoutX.toFloat(),
+            laidOut.describe()
         )
     }
 
@@ -785,6 +804,12 @@ internal class PreparedInlineNodeTest {
 
     private fun arabicParagraph(nodeText: String): JSONObject =
         paragraph(text(ARABIC_BEFORE), tag(nodeText), text(ARABIC_AFTER))
+
+    private fun mixedDirectionParagraph(): JSONObject = paragraph(
+        text(MIXED_DIRECTION_BEFORE),
+        tag(ARABIC_NODE_WORD),
+        text(MIXED_DIRECTION_AFTER)
+    )
 
     private fun linked(value: String): JSONObject = text(value).put(
         "marks",

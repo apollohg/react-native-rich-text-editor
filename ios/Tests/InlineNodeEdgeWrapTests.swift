@@ -3,8 +3,8 @@ import UIKit
 import XCTest
 
 final class InlineNodeEdgeWrapTests: XCTestCase {
-    static let startEdge = "\u{FFFC}\u{2060}"
-    static let endEdge = "\u{2060}\u{FFFC}"
+    static let startEdge = "\u{FFFC}\u{2068}\u{2060}"
+    static let endEdge = "\u{2060}\u{2069}\u{FFFC}"
 
     private static let edgeWidth: CGFloat = 4
     private static let fontSize: CGFloat = 17

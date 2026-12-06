@@ -45,6 +45,9 @@ final class PreparedProseInlineNodeTests: XCTestCase {
     private static let arabicNodeText = "\u{0645}\u{0631}\u{062D}\u{0628}\u{0627}"
     private static let arabicWrappedNodeText = String(repeating: "\u{0645}", count: 50)
     private static let arabicTextAfterNode = "\u{062C}\u{062F}"
+    private static let wordSeparator = " "
+    private static let mixedDirectionTextBeforeNode = textBeforeNode + wordSeparator + arabicTextBeforeNode
+    private static let mixedDirectionTextAfterNode = wordSeparator + textAfterNode
     private static let wrapLeadingText = "aaaa "
     private static let wrapNodeText = "xxxx yyyy"
     private static let wrapTrailingText = " bbbb"
@@ -70,7 +73,7 @@ final class PreparedProseInlineNodeTests: XCTestCase {
     private static let surfaceID: Int64 = 18_001
     private static let componentTag: Int64 = 18_002
     private static let leaseHandle: UInt64 = 18_003
-    private static let edgeScalars: Set<Unicode.Scalar> = ["\u{FFFC}", "\u{2060}"]
+    private static let edgeScalars = Set((InlineNodeEdgeWrapTests.startEdge + InlineNodeEdgeWrapTests.endEdge).unicodeScalars)
     private static let verticalPaddingCases = [
         VerticalPadding(top: 0, bottom: 8),
         VerticalPadding(top: 3, bottom: 5),
@@ -180,6 +183,36 @@ final class PreparedProseInlineNodeTests: XCTestCase {
         XCTAssertGreaterThan(wrapped.pieces.count, 1, wrapped.description)
         XCTAssertEqual(wrapped.pieces.first.map { [$0.hasRightCap, $0.hasLeftCap] }, [true, false], "the start cap is on the right. \(wrapped.description)")
         XCTAssertEqual(wrapped.pieces.last.map { [$0.hasRightCap, $0.hasLeftCap] }, [false, true], "the end cap is on the left. \(wrapped.description)")
+    }
+
+    func testViewerMixedDirectionNodeBoxCoversOnlyTheNode() throws {
+        let laidOut = try nodeLayout(Self.mixedDirectionParagraph(), width: Self.wideWidth)
+        let line = try XCTUnwrap(laidOut.layout.blocks.first?.fragments.first { $0.kind == .text }, laidOut.description)
+        let arabicBeforeNodeLength = (Self.arabicTextBeforeNode as NSString).length
+        let precedingRange = NSRange(location: laidOut.node.range.location - arabicBeforeNodeLength, length: arabicBeforeNodeLength)
+        let preceding = try XCTUnwrap(glyphExtent(of: precedingRange, in: line.line), laidOut.description)
+        let startGlyph = EditorInlineNodeEdgeTypesetting.firstGlyphRange(in: laidOut.text, edgeRange: laidOut.node.startEdge)
+        let start = try XCTUnwrap(glyphExtent(of: startGlyph, in: line.line), laidOut.description)
+        let nodeTextRange = NSRange(location: NSMaxRange(laidOut.node.startEdge), length: (Self.arabicNodeText as NSString).length)
+        let nodeText = try XCTUnwrap(glyphExtent(of: nodeTextRange, in: line.line), laidOut.description)
+        let context = "text before node \(preceding) node text \(nodeText) start edge \(start) line origin \(line.origin.x). \(laidOut.description)"
+
+        XCTAssertEqual(laidOut.pieces.count, 1, context)
+        let piece = try XCTUnwrap(laidOut.pieces.first, context)
+        XCTAssertFalse(piece.isRightToLeft, context)
+        XCTAssertLessThanOrEqual(
+            min(piece.rect.maxX, line.origin.x + preceding.upperBound) - max(piece.rect.minX, line.origin.x + preceding.lowerBound),
+            Self.geometryTolerance,
+            "the box covers none of the text before the node. \(context)"
+        )
+        XCTAssertEqual(piece.rect.width, advance(of: laidOut.node.range, in: laidOut.lines), accuracy: Self.geometryTolerance, "the box spans only its edges and text. \(context)")
+        XCTAssertEqual(piece.rect.minX, line.origin.x + start.lowerBound, accuracy: Self.geometryTolerance, "the start edge is on the start cap side. \(context)")
+        XCTAssertEqual(
+            piece.rect.maxX - (line.origin.x + nodeText.upperBound),
+            Self.defaultEdgeWidth,
+            accuracy: Self.geometryTolerance,
+            "the end edge pads the end cap side. \(context)"
+        )
     }
 
     func testViewerEdgesReserveThePaddingOfTheSideTheyLandOn() throws {
@@ -478,6 +511,10 @@ final class PreparedProseInlineNodeTests: XCTestCase {
 
     private static func arabicParagraph(_ nodeText: String) -> [String: Any] {
         paragraph([text(arabicTextBeforeNode), tag(nodeText), text(arabicTextAfterNode)])
+    }
+
+    private static func mixedDirectionParagraph() -> [String: Any] {
+        paragraph([text(mixedDirectionTextBeforeNode), tag(arabicNodeText), text(mixedDirectionTextAfterNode)])
     }
 
     private static func themeJSON(_ style: [String: Any]) -> String {

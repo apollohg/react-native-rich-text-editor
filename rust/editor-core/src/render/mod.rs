@@ -9,8 +9,8 @@ use generate::GenerateError;
 
 pub const DEFAULT_ORDERED_LIST_START: u32 = 1;
 
-pub(crate) const INLINE_NODE_START_EDGE: &str = "\u{FFFC}\u{2060}";
-pub(crate) const INLINE_NODE_END_EDGE: &str = "\u{2060}\u{FFFC}";
+pub(crate) const INLINE_NODE_START_EDGE: &str = "\u{FFFC}\u{2068}\u{2060}";
+pub(crate) const INLINE_NODE_END_EDGE: &str = "\u{2060}\u{2069}\u{FFFC}";
 const HARD_BREAK_SCALAR_LEN: u32 = 1;
 pub(crate) const INLINE_NODE_TOKEN_SIZE: u32 = 1;
 
