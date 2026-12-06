@@ -15,8 +15,8 @@ use crate::schema::{NodeRole, Schema};
 
 use super::super::canonical::CanonicalArtifact;
 use super::super::codec::{
-    is_attributeless_mark_value, json_to_any, prepare_xml_nodes, PreparedTextRun, PreparedXmlChild,
-    PreparedXmlNode,
+    actual_marks_equal, is_attributeless_mark_value, json_to_any, prepare_xml_nodes,
+    PreparedTextRun, PreparedXmlChild, PreparedXmlNode,
 };
 use super::super::{EditingLimits, LoweringRefusal, OperationError, OperationResult};
 use super::plan::{

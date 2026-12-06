@@ -135,7 +135,7 @@ fn create_handle(config: Value) -> String {
     create_handle_with_state(config, None)
 }
 
-fn tiptap_schema_json() -> Value {
+pub(crate) fn tiptap_schema_json() -> Value {
     static SCHEMA: OnceLock<Value> = OnceLock::new();
     SCHEMA
         .get_or_init(|| {

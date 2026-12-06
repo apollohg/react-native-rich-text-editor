@@ -20,6 +20,7 @@ mod command_transaction_property_test;
 pub(crate) mod deterministic_clients;
 pub(crate) mod document_strategy;
 mod ffi_v2_test;
+pub(crate) mod inline_node_schema;
 mod large_table_budget_test;
 pub(crate) mod large_table_fixture;
 pub(crate) mod mention_schema;

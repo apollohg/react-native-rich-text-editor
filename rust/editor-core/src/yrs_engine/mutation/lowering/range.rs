@@ -607,24 +607,52 @@ fn collect_structural_parents<T: ReadTxn>(
             "duplicate semantic structural parent path",
         ));
     }
-    for (child_index, child) in children.into_iter().enumerate() {
-        let XmlOut::Element(element) = child else {
-            continue;
+    let mut semantic_child_count = 0usize;
+    let mut previous_text_marks: Option<&Attrs> = None;
+    for (storage_index, child) in children.into_iter().enumerate() {
+        let element = match child {
+            XmlOut::Text(text) => {
+                let materialized = materialized_texts
+                    .get(&AsRef::<Branch>::as_ref(&text).id())
+                    .ok_or_else(|| {
+                        OperationError::engine_invariant_failed(
+                            request_id,
+                            None,
+                            "structural text has no shared materialization",
+                        )
+                    })?;
+                for run in &materialized.prepared_runs {
+                    let coalesces = previous_text_marks
+                        .is_some_and(|marks| actual_marks_equal(Some(marks), Some(&run.attrs)));
+                    if !coalesces {
+                        semantic_child_count += 1;
+                        previous_text_marks = Some(&run.attrs);
+                    }
+                }
+                continue;
+            }
+            XmlOut::Element(element) => element,
+            XmlOut::Fragment(_) => continue,
         };
+        previous_text_marks = None;
+        let semantic_index = semantic_child_count;
+        semantic_child_count += 1;
         if wire_element_is_semantic_void(&element, txn, schema) {
             continue;
         }
-        let child_index = u32::try_from(child_index).map_err(|_| {
-            OperationError::engine_invariant_failed(
+        let (Ok(semantic_index), Ok(storage_index)) =
+            (u32::try_from(semantic_index), u32::try_from(storage_index))
+        else {
+            return Err(OperationError::engine_invariant_failed(
                 request_id,
                 None,
                 "structural child index exceeds u32",
-            )
-        })?;
+            ));
+        };
         let mut child_semantic_path = semantic_path.clone();
-        child_semantic_path.push(child_index);
+        child_semantic_path.push(semantic_index);
         let mut child_branch_path = Vec::with_capacity(branch_path.len() + 1);
-        child_branch_path.push((parent_id.clone(), child_index));
+        child_branch_path.push((parent_id.clone(), storage_index));
         child_branch_path.extend_from_slice(&branch_path);
         collect_structural_parents(
             request_id,
