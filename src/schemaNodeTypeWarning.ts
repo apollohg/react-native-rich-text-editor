@@ -30,7 +30,7 @@ function parseDocumentSource(source: DocumentJSON | string): unknown {
     }
 }
 
-export function findUndeclaredNodeTypes(document: unknown, schema: SchemaDefinition): string[] {
+function findUndeclaredNodeTypes(document: unknown, schema: SchemaDefinition): string[] {
     const declared = declaredNodeTypes(schema);
     const undeclared = new Set<string>();
     const pending: unknown[] = [ document ];
@@ -59,7 +59,7 @@ export function findUndeclaredNodeTypes(document: unknown, schema: SchemaDefinit
 }
 
 export function warnUndeclaredNodeTypes(
-    component: string,
+    origin: string,
     source: DocumentJSON | string,
     schema: SchemaDefinition
 ): void {
@@ -77,10 +77,10 @@ export function warnUndeclaredNodeTypes(
 
     const typeList = undeclared.map(type => `'${type}'`).join(', ');
     const hint = matchingPreset
-        ? ` These names match ${matchingPreset.name}; pass schema={${matchingPreset.name}}.`
+        ? ` These names match ${matchingPreset.name}; use it as the schema.`
         : '';
     const message =
-        `${component}: the schema does not declare node types ${typeList}, so they render as placeholder chips.${hint}`;
+        `${origin}: the schema does not declare node types ${typeList}, so they render as placeholder chips.${hint}`;
 
     if (warnedMessages.has(message)) {
         return;

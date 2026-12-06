@@ -23,6 +23,7 @@ import { type useRichTextEditorState } from './useRichTextEditorState';
 import { type useRichTextEditorUpdates } from './useRichTextEditorUpdates';
 import { isRevisionMismatchError, parseCaretRectJson } from './RichTextEditorSerialization';
 import { type RichTextEditorRef, type RichTextEditorCaretRect } from './RichTextEditorTypes';
+import { warnUndeclaredNodeTypes } from './schemaNodeTypeWarning';
 
 const MUTATION_REJECTED_MESSAGE = 'NativeRichTextEditor: mutation rejected while editable is false';
 const ENGINE_NOT_READY_MESSAGE = 'NativeRichTextEditor: the editor document is not ready';
@@ -500,8 +501,14 @@ export function useRichTextEditorCommands(
     );
 
     const commandInsertContentJson = useCallback(
-        (doc: DocumentJSON) => applyEngineCommand({ type: 'insertContentJson', json: doc }),
-        [ applyEngineCommand ]
+        (doc: DocumentJSON) => {
+            if (__DEV__) {
+                warnUndeclaredNodeTypes('insertContentJson', doc, documentDescriptor.schema);
+            }
+
+            applyEngineCommand({ type: 'insertContentJson', json: doc });
+        },
+        [ applyEngineCommand, documentDescriptor ]
     );
 
     const openLinkRequest = useCallback(() => {

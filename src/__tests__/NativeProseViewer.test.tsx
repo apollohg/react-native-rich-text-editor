@@ -341,7 +341,7 @@ describe('NativeProseViewer', () => {
                 [
                     "RichTextViewer: the schema does not declare node types 'bulletList', 'hardBreak', 'listItem', " +
                         'so they render as placeholder chips. These names match tiptapCompatibleSchema; ' +
-                        'pass schema={tiptapCompatibleSchema}.',
+                        'use it as the schema.',
                 ],
             ]);
         });

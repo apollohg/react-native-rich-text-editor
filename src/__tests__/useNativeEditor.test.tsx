@@ -14,6 +14,7 @@ import {
     type NativeEditorDocumentHandle,
 } from '../NativeEditorBridge';
 import { useNativeEditorDocument } from '../useNativeEditor';
+import { tiptapCompatibleSchema } from '../schemas';
 import { createFakeNativeEditorV2Runtime, fakeDocForText } from './helpers/nativeEditorV2Fake';
 
 describe('useNativeEditorDocument', () => {
@@ -373,6 +374,89 @@ describe('useNativeEditorDocument', () => {
         expect(currentDocument!.getContent()).toBe('<p>beta</p>');
         handleA.destroy();
         handleB.destroy();
+    });
+});
+
+describe('undeclared node type warning', () => {
+    let warn: jest.SpyInstance;
+
+    beforeEach(() => {
+        _resetNativeModuleCache();
+        const runtime = createFakeNativeEditorV2Runtime();
+
+        for (const key of Object.keys(mockNativeModule)) {
+            delete mockNativeModule[key];
+        }
+
+        Object.assign(mockNativeModule, runtime.module);
+        warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        warn.mockRestore();
+    });
+
+    const tiptapParagraphs = (nodeType: string) => ({
+        type: 'doc',
+        content: [ { type: 'paragraph', content: [ { type: 'text', text: 'a' }, { type: nodeType } ] } ],
+    });
+
+    const expectedWarning = (origin: string, nodeType: string) =>
+        `${origin}: the schema does not declare node types '${nodeType}', so they render as placeholder chips.`;
+
+    it('names the entry point that received undeclared node types, once per message', () => {
+        const handle = createNativeEditorDocumentHandle({
+            initialization: { type: 'localJson', json: tiptapParagraphs('initialNode') },
+        });
+
+        let document: ReturnType<typeof useNativeEditorDocument>;
+
+        function Observer() {
+            document = useNativeEditorDocument({ handle, valueJSON: tiptapParagraphs('controlledNode') });
+
+            return null;
+        }
+
+        const observer = render(<Observer />);
+        observer.rerender(<Observer />);
+
+        act(() => {
+            document!.setContentJson(tiptapParagraphs('replacedNode'));
+        });
+
+        expect(warn.mock.calls).toEqual([
+            [ expectedWarning('createNativeEditorDocumentHandle', 'initialNode') ],
+            [ expectedWarning('valueJSON', 'controlledNode') ],
+            [ expectedWarning('setContentJson', 'replacedNode') ],
+        ]);
+
+        observer.unmount();
+        handle.destroy();
+    });
+
+    it('stays silent when the handle schema declares the content node types', () => {
+        const content = {
+            type: 'doc',
+            content: [ { type: 'paragraph', content: [ { type: 'text', text: 'a' }, { type: 'hardBreak' } ] } ],
+        };
+
+        const handle = createNativeEditorDocumentHandle({
+            initialization: { type: 'localJson', json: content },
+            schema: tiptapCompatibleSchema,
+        });
+
+        function Observer() {
+            useNativeEditorDocument({ handle, valueJSON: content });
+
+            return null;
+        }
+
+        const observer = render(<Observer />);
+
+        expect(warn.mock.calls).toEqual([]);
+
+        observer.unmount();
+        handle.destroy();
     });
 });
 

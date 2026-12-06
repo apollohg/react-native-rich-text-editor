@@ -16,6 +16,7 @@ import {
 import { buildV2CreateRequest } from './NativeEditorCreateConfig';
 import { invokeNativeEditorV2 } from './NativeEditorNativeModule';
 import { normalizeNativeEditorV2CreateValue } from './NativeEditorRenderNormalization';
+import { warnUndeclaredNodeTypes } from './schemaNodeTypeWarning';
 
 export const NATIVE_EDITOR_DOCUMENT_HANDLE_BRAND: unique symbol = Symbol(
     'NativeEditorDocumentHandle.brand'
@@ -163,6 +164,14 @@ export function createNativeEditorDocumentHandle(
         invokeNativeEditorV2('editorV2Create', configJson, snapshotState),
         normalizeNativeEditorV2CreateValue
     );
+
+    if (__DEV__ && config.initialization.type === 'localJson') {
+        warnUndeclaredNodeTypes(
+            'createNativeEditorDocumentHandle',
+            config.initialization.json,
+            documentDescriptor.schema
+        );
+    }
 
     return new NativeEditorDocumentHandleImpl(
         NATIVE_EDITOR_DOCUMENT_HANDLE_TOKEN,

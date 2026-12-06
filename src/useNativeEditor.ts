@@ -12,6 +12,7 @@ import {
     type NativeEditorDocumentState,
 } from './NativeEditorBridge';
 import { NativeEditorOperationError } from './NativeEditorBoundaryError';
+import { warnUndeclaredNodeTypes } from './schemaNodeTypeWarning';
 
 // Controlled writes use the last rendered revision; conflicts refresh before retrying.
 
@@ -375,6 +376,18 @@ export function useNativeEditorDocument(
         [ value, valueJSON ]
     );
 
+    useEffect(() => {
+        if (!__DEV__ || serializedControlledJson == null) {
+            return;
+        }
+
+        warnUndeclaredNodeTypes(
+            'valueJSON',
+            serializedControlledJson,
+            _getNativeEditorDocumentHandleDescriptor(handle).schema
+        );
+    }, [ handle, serializedControlledJson ]);
+
     // Controlled document flow: external value/valueJSON changes lower to one
     // local-API replacement carrying the rendered engine revision as its
     // base. Content callbacks stay suppressed (controlled sync parity).
@@ -536,6 +549,14 @@ export function useNativeEditorDocument(
 
     const setContentJson = useCallback(
         (doc: DocumentJSON) => {
+            if (__DEV__) {
+                warnUndeclaredNodeTypes(
+                    'setContentJson',
+                    doc,
+                    _getNativeEditorDocumentHandleDescriptor(handle).schema
+                );
+            }
+
             mutate(() =>
                 handle.bridge.replaceDocument({ setJson: doc, history: 'undoableBoundary' }));
         },

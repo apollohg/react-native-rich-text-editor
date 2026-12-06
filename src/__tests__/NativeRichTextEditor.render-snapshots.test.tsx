@@ -296,6 +296,7 @@ describe('NativeRichTextEditor (v2 document mode)', () => {
     });
 
     it('maps empty placeholders plus supported inline and block atoms through the fake snapshot', () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
         const handle = createV2LocalHandle({
             type: 'doc',
             content: [
@@ -315,6 +316,13 @@ describe('NativeRichTextEditor (v2 document mode)', () => {
             ],
         });
 
+        expect(warn.mock.calls).toEqual([
+            [
+                "createNativeEditorDocumentHandle: the schema does not declare node types 'callout', 'hardBreak', 'mention', " +
+                    'so they render as placeholder chips.',
+            ],
+        ]);
+        warn.mockRestore();
         expect(handle.bridge.renderUpdate().scalarLength).toBe(11);
 
         expect(

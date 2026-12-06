@@ -189,9 +189,15 @@ describe('NativeRichTextEditor (v2 document mode)', () => {
         expect(local.queryByTestId('counter-atom')).toBeNull();
 
         renderSource = { renderBlocks: atomBlock(), renderPatch: null };
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
         act(() =>
             localRef.current!.insertContentJson(definition.buildFragmentJson({ title: 'a' })));
+
+        expect(warn.mock.calls).toEqual([
+            [ "insertContentJson: the schema does not declare node types 'counterCard', so they render as placeholder chips." ],
+        ]);
+        warn.mockRestore();
 
         expect(local.getByTestId('counter-atom')).toBeTruthy();
         local.unmount();
