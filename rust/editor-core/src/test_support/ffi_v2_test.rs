@@ -203,3 +203,5 @@ include!("ffi_v2_test/render_state.rs");
 include!("ffi_v2_test/mark_import.rs");
 
 include!("ffi_v2_test/table_deletion.rs");
+
+include!("ffi_v2_test/inline_content_nodes.rs");
