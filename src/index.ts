@@ -195,6 +195,18 @@ export {
 } from './atomInstances';
 
 export {
+    EditorNodeUpdateError,
+    InlineNodeUpdateError,
+    type EditorNodeUpdateErrorCode,
+} from './nodeUpdateErrors';
+
+export type {
+    InlineNodePressEvent,
+    InlineNodeUpdate,
+    RichTextEditorInlineNodePressEvent,
+} from './inlineNodes';
+
+export {
     defineSchema,
     defaultSchema,
     defaultSchemaSpec,

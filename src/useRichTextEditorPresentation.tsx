@@ -73,6 +73,7 @@ export function useRichTextEditorPresentation(
         | 'activeState'
         | 'onRequestLink'
         | 'onRequestImage'
+        | 'onPressInlineNode'
         | 'toolbarItemsSerializationCacheRef'
         | 'toolbarItems'
         | 'renderToolbarIcon'
@@ -139,6 +140,7 @@ export function useRichTextEditorPresentation(
             | 'handleContentHeightChange'
             | 'handleAtomLayout'
             | 'handleToolbarAction'
+            | 'handleInlineNodePress'
         >
 ) {
     const {
@@ -167,6 +169,7 @@ export function useRichTextEditorPresentation(
         activeState,
         onRequestLink,
         onRequestImage,
+        onPressInlineNode,
         toolbarItemsSerializationCacheRef,
         toolbarItems,
         renderToolbarIcon,
@@ -207,6 +210,7 @@ export function useRichTextEditorPresentation(
         handleContentHeightChange,
         handleAtomLayout,
         handleToolbarAction,
+        handleInlineNodePress,
         handleAddonEvent,
         toolbarFrameOwnerId,
         commandToggleMark,
@@ -685,6 +689,7 @@ export function useRichTextEditorPresentation(
                 remoteSelectionsJson={remoteSelectionsJson}
                 tableDirection={tableDirection}
                 {...(usesNativeTableEditMenu ? { tableEditMenuEnabled: nativeTableEditMenuEnabled } : {})}
+                inlineNodePressEnabled={typeof onPressInlineNode === 'function'}
                 editorUpdateJson={currentPushedUpdate?.json}
                 editorUpdateResetJson={currentPushedUpdate?.resetJson}
                 editorUpdateEditorId={currentPushedUpdate?.editorId}
@@ -699,6 +704,7 @@ export function useRichTextEditorPresentation(
                 onTableSelectionGeometry={handleTableSelectionGeometry}
                 onToolbarAction={handleToolbarAction}
                 onAddonEvent={handleAddonEvent}
+                onInlineNodePress={handleInlineNodePress}
             >
                 {atomChildren}
             </NativeEditorView>

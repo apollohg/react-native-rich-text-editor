@@ -2,6 +2,8 @@ import type { TextAlign } from './TextAlignment';
 import { useCallback, useImperativeHandle, useMemo, useRef } from 'react';
 import { type AtomAttrsUpdate } from './atoms';
 import { AtomUpdateAttrsError, type AtomInstance } from './atomInstances';
+import { InlineNodeUpdateError, type EditorNodeUpdateError } from './nodeUpdateErrors';
+import { type InlineNodeUpdate, type RichTextEditorInlineNodePressEvent } from './inlineNodes';
 import { resolveAtomAttrsUpdate } from './atomUpdates';
 import { COMMAND_NOT_APPLICABLE_ERROR_CODE, NativeEditorErrorBase } from './NativeEditorBoundaryError';
 import {
@@ -11,7 +13,11 @@ import {
 } from './NativeEditorResultNormalization';
 import { normalizeTableCommand } from './TableNormalization';
 import { type TableCommand } from './TableTypes';
-import { type DocumentJSON, type NativeEditorDocumentHandle } from './NativeEditorBridge';
+import {
+    type DocumentJSON,
+    type NativeEditorCommandRequest,
+    type NativeEditorDocumentHandle,
+} from './NativeEditorBridge';
 import { type EditorToolbarHeadingLevel } from './EditorToolbar';
 import { buildImageFragmentJson, type ImageNodeAttributes } from './schemas';
 import {
@@ -29,6 +35,13 @@ const MUTATION_REJECTED_MESSAGE = 'NativeRichTextEditor: mutation rejected while
 const ENGINE_NOT_READY_MESSAGE = 'NativeRichTextEditor: the editor document is not ready';
 const TABLE_COMMAND_NOT_APPLICABLE_MESSAGE =
     'NativeRichTextEditor: the table command does not apply to the current document and selection';
+
+const NODE_UPDATE_NOT_READY_MESSAGE = 'The editor is not ready';
+const NODE_UPDATE_NOT_EDITABLE_MESSAGE = 'The editor is not editable';
+const NODE_UPDATE_STALE_REVISION_MESSAGE = 'The document changed before the node was updated';
+const NODE_UPDATE_NOT_APPLICABLE_MESSAGE = 'The node update does not apply to the current document';
+const NODE_UPDATE_FAILED_MESSAGE = 'The node update failed';
+const NODE_UPDATE_UNEXPECTED_OUTCOME_MESSAGE = 'Unexpected node update outcome';
 
 export function useRichTextEditorCommands(
     context: Pick<
@@ -81,96 +94,127 @@ export function useRichTextEditorCommands(
 
     atomOwnerRef.current = documentHandle;
 
+    const applyNodeUpdateCommand = useCallback(
+        (
+            NodeUpdateError: typeof EditorNodeUpdateError,
+            buildRequest: (latestDocumentRevision: string) => NativeEditorCommandRequest
+        ): Promise<void> =>
+            new Promise<void>(resolve => {
+                const latestDocumentRevision = latestRevisionRef.current;
+
+                if (documentHandle.isDestroyed || latestDocumentRevision == null) {
+                    throw new NodeUpdateError('not-ready', NODE_UPDATE_NOT_READY_MESSAGE);
+                }
+
+                if (!editableRef.current) {
+                    throw new NodeUpdateError('not-applicable', NODE_UPDATE_NOT_EDITABLE_MESSAGE);
+                }
+
+                const request = buildRequest(latestDocumentRevision);
+                let outcome;
+
+                try {
+                    outcome = bridge.applyCommand(request);
+                } catch (error) {
+                    if (isRevisionMismatchError(error)) {
+                        refreshAtomsFromUpdate(bridge.renderState());
+                        document.refresh();
+                        throw new NodeUpdateError(
+                            'stale-revision',
+                            NODE_UPDATE_STALE_REVISION_MESSAGE
+                        );
+                    }
+
+                    if (
+                        error instanceof NativeEditorErrorBase &&
+                        (error.code === 'ENGINE_NOT_READY' ||
+                            error.code === 'ENGINE_DESTROYING' ||
+                            error.code === 'ENGINE_DESTROYED')
+                    ) {
+                        throw new NodeUpdateError('not-ready', NODE_UPDATE_NOT_READY_MESSAGE);
+                    }
+
+                    throw new NodeUpdateError(
+                        'engine-error',
+                        error instanceof Error ? error.message : NODE_UPDATE_FAILED_MESSAGE
+                    );
+                }
+
+                if (outcome.type === 'notApplicable') {
+                    refreshAtomsFromUpdate(bridge.renderState());
+                    document.refresh();
+                    throw new NodeUpdateError('not-applicable', NODE_UPDATE_NOT_APPLICABLE_MESSAGE);
+                }
+
+                if (outcome.type !== 'transaction') {
+                    throw new NodeUpdateError(
+                        'engine-error',
+                        NODE_UPDATE_UNEXPECTED_OUTCOME_MESSAGE
+                    );
+                }
+
+                afterLocalEngineMutation();
+                resolve();
+            }),
+        [ afterLocalEngineMutation,
+            bridge,
+            document,
+            documentHandle.isDestroyed,
+            latestRevisionRef,
+            refreshAtomsFromUpdate ]
+    );
+
     const updateAtomAttrs = useCallback(
-        async(
+        (
             atomKey: string,
             nodeType: string,
             expectedDocPos: number,
             expectedDocumentVersion: string | null,
             hasStableKey: boolean,
             update: AtomAttrsUpdate
-        ): Promise<void> => { // eslint-disable-line @typescript-eslint/require-await -- Preserve promise rejection for validation errors.
-            const baseDocumentRevision = latestRevisionRef.current;
-
-            if (documentHandle.isDestroyed || baseDocumentRevision == null) {
-                throw new AtomUpdateAttrsError('not-ready', 'The editor is not ready');
-            }
-
-            if (!editableRef.current) {
-                throw new AtomUpdateAttrsError('not-applicable', 'The editor is not editable');
-            }
-
-            const instance = atomStateRef.current.instances.find(
-                candidate => candidate.key === atomKey && candidate.nodeType === nodeType
-            );
-
-            if (
-                instance == null ||
-                (!hasStableKey &&
-                    (atomStateRef.current.documentVersion !== expectedDocumentVersion ||
-                        instance.docPos !== expectedDocPos))
-            ) {
-                throw new AtomUpdateAttrsError(
-                    'not-applicable',
-                    'The atom no longer exists in the document'
+        ): Promise<void> =>
+            applyNodeUpdateCommand(AtomUpdateAttrsError, baseDocumentRevision => {
+                const instance = atomStateRef.current.instances.find(
+                    candidate => candidate.key === atomKey && candidate.nodeType === nodeType
                 );
-            }
 
-            const attrs = resolveAtomAttrsUpdate(instance.attrs, update);
-            let outcome;
-
-            try {
-                outcome = bridge.applyCommand({
-                    baseDocumentRevision,
-                    command: { type: 'updateNodeAttrs', docPos: instance.docPos, attrs },
-                });
-            } catch (error) {
-                if (isRevisionMismatchError(error)) {
-                    refreshAtomsFromUpdate(bridge.renderState());
-                    document.refresh();
+                if (
+                    instance == null ||
+                    (!hasStableKey &&
+                        (atomStateRef.current.documentVersion !== expectedDocumentVersion ||
+                            instance.docPos !== expectedDocPos))
+                ) {
                     throw new AtomUpdateAttrsError(
-                        'stale-revision',
-                        'The atom changed before its attributes were updated'
+                        'not-applicable',
+                        'The atom no longer exists in the document'
                     );
                 }
 
-                if (
-                    error instanceof NativeEditorErrorBase &&
-                    (error.code === 'ENGINE_NOT_READY' ||
-                        error.code === 'ENGINE_DESTROYING' ||
-                        error.code === 'ENGINE_DESTROYED')
-                ) {
-                    throw new AtomUpdateAttrsError('not-ready', 'The editor is not ready');
-                }
+                return {
+                    baseDocumentRevision,
+                    command: {
+                        type: 'updateNodeAttrs',
+                        docPos: instance.docPos,
+                        attrs: resolveAtomAttrsUpdate(instance.attrs, update),
+                    },
+                };
+            }),
+        [ applyNodeUpdateCommand, atomStateRef ]
+    );
 
-                throw new AtomUpdateAttrsError(
-                    'engine-error',
-                    error instanceof Error ? error.message : 'The atom update failed'
-                );
-            }
-
-            if (outcome.type === 'notApplicable') {
-                refreshAtomsFromUpdate(bridge.renderState());
-                document.refresh();
-                throw new AtomUpdateAttrsError(
-                    'not-applicable',
-                    'The atom no longer exists at this document position'
-                );
-            }
-
-            if (outcome.type !== 'transaction') {
-                throw new AtomUpdateAttrsError('engine-error', 'Unexpected atom update outcome');
-            }
-
-            afterLocalEngineMutation();
-        },
-        [ afterLocalEngineMutation,
-            atomStateRef,
-            bridge,
-            document,
-            documentHandle.isDestroyed,
-            latestRevisionRef,
-            refreshAtomsFromUpdate ]
+    const updateInlineNode = useCallback(
+        (event: RichTextEditorInlineNodePressEvent, update: InlineNodeUpdate): Promise<void> =>
+            applyNodeUpdateCommand(InlineNodeUpdateError, () => ({
+                baseDocumentRevision: event.documentVersion,
+                command: {
+                    type: 'updateInlineNode',
+                    docPos: event.docPos,
+                    nodeType: event.nodeType,
+                    attrs: update.attrs,
+                    text: update.text,
+                },
+            })),
+        [ applyNodeUpdateCommand ]
     );
 
     const runAtomAction = useCallback(
@@ -601,6 +645,7 @@ export function useRichTextEditorCommands(
             canUndo: document.canUndo,
             canRedo: document.canRedo,
             runTableCommand,
+            updateInlineNode,
         }),
         [ commandToggleMark,
             commandSetMark,
@@ -633,6 +678,7 @@ export function useRichTextEditorCommands(
             document.canUndo,
             document.canRedo,
             runTableCommand,
+            updateInlineNode,
             nativeViewRef,
             externalCompositionManager,
             editable ]

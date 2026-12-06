@@ -55,6 +55,7 @@ export interface NativeEditorViewProps {
     remoteSelectionsJson?: string;
     tableDirection?: TableDirection;
     tableEditMenuEnabled?: boolean;
+    inlineNodePressEnabled: boolean;
     editorUpdateJson?: string;
     editorUpdateResetJson?: string;
     editorUpdateEditorId?: string;
@@ -73,6 +74,7 @@ export interface NativeEditorViewProps {
     ) => void;
     onToolbarAction: (event: NativeSyntheticEvent<NativeToolbarActionEvent>) => void;
     onAddonEvent: (event: NativeSyntheticEvent<NativeAddonEvent>) => void;
+    onInlineNodePress: (event: NativeSyntheticEvent<NativeInlineNodePressEvent>) => void;
 }
 
 export interface NativeUpdateEvent {
@@ -151,6 +153,15 @@ export interface NativeToolbarActionEvent {
 
 export interface NativeAddonEvent {
     eventJson: string;
+    editorId: string;
+}
+
+export interface NativeInlineNodePressEvent {
+    nodeType: string;
+    docPos: number;
+    attrsJson: string;
+    text: string;
+    documentRevision: string;
     editorId: string;
 }
 

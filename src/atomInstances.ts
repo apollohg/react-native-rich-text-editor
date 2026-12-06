@@ -1,4 +1,5 @@
 import type { Selection } from './NativeEditorBridge';
+import { EditorNodeUpdateError, type EditorNodeUpdateErrorCode } from './nodeUpdateErrors';
 
 export { DEFAULT_ATOM_CHIP_HEIGHT } from './atomConstants';
 
@@ -22,19 +23,12 @@ export const NATIVE_VOID_BLOCK_TYPES: ReadonlySet<string> = new Set([
     'image',
 ]);
 
-export type AtomUpdateAttrsErrorCode =
-    | 'not-applicable'
-    | 'stale-revision'
-    | 'not-ready'
-    | 'engine-error';
+export type AtomUpdateAttrsErrorCode = EditorNodeUpdateErrorCode;
 
-export class AtomUpdateAttrsError extends Error {
-    readonly code: AtomUpdateAttrsErrorCode;
-
+export class AtomUpdateAttrsError extends EditorNodeUpdateError {
     constructor(code: AtomUpdateAttrsErrorCode, message: string) {
-        super(message);
+        super(code, message);
         this.name = 'AtomUpdateAttrsError';
-        this.code = code;
     }
 }
 

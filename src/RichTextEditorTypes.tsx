@@ -22,6 +22,7 @@ import { type EditorTheme } from './EditorTheme';
 import { type EditorAddons } from './addons';
 import { type AtomNodeDefinition } from './atoms';
 import { type AtomViewport } from './AtomHost';
+import { type InlineNodeUpdate, type RichTextEditorInlineNodePressEvent } from './inlineNodes';
 import {
     type ExternalTextCompositionOptions,
     type ExternalTextCompositionSession,
@@ -179,6 +180,7 @@ export interface RichTextEditorProps {
     onRequestLink?: (context: LinkRequestContext) => void;
     /** Called when a toolbar image item is pressed so the host can choose an image source. */
     onRequestImage?: (context: ImageRequestContext) => void;
+    onPressInlineNode?: (event: RichTextEditorInlineNodePressEvent) => void;
     /** Bounds native data-URL and remote image loading. */
     imageLoadingPolicy?: EditorImageLoadingPolicy;
     /** Whether selected images show native resize handles. */
@@ -317,6 +319,10 @@ export interface RichTextEditorRef {
     /** Check if redo is available. */
     canRedo(): boolean;
     runTableCommand(command: TableCommand): Promise<void>;
+    updateInlineNode(
+        event: RichTextEditorInlineNodePressEvent,
+        update: InlineNodeUpdate
+    ): Promise<void>;
 }
 
 export interface RichTextEditorCaretRect {

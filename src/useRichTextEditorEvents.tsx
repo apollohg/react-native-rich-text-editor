@@ -17,8 +17,14 @@ import {
     type NativeAtomPosition,
     type NativeToolbarActionEvent,
     type NativeTableSelectionGeometryEvent,
+    type NativeInlineNodePressEvent,
 } from './RichTextEditorNativeTypes';
-import { describeRejectedV2Record } from './NativeEditorResultNormalization';
+import { describeRejectedV2Record, localOperationError } from './NativeEditorResultNormalization';
+import {
+    INVALID_INLINE_NODE_ATTRIBUTES_ERROR_CODE,
+    INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE,
+    parseInlineNodeAttrsJson,
+} from './inlineNodes';
 import {
     isSameTableSelectionGeometry,
     normalizeNativeTableSelectionGeometry,
@@ -62,6 +68,7 @@ export function useRichTextEditorEvents(
         | 'setNativeAtomViewport'
         | 'setAtomPositions'
         | 'onToolbarActionRef'
+        | 'onPressInlineNodeRef'
     > &
         Pick<
             ReturnType<typeof useRichTextEditorUpdates>,
@@ -106,6 +113,7 @@ export function useRichTextEditorEvents(
         openLinkRequest,
         openImageRequest,
         onToolbarActionRef,
+        onPressInlineNodeRef,
     } = context;
 
     const admitNativeBindingEvent = useCallback(
@@ -528,6 +536,46 @@ export function useRichTextEditorEvents(
             refreshAtomsFromUpdate ]
     );
 
+    const handleInlineNodePress = useCallback(
+        (event: NativeSyntheticEvent<NativeInlineNodePressEvent>) => {
+            if (documentHandle.isDestroyed || !isForThisEditor(event.nativeEvent)) {
+                return;
+            }
+
+            const {
+                nodeType,
+                docPos,
+                attrsJson,
+                text,
+                documentRevision,
+            } = event.nativeEvent;
+
+            const attrs = parseInlineNodeAttrsJson(attrsJson);
+
+            if (attrs == null) {
+                documentHandle.bridge._emitAutonomousError(
+                    externalCompositionErrorPayload(
+                        localOperationError(
+                            INVALID_INLINE_NODE_ATTRIBUTES_ERROR_CODE,
+                            INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE
+                        )
+                    )
+                );
+
+                return;
+            }
+
+            onPressInlineNodeRef.current?.({
+                nodeType,
+                docPos,
+                attrs,
+                text,
+                documentVersion: documentRevision,
+            });
+        },
+        [ documentHandle, isForThisEditor, onPressInlineNodeRef ]
+    );
+
     return {
         isForThisEditor,
         handleEditorUpdate,
@@ -539,5 +587,6 @@ export function useRichTextEditorEvents(
         handleContentHeightChange,
         handleAtomLayout,
         handleToolbarAction,
+        handleInlineNodePress,
     };
 }
