@@ -63,6 +63,20 @@ enum EditorInlineNodeEdgeTypesetting {
         return firstValue != nil || NSMaxRange(edgeFreeRange) < NSMaxRange(range)
     }
 
+    static func resolvedWidth(
+        _ side: EditorInlineNodeEdge.Side,
+        of node: EditorInlineNodeRenderedBox,
+        edgeRange: NSRange,
+        in text: NSAttributedString,
+        paragraphLine: (NSRange) -> CTLine
+    ) -> CGFloat {
+        guard node.hasUnevenEdges else { return node.edgeWidth(side, isRightToLeft: false) }
+        let glyphCharacter = firstGlyphRange(in: text, edgeRange: edgeRange).location
+        let paragraph = (text.string as NSString).paragraphRange(for: NSRange(location: glyphCharacter, length: 0))
+        let isRightToLeft = isRightToLeft(characterAt: glyphCharacter - paragraph.location, in: paragraphLine(paragraph))
+        return node.edgeWidth(side, isRightToLeft: isRightToLeft)
+    }
+
     static func isRightToLeft(characterAt offset: Int, in line: CTLine) -> Bool {
         let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
         return runs.contains { run in

@@ -162,6 +162,7 @@ struct PreparedProseTheme {
     let link: EditorLinkTheme?
     let mention: EditorMentionTheme?
     let mentionOverrides: [String: Any]?
+    let inlineNodes: [String: [String: Any]]
     var tableDirection: TableLayoutDirection?
 
     static func resolve(
@@ -327,7 +328,8 @@ struct PreparedProseTheme {
             ruleMargin: theme.horizontalRule?.verticalMargin ?? 12,
             link: theme.links,
             mention: theme.mentions,
-            mentionOverrides: theme.styleSheetMentionOverrides
+            mentionOverrides: theme.styleSheetMentionOverrides,
+            inlineNodes: theme.inlineNodes
         )
     }
 
@@ -386,9 +388,17 @@ struct PreparedAtomSpec {
     let appearance: PreparedAtomAppearance
 }
 
+struct PreparedInlineNodeSpec {
+    let range: NSRange
+    let startEdge: NSRange
+    let node: EditorInlineNodeRenderedBox
+    let semanticIndex: Int
+}
+
 struct PreparedAttributedBlock {
     let string: NSAttributedString
     let atoms: [PreparedAtomSpec]
+    let inlineNodes: [PreparedInlineNodeSpec]
     let semanticRanges: [PreparedSemanticRange]
     let accessibilityRanges: [PreparedAccessibilityRange]
     let retainedBytes: Int
@@ -397,10 +407,11 @@ struct PreparedAttributedBlock {
 enum PreparedSemanticRange {
     case link(range: NSRange, href: String, text: String)
     case mention(range: NSRange, docPos: UInt32, label: String, attrsJSON: String)
+    case inlineNode(range: NSRange, nodeType: String, docPos: UInt32, text: String, attrsJSON: String)
 
     var range: NSRange {
         switch self {
-        case let .link(range, _, _), let .mention(range, _, _, _): range
+        case let .link(range, _, _), let .mention(range, _, _, _), let .inlineNode(range, _, _, _, _): range
         }
     }
 }
@@ -410,11 +421,13 @@ struct PreparedAccessibilityRange {
         case text
         case link(semanticIndex: Int)
         case mention(semanticIndex: Int)
+        case inlineNode(semanticIndex: Int)
     }
 
     let range: NSRange
     let label: String
     let role: Role
+    var presence: PreparedProseAccessibilityNode.Presence = .always
 }
 
 struct PreparedListMarker {

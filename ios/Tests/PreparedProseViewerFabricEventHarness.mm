@@ -15,6 +15,7 @@
 
 @interface PREPPreparedProseViewerComponentView (AtomEventTesting)
 - (void)prep_setAtomEventSink:(void (^)(NSDictionary<NSString *, id> *event))sink;
+- (void)prep_setInlineNodePressEventSink:(void (^)(NSDictionary<NSString *, id> *event))sink;
 @end
 
 using namespace facebook::react;
@@ -68,8 +69,9 @@ using namespace facebook::react;
     _emitter = std::make_shared<PreparedProseViewerEventEmitter>(
         SharedEventTarget{}, EventDispatcher::Weak{});
     [_component updateEventEmitter:_emitter];
-    SEL selector = @selector(prep_setAtomEventSink:);
-    if ([_component respondsToSelector:selector]) {
+    for (NSString *selectorName in @[@"prep_setAtomEventSink:", @"prep_setInlineNodePressEventSink:"]) {
+      SEL selector = NSSelectorFromString(selectorName);
+      if (![_component respondsToSelector:selector]) continue;
       __weak PREPPreparedProseViewerFabricEventHarness *weakSelf = self;
       using SetSink = void (*)(id, SEL, void (^)(NSDictionary<NSString *, id> *));
       ((SetSink)objc_msgSend)(_component, selector, ^(NSDictionary<NSString *, id> *event) {
@@ -92,6 +94,7 @@ using namespace facebook::react;
 - (void)dealloc
 {
   [_component prep_setAtomEventSink:nil];
+  [_component prep_setInlineNodePressEventSink:nil];
   [_component prepareForRecycle];
   _window.hidden = YES;
 }
@@ -126,6 +129,12 @@ using namespace facebook::react;
 - (void)setHostHidden:(BOOL)hidden { _host.hidden = hidden; }
 
 - (void)setLayoutWidth:(CGFloat)width { [self installMetricsWithWidth:width]; }
+
+- (void)setInlineNodeInteractionsEnabled:(BOOL)enabled
+{
+  _mutableProps->inlineNodeInteractionsEnabled = enabled;
+  [_component updateProps:_props oldProps:_props];
+}
 
 - (void)beginPendingReplacementWithWidth:(CGFloat)width
 {

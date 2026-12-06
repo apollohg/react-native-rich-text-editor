@@ -17,7 +17,24 @@ private struct PlainTextTemplate {
     let string: NSAttributedString
 }
 
+private struct PendingInlineNodeEdge {
+    let side: EditorInlineNodeEdge.Side
+    let range: NSRange
+    let node: EditorInlineNodeRenderedBox
+}
+
+private struct OpenInlineNode {
+    let node: EditorInlineNodeRenderedBox
+    let docPos: UInt32
+    let startEdge: NSRange
+    let semanticIndex: Int
+    var text = ""
+}
+
 extension CoreTextProseLayoutEngine {
+    static let hardBreakText = "\n"
+    private static let inlineNodeRetainedBytes = 256
+
     final class PlainTextPreparation {
         static let seedText = " "
         private var cached: PlainTextTemplate?
@@ -78,8 +95,23 @@ extension CoreTextProseLayoutEngine {
             immutableParagraphStyle = unsafeDowncast(paragraphStyle.copy() as AnyObject, to: NSParagraphStyle.self)
         } else { immutableParagraphStyle = nil }
         var atoms: [PreparedAtomSpec] = []
+        var inlineNodes: [PreparedInlineNodeSpec] = []
+        var inlineNodeEdges: [PendingInlineNodeEdge] = []
+        var openInlineNode: OpenInlineNode?
         var semanticRanges: [PreparedSemanticRange] = []
         var accessibilityRanges: [PreparedAccessibilityRange] = []
+
+        func appendInlineNodeEdge(_ edge: String, side: EditorInlineNodeEdge.Side, node: EditorInlineNodeRenderedBox?) -> NSRange {
+            var edgeAttributes = attributes(for: [], paint: paint, theme: theme, warningSemanticGeneration: warningSemanticGeneration, ancestors: ancestors)
+            edgeAttributes[.paragraphStyle] = immutableParagraphStyle
+            let range = NSRange(location: result.length, length: (edge as NSString).length)
+            if let node {
+                edgeAttributes[editorInlineNodeBoxAttribute] = node
+                inlineNodeEdges.append(PendingInlineNodeEdge(side: side, range: range, node: node))
+            }
+            result.append(NSAttributedString(string: edge, attributes: edgeAttributes))
+            return range
+        }
 
         func appendAccessibilityRange(_ range: NSRange, label: String, role: PreparedAccessibilityRange.Role) {
             guard range.length > 0 else { return }
@@ -103,11 +135,21 @@ extension CoreTextProseLayoutEngine {
                 if template != nil {
                     result.replaceCharacters(in: NSRange(location: 0, length: result.length), with: text)
                 } else {
-                    var textAttributes = attributes(for: marks, paint: paint, theme: theme, warningSemanticGeneration: warningSemanticGeneration, ancestors: ancestors)
+                    var textAttributes = attributes(
+                        for: marks,
+                        paint: paint,
+                        theme: theme,
+                        warningSemanticGeneration: warningSemanticGeneration,
+                        ancestors: ancestors,
+                        inlineNodeTypography: openInlineNode?.node.typography
+                    )
                     textAttributes[.paragraphStyle] = immutableParagraphStyle!
+                    textAttributes[editorInlineNodeBoxAttribute] = openInlineNode?.node
                     result.append(NSAttributedString(string: text, attributes: textAttributes))
                 }
                 let range = NSRange(location: start, length: (text as NSString).length)
+                openInlineNode?.text.append(text)
+                let inlineNodeRole = openInlineNode.map { PreparedAccessibilityRange.Role.inlineNode(semanticIndex: $0.semanticIndex) }
                 if let href = href(in: marks), !text.isEmpty {
                     let semanticIndex: Int
                     if case let .link(previous, previousHref, previousText)? = semanticRanges.last,
@@ -118,16 +160,44 @@ extension CoreTextProseLayoutEngine {
                         semanticRanges.append(.link(range: range, href: href, text: text))
                         semanticIndex = semanticRanges.count - 1
                     }
-                    appendAccessibilityRange(range, label: text, role: .link(semanticIndex: semanticIndex))
+                    appendAccessibilityRange(range, label: text, role: inlineNodeRole ?? .link(semanticIndex: semanticIndex))
                 } else {
-                    appendAccessibilityRange(range, label: text, role: .text)
+                    appendAccessibilityRange(range, label: text, role: inlineNodeRole ?? .text)
                 }
+            case let .inlineNodeStart(nodeType: nodeType, docPos: docPos, attrsJSON: attrsJSON, edge: edge):
+                let node = EditorInlineNodeRenderedBox(
+                    box: EditorStyleBox(EditorTheme.inlineNodeStyle(for: nodeType, in: theme.inlineNodes)),
+                    nodeType: nodeType,
+                    attrsJSON: attrsJSON,
+                    ordinal: inlineNodes.count
+                )
+                let startEdge = appendInlineNodeEdge(edge, side: .start, node: node)
+                semanticRanges.append(.inlineNode(range: startEdge, nodeType: nodeType, docPos: docPos, text: "", attrsJSON: attrsJSON))
+                openInlineNode = OpenInlineNode(node: node, docPos: docPos, startEdge: startEdge, semanticIndex: semanticRanges.count - 1)
+            case let .inlineNodeEnd(edge: edge):
+                let closing = openInlineNode
+                openInlineNode = nil
+                let endEdge = appendInlineNodeEdge(edge, side: .end, node: closing?.node)
+                guard let closing else { continue }
+                let range = NSRange(location: closing.startEdge.location, length: NSMaxRange(endEdge) - closing.startEdge.location)
+                semanticRanges[closing.semanticIndex] = .inlineNode(
+                    range: range,
+                    nodeType: closing.node.nodeType,
+                    docPos: closing.docPos,
+                    text: closing.text,
+                    attrsJSON: closing.node.attrsJSON
+                )
+                inlineNodes.append(PreparedInlineNodeSpec(range: range, startEdge: closing.startEdge, node: closing.node, semanticIndex: closing.semanticIndex))
             case let .atom(nodeType: nodeType, docPos: docPos, attrsJSON: attrsJSON, label: label):
                 if nodeType == "hardBreak" || nodeType == "hard_break" {
                     RenderBridge.overrideTrailingParagraphSpacing(in: result, paragraphSpacing: 0)
                     let range = NSRange(location: result.length, length: 1)
-                    result.append(NSAttributedString(string: "\n", attributes: baseAttributes(paint)))
-                    appendAccessibilityRange(range, label: "\n", role: .text)
+                    var breakAttributes = baseAttributes(paint)
+                    breakAttributes[editorInlineNodeBoxAttribute] = openInlineNode?.node
+                    result.append(NSAttributedString(string: Self.hardBreakText, attributes: breakAttributes))
+                    openInlineNode?.text.append(Self.hardBreakText)
+                    let role = openInlineNode.map { PreparedAccessibilityRange.Role.inlineNode(semanticIndex: $0.semanticIndex) } ?? .text
+                    appendAccessibilityRange(range, label: Self.hardBreakText, role: role)
                     continue
                 }
                 let appearance = atomAppearance(
@@ -182,6 +252,23 @@ extension CoreTextProseLayoutEngine {
                 }
             }
         }
+        if !inlineNodeEdges.isEmpty {
+            var paragraphLines: [NSRange: CTLine] = [:]
+            for edge in inlineNodeEdges {
+                let width = EditorInlineNodeEdgeTypesetting.resolvedWidth(edge.side, of: edge.node, edgeRange: edge.range, in: result) { paragraph in
+                    if let line = paragraphLines[paragraph] { return line }
+                    let line = CTLineCreateWithAttributedString(result.attributedSubstring(from: paragraph))
+                    paragraphLines[paragraph] = line
+                    return line
+                }
+                EditorInlineNodeEdgeTypesetting.applyCoreTextAttributes(
+                    for: EditorInlineNodeEdge(side: edge.side, width: width),
+                    to: result,
+                    in: edge.range
+                )
+            }
+            accessibilityRanges = Self.inlineNodeAccessibilityReadings(accessibilityRanges)
+        }
         // NSMutableAttributedString retains UTF-16 storage, attribute runs,
         // atom delegates, and copied labels. This scales with every character,
         // even when a narrow width turns it into many CTLines.
@@ -190,13 +277,51 @@ extension CoreTextProseLayoutEngine {
         let atomBytes = atoms.reduce(0) { partial, atom in
             partial + 256 + atom.label.utf8.count.rendererSaturatingMultiply(2)
         }
+        let inlineNodeBytes = inlineNodes.reduce(0) { partial, inlineNode in
+            partial + Self.inlineNodeRetainedBytes + inlineNode.node.attrsJSON.utf8.count.rendererSaturatingMultiply(2)
+        }
         return PreparedAttributedBlock(
             string: result,
             atoms: atoms,
+            inlineNodes: inlineNodes,
             semanticRanges: semanticRanges,
             accessibilityRanges: accessibilityRanges,
-            retainedBytes: 256 + stringBytes + attributeBytes + atomBytes
+            retainedBytes: 256 + stringBytes + attributeBytes + atomBytes + inlineNodeBytes
         )
+    }
+
+    private static func inlineNodeAccessibilityReadings(_ ranges: [PreparedAccessibilityRange]) -> [PreparedAccessibilityRange] {
+        var readings: [PreparedAccessibilityRange] = []
+        var textRun: [PreparedAccessibilityRange] = []
+        func flushTextRun() {
+            defer { textRun.removeAll() }
+            guard let first = textRun.first, let last = textRun.last,
+                  textRun.contains(where: { if case .inlineNode = $0.role { true } else { false } })
+            else {
+                readings.append(contentsOf: textRun)
+                return
+            }
+            readings.append(PreparedAccessibilityRange(
+                range: NSRange(location: first.range.location, length: NSMaxRange(last.range) - first.range.location),
+                label: textRun.map(\.label).joined(),
+                role: .text,
+                presence: .inlineNodesPlain
+            ))
+            readings.append(contentsOf: textRun.map {
+                PreparedAccessibilityRange(range: $0.range, label: $0.label, role: $0.role, presence: .inlineNodesPressable)
+            })
+        }
+        for range in ranges {
+            switch range.role {
+            case .text, .inlineNode:
+                textRun.append(range)
+            case .link, .mention:
+                flushTextRun()
+                readings.append(range)
+            }
+        }
+        flushTextRun()
+        return readings
     }
 
     func href(in marks: [FfiViewerMark]) -> String? {
@@ -206,7 +331,14 @@ extension CoreTextProseLayoutEngine {
         return nil
     }
 
-    func attributes(for marks: [FfiViewerMark], paint: PreparedTextPaint, theme: PreparedProseTheme, warningSemanticGeneration: String, ancestors: [String] = []) -> [NSAttributedString.Key: Any] {
+    func attributes(
+        for marks: [FfiViewerMark],
+        paint: PreparedTextPaint,
+        theme: PreparedProseTheme,
+        warningSemanticGeneration: String,
+        ancestors: [String] = [],
+        inlineNodeTypography: [String: Any]? = nil
+    ) -> [NSAttributedString.Key: Any] {
         let markValues: [Any] = marks.map { mark in
             var values = jsonDictionary(mark.attrsJson)
             values["type"] = mark.markType
@@ -215,6 +347,9 @@ extension CoreTextProseLayoutEngine {
         if let sheet = theme.styleSheet {
             var base: [NSAttributedString.Key: Any] = [.font: paint.font, .foregroundColor: paint.color]
             EditorStyleSheet.applyText(paint.textValues, to: &base, scale: theme.fontScale)
+            if let inlineNodeTypography {
+                EditorStyleSheet.applyText(inlineNodeTypography, to: &base, scale: theme.fontScale)
+            }
             var resolved = sheet.inlineAttributes(markValues, base: base, scale: theme.fontScale, ancestors: ancestors)
             for mark in marks where mark.markType == EditorStyleSheet.textStyleMark || mark.markType == EditorStyleSheet.fontMark {
                 EditorStyleSheet.applyText(jsonDictionary(mark.attrsJson), to: &resolved, scale: theme.fontScale)

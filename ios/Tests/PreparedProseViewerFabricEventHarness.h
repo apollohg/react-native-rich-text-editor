@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setTableLogicalOffset:(CGFloat)offset sourceIdentity:(NSString *)sourceIdentity;
 - (void)setHostHidden:(BOOL)hidden;
 - (void)setLayoutWidth:(CGFloat)width;
+- (void)setInlineNodeInteractionsEnabled:(BOOL)enabled;
 - (void)beginPendingReplacementWithWidth:(CGFloat)width;
 - (void)prepareReplacementAndInstall;
 - (void)expireLease;

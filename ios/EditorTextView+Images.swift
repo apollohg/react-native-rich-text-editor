@@ -227,7 +227,8 @@ extension EditorTextView {
             return !isDecelerating && touch.tapCount == 1 && canPlaceCaret(at: touch.location(in: self))
         }
         if gestureRecognizer === inlineNodePressRecognizer {
-            return touch.tapCount == 1 && hasPressableInlineNode(at: touch.location(in: self))
+            let point = touch.location(in: self)
+            return touch.tapCount == 1 && (hasPressableInlineNode(at: point) || hasPressableTableCellInlineNode(at: point))
         }
         if gestureRecognizer === inlineNodeSelectionTapRecognizer {
             return isSelectable && hasPressableInlineNode(at: touch.location(in: self))

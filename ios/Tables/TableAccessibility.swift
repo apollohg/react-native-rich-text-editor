@@ -289,6 +289,7 @@ enum TableAccessibility {
         root: PreparedProseLayout,
         rootNodes: [ViewerTablePresentedAccessibilityNode],
         linksEnabled: Bool,
+        inlineNodesPressable: Bool,
         detachedFrames: [TableAccessibilityDetachedFrame],
         tableDocumentPosition: ((String) -> UInt32?)?
     ) -> [TableAccessibilityItem] {
@@ -300,7 +301,7 @@ enum TableAccessibility {
                 pendingFrames.removeFirst()
             }
         }
-        for item in drawnItems(root: root, rootNodes: rootNodes, linksEnabled: linksEnabled) {
+        for item in drawnItems(root: root, rootNodes: rootNodes, linksEnabled: linksEnabled, inlineNodesPressable: inlineNodesPressable) {
             if case let .table(table) = item { flushFrames(before: tableDocumentPosition?(table.identity) ?? UInt32.max) }
             merged.append(item)
         }
@@ -311,10 +312,11 @@ enum TableAccessibility {
     private static func drawnItems(
         root: PreparedProseLayout,
         rootNodes: [ViewerTablePresentedAccessibilityNode],
-        linksEnabled: Bool
+        linksEnabled: Bool,
+        inlineNodesPressable: Bool
     ) -> [TableAccessibilityItem] {
         var pending = root.blocks.enumerated().compactMap { blockIndex, block in
-            block.tableSurface.map { (blockIndex, table($0, linksEnabled: linksEnabled)) }
+            block.tableSurface.map { (blockIndex, table($0, linksEnabled: linksEnabled, inlineNodesPressable: inlineNodesPressable)) }
         }
         var items: [TableAccessibilityItem] = []
         func flushTables(before blockIndex: Int) {
@@ -349,13 +351,13 @@ enum TableAccessibility {
         return nodes
     }
 
-    private static func table(_ surface: ViewerTableSurface, linksEnabled: Bool) -> TableAccessibilityTable {
+    private static func table(_ surface: ViewerTableSurface, linksEnabled: Bool, inlineNodesPressable: Bool) -> TableAccessibilityTable {
         let source = surface.sourceTable
         let accessibleCells = surface.cells.compactMap { cell -> TableAccessibilityCell? in
             let index = cell.sourceIndex
             guard let sourceCell = source?.cells[index]
             else { return nil }
-            let nodes = cell.accessibilitySummary
+            let nodes = cell.accessibilitySummary.filter { $0.presence.isPresent(inlineNodesPressable: inlineNodesPressable) }
             return TableAccessibilityCell(
                 surface: surface,
                 cell: cell,
@@ -661,9 +663,12 @@ final class TableAccessibilityCellElement: TableAccessibilityGeneratedElement, U
         get {
             guard isCurrent else { return [] }
             let interactions = interactions.map { node in
-                let name = node.node.role == .mention
-                    ? TableAccessibilityText.openMention(node.node.label).localized
-                    : TableAccessibilityText.openLink(node.node.label).localized
+                let name: String
+                switch node.node.role {
+                case .mention: name = TableAccessibilityText.openMention(node.node.label).localized
+                case .inlineNode: name = node.node.label
+                default: name = TableAccessibilityText.openLink(node.node.label).localized
+                }
                 let identity = node.sourceIdentity
                 return UIAccessibilityCustomAction(name: name) { [weak self] _ in
                     self?.activateInteraction(identity) ?? false

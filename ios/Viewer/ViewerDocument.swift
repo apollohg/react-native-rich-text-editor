@@ -228,6 +228,8 @@ struct ViewerListItemAncestor: Hashable {
 enum ViewerInline: Hashable {
     case text(text: String, marks: [FfiViewerMark])
     case atom(nodeType: String, docPos: UInt32, attrsJSON: String, label: String)
+    case inlineNodeStart(nodeType: String, docPos: UInt32, attrsJSON: String, edge: String)
+    case inlineNodeEnd(edge: String)
 }
 
 /// A renderable leaf block. Container nodes are represented by the inherited
@@ -337,6 +339,8 @@ struct ViewerDocument {
                 switch inline {
                 case let .text(text: value, marks: _): partial.append(value)
                 case let .atom(nodeType: _, docPos: _, attrsJSON: _, label: label): partial.append(label)
+                case let .inlineNodeStart(nodeType: _, docPos: _, attrsJSON: _, edge: edge), let .inlineNodeEnd(edge: edge):
+                    partial.append(edge)
                 }
             }
             return ViewerParagraph(text: text)
@@ -506,7 +510,9 @@ struct ViewerDocument {
                 renderableLeavesByListItem[listItemIdentity, default: []].append(rendered.count - 1)
             }
         }
+        var inlineNodeIsOpen = false
         for element in elements {
+            guard !inlineNodeIsOpen || element.mayAppearInsideInlineNode else { throw Self.unpairedInlineNodeError }
             switch element {
             case let .table(tableId):
                 let table = tableRecords[tableId]
@@ -548,9 +554,17 @@ struct ViewerDocument {
             case let .textRun(text: text, marks: marks):
                 guard !stack.isEmpty else { continue }
                 stack[stack.count - 1].inlines.append(.text(text: text, marks: marks))
-            case let .inlineNodeStart(nodeType: _, docPos: _, attrsJson: _, text: text), let .inlineNodeEnd(text: text):
+            case let .inlineNodeStart(nodeType: nodeType, docPos: docPos, attrsJson: attrsJson, text: edge):
                 guard !stack.isEmpty else { continue }
-                stack[stack.count - 1].inlines.append(.text(text: text, marks: []))
+                inlineNodeIsOpen = true
+                stack[stack.count - 1].inlines.append(
+                    .inlineNodeStart(nodeType: nodeType, docPos: try atomPosition(docPos), attrsJSON: attrsJson, edge: edge)
+                )
+            case let .inlineNodeEnd(text: edge):
+                guard !stack.isEmpty else { continue }
+                guard inlineNodeIsOpen else { throw Self.unpairedInlineNodeError }
+                inlineNodeIsOpen = false
+                stack[stack.count - 1].inlines.append(.inlineNodeEnd(edge: edge))
             case let .inlineAtom(nodeType: nodeType, docPos: docPos, attrsJson: attrsJson, label: label):
                 guard !stack.isEmpty else { continue }
                 stack[stack.count - 1].inlines.append(
@@ -610,6 +624,7 @@ struct ViewerDocument {
                 }
             }
         }
+        guard !inlineNodeIsOpen else { throw Self.unpairedInlineNodeError }
         for (identity, leaves) in renderableLeavesByListItem {
             guard let first = leaves.first, let final = leaves.last else { continue }
             for leaf in leaves {
@@ -639,6 +654,10 @@ struct ViewerDocument {
             ? [ViewerBlock(nodeType: "paragraph", depth: 0, inBlockquote: false, listContext: nil, listItemBoundary: nil, inlines: [.text(text: "", marks: [])])]
             : rendered
     }
+
+    private static let unpairedInlineNodeError = ProseViewerError.hostContract(
+        message: "The compiler returned unpaired inline content node elements."
+    )
 
     private static func validateAdmittedAttachments(
         elements: [FfiViewerElement],
@@ -865,6 +884,16 @@ struct ViewerDocument {
             checked: (value["checked"] as? Bool) ?? false,
             isLast: (value["isLast"] as? Bool) ?? false
         )
+    }
+}
+
+private extension FfiViewerElement {
+    var mayAppearInsideInlineNode: Bool {
+        switch self {
+        case .textRun, .inlineNodeEnd: true
+        case let .inlineAtom(nodeType, _, _, _): EditorNodeTypes.isHardBreak(nodeType)
+        case .table, .blockStart, .blockAtom, .blockEnd, .inlineNodeStart: false
+        }
     }
 }
 

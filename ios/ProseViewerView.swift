@@ -7,6 +7,13 @@ public struct ProseViewerMention {
     public let attrs: [String: Any]
 }
 
+public struct ProseViewerInlineNode {
+    public let nodeType: String
+    public let docPos: UInt32
+    public let text: String
+    public let attrs: [String: Any]
+}
+
 /// Interaction callbacks for an embedded prose viewer.
 public protocol ProseViewerInteractionDelegate: AnyObject {
     func proseViewer(_ view: ProseViewerView, didTapLink href: String, text: String)
@@ -20,7 +27,14 @@ public extension ProseViewerInteractionDelegate {
 
 /// A direct Core Text viewer. Its first finite measurement or layout prepares an immutable artifact.
 public final class ProseViewerView: UIView {
+    private static let viewerErrorDomain = "viewer"
+    private static let invalidInlineNodeAttributesCode = "INVALID_INLINE_NODE_ATTRIBUTES"
+    private static let invalidInlineNodeAttributesMessage = "The prepared inline node attributes are not a JSON object."
+
     public weak var interactionDelegate: ProseViewerInteractionDelegate?
+    public var onPressInlineNode: ((ProseViewerInlineNode) -> Void)? {
+        didSet { drawingView.inlineNodeInteractionsEnabled = onPressInlineNode != nil }
+    }
 
     private let layoutRegistry: PreparedProseLayoutRegistry
     private let drawingView = PreparedProseDrawingView(frame: .zero)
@@ -129,7 +143,7 @@ public final class ProseViewerView: UIView {
             guard
                 let docPos = interaction.docPos,
                 let attrsJSON = interaction.attrsJSON,
-                let attrs = Self.parseMentionAttrs(attrsJSON)
+                let attrs = Self.parseAttrsObject(attrsJSON)
             else {
                 interactionDelegate?.proseViewer(
                     self,
@@ -146,10 +160,25 @@ public final class ProseViewerView: UIView {
                 didTapMention: ProseViewerMention(docPos: docPos, label: interaction.label, attrs: attrs)
             )
             return true
+        case .inlineNode:
+            guard let onPressInlineNode, let nodeType = interaction.nodeType, let docPos = interaction.docPos else { return false }
+            guard let attrs = interaction.attrsJSON.flatMap(Self.parseAttrsObject) else {
+                interactionDelegate?.proseViewer(
+                    self,
+                    didFail: .compiler(
+                        domain: Self.viewerErrorDomain,
+                        code: Self.invalidInlineNodeAttributesCode,
+                        message: Self.invalidInlineNodeAttributesMessage
+                    )
+                )
+                return false
+            }
+            onPressInlineNode(ProseViewerInlineNode(nodeType: nodeType, docPos: docPos, text: interaction.label, attrs: attrs))
+            return true
         }
     }
 
-    private static func parseMentionAttrs(_ json: String) -> [String: Any]? {
+    private static func parseAttrsObject(_ json: String) -> [String: Any]? {
         guard let data = json.data(using: .utf8) else { return nil }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }

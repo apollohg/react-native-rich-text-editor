@@ -71,6 +71,35 @@ enum EditorInlineNodeBoxSlicing {
             )
         }
     }
+
+    static func lineGrowth(in characters: NSRange, of text: NSAttributedString) -> (above: CGFloat, below: CGFloat) {
+        var growth: (above: CGFloat, below: CGFloat) = (0, 0)
+        text.enumerateAttribute(editorInlineNodeBoxAttribute, in: characters, options: [.longestEffectiveRangeNotRequired]) { value, _, _ in
+            guard let node = value as? EditorInlineNodeRenderedBox else { return }
+            let nodeGrowth = node.box.inlineNodeLineGrowth
+            growth = (max(growth.above, nodeGrowth.above), max(growth.below, nodeGrowth.below))
+        }
+        return growth
+    }
+
+    static func trimmingTrailingWhitespace(of characters: NSRange, in text: NSAttributedString) -> NSRange {
+        let string = text.string as NSString
+        let whitespace = CharacterSet.whitespacesAndNewlines as NSCharacterSet
+        var end = NSMaxRange(characters)
+        while end > characters.location + 1, whitespace.characterIsMember(string.character(at: end - 1)) { end -= 1 }
+        return NSRange(location: characters.location, length: end - characters.location)
+    }
+
+    static func fontExtent(of characters: NSRange, in text: NSAttributedString) -> (ascender: CGFloat, descender: CGFloat) {
+        var ascender: CGFloat = 0
+        var descender: CGFloat = 0
+        text.enumerateAttribute(.font, in: characters, options: [.longestEffectiveRangeNotRequired]) { value, _, _ in
+            guard let font = value as? UIFont else { return }
+            ascender = max(ascender, font.ascender)
+            descender = min(descender, font.descender)
+        }
+        return (ascender, descender)
+    }
 }
 
 extension EditorStyleBox {
@@ -112,7 +141,11 @@ extension EditorTheme {
     }()
 
     func inlineNodeStyle(for nodeType: String) -> [String: Any] {
-        guard let themed = inlineNodes[nodeType] else { return Self.defaultInlineNodeStyle }
-        return Self.defaultInlineNodeStyle.merging(themed) { _, themedValue in themedValue }
+        Self.inlineNodeStyle(for: nodeType, in: inlineNodes)
+    }
+
+    static func inlineNodeStyle(for nodeType: String, in inlineNodes: [String: [String: Any]]) -> [String: Any] {
+        guard let themed = inlineNodes[nodeType] else { return defaultInlineNodeStyle }
+        return defaultInlineNodeStyle.merging(themed) { _, themedValue in themedValue }
     }
 }

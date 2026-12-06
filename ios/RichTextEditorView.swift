@@ -138,6 +138,16 @@ final class RichTextEditorView: UIView, UIGestureRecognizerDelegate {
         didSet { if !tableEditMenuEnabled { tableSurface.dismissCellEditMenu() } }
     }
     var tableCellBindingAuthority: ((EditorV2Adapter) -> Bool)?
+    var inlineNodePressEnabled = false {
+        didSet {
+            textInputs.forEach { $0.inlineNodePressEnabled = inlineNodePressEnabled }
+            tableSurface.inlineNodePressEnabled = inlineNodePressEnabled
+        }
+    }
+    var onTableCellInlineNodePress: ((PreparedProseInteraction) -> Void)? {
+        get { tableSurface.onInlineNodePress }
+        set { tableSurface.onInlineNodePress = newValue }
+    }
 
     var activeTextInput: EditorTextView {
         switch tableInputCoordinator.phase {
@@ -815,6 +825,14 @@ final class RichTextEditorView: UIView, UIGestureRecognizerDelegate {
         textView.rootTableContains = { [weak self] point in
             guard let self else { return false }
             return self.tableSurface.rootTableContains(self.textView.convert(point, to: self.tableSurface))
+        }
+        textView.tableCellInlineNodeContains = { [weak self] point in
+            guard let self else { return false }
+            return self.tableSurface.inlineNodeInteraction(at: self.textView.convert(point, to: self.tableSurface)) != nil
+        }
+        textView.pressTableCellInlineNode = { [weak self] point in
+            guard let self else { return }
+            self.tableSurface.pressInlineNode(at: self.textView.convert(point, to: self.tableSurface))
         }
         textView.focusedTableCellInput = { [weak self] in
             guard let self, self.activeTextInput !== self.textView, self.activeTextInput.isFirstResponder

@@ -175,7 +175,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         var ascent = baselineOffset.pointee + (height - lineFragmentUsedRect.pointee.height) / 2
         var descent = height - ascent
         if holdsInlineNodeEdges {
-            let growth = inlineNodeLineGrowth(in: characters, of: storage)
+            let growth = EditorInlineNodeBoxSlicing.lineGrowth(in: characters, of: storage)
             ascent += growth.above
             descent += growth.below
         }
@@ -371,28 +371,17 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
     }
 
-    private func inlineNodeLineGrowth(in characters: NSRange, of storage: NSTextStorage) -> (above: CGFloat, below: CGFloat) {
-        var growth: (above: CGFloat, below: CGFloat) = (0, 0)
-        storage.enumerateAttribute(editorInlineNodeBoxAttribute, in: characters, options: [.longestEffectiveRangeNotRequired]) { value, _, _ in
-            guard let node = value as? EditorInlineNodeRenderedBox else { return }
-            let nodeGrowth = node.box.inlineNodeLineGrowth
-            growth = (max(growth.above, nodeGrowth.above), max(growth.below, nodeGrowth.below))
-        }
-        return growth
-    }
-
     func inlineNodeEdgeWidth(_ edge: EditorInlineNodeEdge, at charIndex: Int, in storage: NSTextStorage) -> CGFloat {
         guard let node = storage.attribute(editorInlineNodeBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeRenderedBox,
               node.hasUnevenEdges
         else { return edge.width }
         var edgeRange = NSRange()
         storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, longestEffectiveRange: &edgeRange, in: NSRange(location: 0, length: storage.length))
-        let glyphCharacter = EditorInlineNodeEdgeTypesetting.firstGlyphRange(in: storage, edgeRange: edgeRange).location
-        let paragraph = (storage.string as NSString).paragraphRange(for: NSRange(location: glyphCharacter, length: 0))
-        let line = inlineNodeParagraphLines[paragraph] ?? CTLineCreateWithAttributedString(storage.attributedSubstring(from: paragraph))
-        inlineNodeParagraphLines[paragraph] = line
-        let isRightToLeft = EditorInlineNodeEdgeTypesetting.isRightToLeft(characterAt: glyphCharacter - paragraph.location, in: line)
-        return node.edgeWidth(edge.side, isRightToLeft: isRightToLeft)
+        return EditorInlineNodeEdgeTypesetting.resolvedWidth(edge.side, of: node, edgeRange: edgeRange, in: storage) { paragraph in
+            let line = inlineNodeParagraphLines[paragraph] ?? CTLineCreateWithAttributedString(storage.attributedSubstring(from: paragraph))
+            inlineNodeParagraphLines[paragraph] = line
+            return line
+        }
     }
 
     func inlineNodeBoxPieces(forCharacterRange characters: NSRange) -> [EditorInlineNodeBoxPiece] {
@@ -409,7 +398,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         let isRightToLeft = isRightToLeftGlyph(at: glyphs.location)
         let lineRects = lines.enumerated().compactMap { index, line -> (rect: CGRect, isRightToLeft: Bool)? in
             let lineCharacters = characterRange(forGlyphRange: line.glyphs, actualGlyphRange: nil)
-            let boxed = index == lines.count - 1 ? lineCharacters : Self.trimmingTrailingWhitespace(of: lineCharacters, in: storage)
+            let boxed = index == lines.count - 1 ? lineCharacters : EditorInlineNodeBoxSlicing.trimmingTrailingWhitespace(of: lineCharacters, in: storage)
             var bounds = CGRect.null
             enumerateEnclosingRects(
                 forGlyphRange: glyphRange(forCharacterRange: boxed, actualCharacterRange: nil),
@@ -418,7 +407,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             ) { rect, _ in bounds = bounds.union(rect) }
             guard !bounds.isNull else { return nil }
             let baseline = line.fragment.minY + location(forGlyphAt: line.glyphs.location).y
-            let extent = Self.fontExtent(of: boxed, in: storage)
+            let extent = EditorInlineNodeBoxSlicing.fontExtent(of: boxed, in: storage)
             let rect = CGRect(x: bounds.minX, y: baseline - extent.ascender, width: bounds.width, height: extent.ascender - extent.descender)
             return (rect, isRightToLeft)
         }
@@ -481,25 +470,6 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         var level: UInt8 = 0
         getGlyphs(in: NSRange(location: glyphIndex, length: 1), glyphs: nil, properties: nil, characterIndexes: nil, bidiLevels: &level)
         return !level.isMultiple(of: 2)
-    }
-
-    private static func trimmingTrailingWhitespace(of characters: NSRange, in storage: NSTextStorage) -> NSRange {
-        let text = storage.string as NSString
-        let whitespace = CharacterSet.whitespacesAndNewlines as NSCharacterSet
-        var end = NSMaxRange(characters)
-        while end > characters.location + 1, whitespace.characterIsMember(text.character(at: end - 1)) { end -= 1 }
-        return NSRange(location: characters.location, length: end - characters.location)
-    }
-
-    private static func fontExtent(of characters: NSRange, in storage: NSTextStorage) -> (ascender: CGFloat, descender: CGFloat) {
-        var ascender: CGFloat = 0
-        var descender: CGFloat = 0
-        storage.enumerateAttribute(.font, in: characters, options: [.longestEffectiveRangeNotRequired]) { value, _, _ in
-            guard let font = value as? UIFont else { return }
-            ascender = max(ascender, font.ascender)
-            descender = min(descender, font.descender)
-        }
-        return (ascender, descender)
     }
 
     private struct StyledBoxDrawGroup {

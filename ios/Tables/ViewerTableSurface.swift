@@ -6,19 +6,22 @@ struct TableCellAccessibilitySummary: Equatable {
     let label: String
     let rectangleCount: Int
     let sourceBlockIndex: Int?
+    let presence: PreparedProseAccessibilityNode.Presence
 
     init(
         interactionIndex: Int?,
         role: PreparedProseAccessibilityNode.Role,
         label: String,
         rectangleCount: Int,
-        sourceBlockIndex: Int?
+        sourceBlockIndex: Int?,
+        presence: PreparedProseAccessibilityNode.Presence = .always
     ) {
         self.interactionIndex = interactionIndex
         self.role = role
         self.label = label
         self.rectangleCount = rectangleCount
         self.sourceBlockIndex = sourceBlockIndex
+        self.presence = presence
     }
 
     init(_ node: PreparedProseAccessibilityNode) {
@@ -27,7 +30,8 @@ struct TableCellAccessibilitySummary: Equatable {
             role: node.role,
             label: node.label,
             rectangleCount: node.rects.count,
-            sourceBlockIndex: node.sourceBlockIndex
+            sourceBlockIndex: node.sourceBlockIndex,
+            presence: node.presence
         )
     }
 

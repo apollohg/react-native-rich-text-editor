@@ -57,12 +57,19 @@ extension EditorTextView {
         inlineNodePressEnabled && inlineNode(at: point) != nil
     }
 
+    func hasPressableTableCellInlineNode(at point: CGPoint) -> Bool {
+        inlineNodePressEnabled && tableCellInlineNodeContains?(point) == true
+    }
+
     @objc
     func handleInlineNodePressTap(_ recognizer: UITapGestureRecognizer) {
-        guard recognizer.state == .ended, inlineNodePressEnabled,
-              let hit = inlineNode(at: recognizer.location(in: self))
-        else { return }
-        onInlineNodePress?(hit)
+        guard recognizer.state == .ended, inlineNodePressEnabled else { return }
+        let point = recognizer.location(in: self)
+        if let hit = inlineNode(at: point) {
+            onInlineNodePress?(hit)
+        } else {
+            pressTableCellInlineNode?(point)
+        }
     }
 
     @objc

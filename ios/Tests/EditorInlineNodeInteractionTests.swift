@@ -640,10 +640,57 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
         }
     }
 
-    private func tapPressableNode(at point: CGPoint, in textView: EditorTextView, _ context: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(
+    func testPressOnANodeInAnInactiveTableCellFiresWithoutActivatingTheCell() throws {
+        try withFixture(config: tableConfig(), document: try tableDocument()) { fixture in
+            let view = fixture.host.richTextView
+            let textView = view.textView
+            let surface = try XCTUnwrap(view.subviews.compactMap { $0 as? EditorTableSurface }.first)
+            let drawing = try XCTUnwrap(surface.subviews.compactMap { $0 as? PreparedProseDrawingView }.first)
+            let tableID = try fixture.adapter.editableTableID()
+            let cell = try XCTUnwrap(drawing.presentedTableCell(tableID: tableID, sourceIndex: 0), "the first cell is drawn")
+            let piece = try XCTUnwrap(cell.content.blocks.flatMap(\.fragments).compactMap(\.inlineNodePiece).first, "the inactive cell draws a node box")
+            let drawingPoint = CGPoint(x: cell.contentBounds.minX + piece.rect.midX, y: cell.contentBounds.minY + piece.rect.midY)
+            let point = drawing.convert(drawingPoint, to: textView)
+            let context = "piece \(piece) in cell \(cell.contentBounds), text view point \(point)"
+
+            XCTAssertFalse(
+                textView.gestureRecognizer(textView.inlineNodePressRecognizer, shouldReceive: StubTouch(at: point, tapCount: 1)),
+                "without a handler the cell tap is unchanged. \(context)"
+            )
+            fixture.host.setInlineNodePressEnabled(true)
+            let wasFirstResponder = textView.isFirstResponder
+            tapPressableNode(at: point, in: textView, context)
+            flushMainQueue()
+
+            let payload = try XCTUnwrap(fixture.presses.payloads.last, context)
+            XCTAssertEqual(fixture.presses.payloads.count, 1, "\(fixture.presses.payloads)")
+            XCTAssertEqual(payload["nodeType"] as? String, Self.tagNodeType, "\(payload)")
+            XCTAssertEqual((payload["docPos"] as? NSNumber)?.uint32Value, Self.cellTagDocPos, "absolute docPos: \(payload)")
+            XCTAssertEqual(payload["attrsJson"] as? String, Self.tagAttrsJSON, "\(payload)")
+            XCTAssertEqual(payload["text"] as? String, Self.nodeText, "\(payload)")
+            XCTAssertEqual(payload["documentRevision"] as? String, String(fixture.adapter.baseDocumentRevision), "\(payload)")
+            XCTAssertTrue(view.activeTextInput === textView, "the press does not activate the cell. \(context)")
+            XCTAssertEqual(textView.isFirstResponder, wasFirstResponder, "the press leaves focus as it was. \(context)")
+
+            XCTAssertNotNil(fixture.adapter.setContentJson(try tableDocument(secondCellText: Self.typedText)), "the engine moves on without a new presentation")
+            tapPressableNode(at: point, in: textView, context, expectsReceive: false)
+            flushMainQueue()
+            XCTAssertEqual(fixture.presses.payloads.count, 1, "a press on a stale presentation is dropped: \(fixture.presses.payloads)")
+        }
+    }
+
+    private func tapPressableNode(
+        at point: CGPoint,
+        in textView: EditorTextView,
+        _ context: String,
+        expectsReceive: Bool = true,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertEqual(
             textView.gestureRecognizer(textView.inlineNodePressRecognizer, shouldReceive: StubTouch(at: point, tapCount: 1)),
-            "the press recognizer must receive the tap. \(context)",
+            expectsReceive,
+            "the press recognizer receive decision. \(context)",
             file: file,
             line: line
         )

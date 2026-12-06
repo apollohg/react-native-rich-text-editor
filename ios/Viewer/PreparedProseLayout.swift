@@ -134,6 +134,7 @@ enum PreparedProseFragmentKind: String, Hashable {
     case atom
     case strike
     case image
+    case inlineNode
 }
 
 /// A fully prepared paint operation. Core Text lines, colours, metrics, and
@@ -152,6 +153,7 @@ final class PreparedProseFragment {
     let padding: UIEdgeInsets
     let label: String?
     let checked: Bool
+    let inlineNodePiece: EditorInlineNodeBoxPiece?
 
     init(
         kind: PreparedProseFragmentKind,
@@ -165,9 +167,11 @@ final class PreparedProseFragment {
         padding: UIEdgeInsets = .zero,
         label: String? = nil,
         checked: Bool = false,
-        styleBox: EditorStyleBox? = nil
+        styleBox: EditorStyleBox? = nil,
+        inlineNodePiece: EditorInlineNodeBoxPiece? = nil
     ) {
         self.styleBox = styleBox
+        self.inlineNodePiece = inlineNodePiece
         self.kind = kind
         self.line = line
         self.origin = origin
@@ -237,7 +241,7 @@ final class PreparedProseBlock {
 /// Immutable hit payload. Rectangles are in artifact coordinates, ordered by
 /// visual line, and never require Core Text work after publication.
 struct PreparedProseInteraction: Hashable {
-    enum Kind: Hashable { case link, mention }
+    enum Kind: Hashable { case link, mention, inlineNode }
 
     let kind: Kind
     let rects: [CGRect]
@@ -246,10 +250,21 @@ struct PreparedProseInteraction: Hashable {
     let docPos: UInt32?
     let label: String
     let attrsJSON: String?
+    let nodeType: String?
     /// Local prepared-block index, retained so mounted traversal never infers source order from paint bounds.
     let sourceBlockIndex: Int?
 
-    init(kind: Kind, rects: [CGRect], href: String?, visibleText: String, docPos: UInt32?, label: String, attrsJSON: String?, sourceBlockIndex: Int? = nil) {
+    init(
+        kind: Kind,
+        rects: [CGRect],
+        href: String?,
+        visibleText: String,
+        docPos: UInt32?,
+        label: String,
+        attrsJSON: String?,
+        nodeType: String? = nil,
+        sourceBlockIndex: Int? = nil
+    ) {
         self.kind = kind
         self.rects = rects
         self.href = href
@@ -257,36 +272,61 @@ struct PreparedProseInteraction: Hashable {
         self.docPos = docPos
         self.label = label
         self.attrsJSON = attrsJSON
+        self.nodeType = nodeType
         self.sourceBlockIndex = sourceBlockIndex
     }
 
     var estimatedRetainedBytes: Int {
         144 + rects.count * 64 + (href?.utf8.count ?? 0) * 2 + visibleText.utf8.count * 2
-            + label.utf8.count * 2 + (attrsJSON?.utf8.count ?? 0) + (sourceBlockIndex == nil ? 0 : 8)
+            + label.utf8.count * 2 + (attrsJSON?.utf8.count ?? 0) + (nodeType?.utf8.count ?? 0) * 2
+            + (sourceBlockIndex == nil ? 0 : 8)
     }
 }
 
 /// A lightweight virtual-node descriptor. UIKit elements are deliberately
 /// created only when VoiceOver asks the container for an index.
 struct PreparedProseAccessibilityNode: Hashable {
-    enum Role: Hashable { case text, heading, link, mention, image, separator }
+    enum Role: Hashable { case text, heading, link, mention, image, separator, inlineNode }
+
+    enum Presence: Hashable {
+        case always
+        case inlineNodesPressable
+        case inlineNodesPlain
+
+        func isPresent(inlineNodesPressable pressable: Bool) -> Bool {
+            switch self {
+            case .always: true
+            case .inlineNodesPressable: pressable
+            case .inlineNodesPlain: !pressable
+            }
+        }
+    }
 
     let interactionIndex: Int?
     let role: Role
     let label: String
     let rects: [CGRect]
     let sourceBlockIndex: Int?
+    let presence: Presence
 
     init(interactionIndex: Int?, role: Role, label: String, bounds: CGRect, sourceBlockIndex: Int? = nil) {
         self.init(interactionIndex: interactionIndex, role: role, label: label, rects: [bounds], sourceBlockIndex: sourceBlockIndex)
     }
 
-    init(interactionIndex: Int?, role: Role, label: String, rects: [CGRect], sourceBlockIndex: Int? = nil) {
+    init(
+        interactionIndex: Int?,
+        role: Role,
+        label: String,
+        rects: [CGRect],
+        sourceBlockIndex: Int? = nil,
+        presence: Presence = .always
+    ) {
         self.interactionIndex = interactionIndex
         self.role = role
         self.label = label
         self.rects = rects
         self.sourceBlockIndex = sourceBlockIndex
+        self.presence = presence
     }
 
     var bounds: CGRect { rects.reduce(.null) { $0.union($1) } }

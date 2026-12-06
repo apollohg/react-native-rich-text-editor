@@ -13,30 +13,60 @@ extension NativeEditorExpoView {
     func configureInlineNodePress() {
         for input in richTextView.textInputs {
             input.onInlineNodePress = { [weak self, weak input] hit in
-                guard let self, let input else { return }
-                self.dispatchInlineNodePress(hit, from: input)
+                guard let self, let input,
+                      let adapter = EditorV2Registry.adapter(forLegacyId: input.editorId),
+                      let documentRevision = Self.inlineNodePressRevision(of: input, adapter: adapter)
+                else { return }
+                self.dispatchInlineNodePress(
+                    nodeType: hit.nodeType,
+                    docPos: hit.docPos,
+                    attrsJSON: hit.attrsJSON,
+                    text: hit.text,
+                    documentRevision: documentRevision,
+                    originatingEditorId: input.editorId
+                )
             }
+        }
+        richTextView.onTableCellInlineNodePress = { [weak self] interaction in
+            guard let self,
+                  let nodeType = interaction.nodeType,
+                  let docPos = interaction.docPos,
+                  let attrsJSON = interaction.attrsJSON,
+                  let adapter = EditorV2Registry.adapter(forLegacyId: self.richTextView.textView.editorId)
+            else { return }
+            self.dispatchInlineNodePress(
+                nodeType: nodeType,
+                docPos: docPos,
+                attrsJSON: attrsJSON,
+                text: interaction.label,
+                documentRevision: adapter.baseDocumentRevision,
+                originatingEditorId: self.richTextView.textView.editorId
+            )
         }
     }
 
     func setInlineNodePressEnabled(_ enabled: Bool) {
-        richTextView.textInputs.forEach { $0.inlineNodePressEnabled = enabled }
+        richTextView.inlineNodePressEnabled = enabled
     }
 
-    private func dispatchInlineNodePress(_ hit: EditorInlineNodeHit, from input: EditorTextView) {
-        let originatingEditorId = input.editorId
-        guard let adapter = EditorV2Registry.adapter(forLegacyId: originatingEditorId),
-              let documentRevision = Self.inlineNodePressRevision(of: input, adapter: adapter),
-              let event = Self.editorScopedEventPayload(
-                  [
-                      InlineNodePressEventField.nodeType: hit.nodeType,
-                      InlineNodePressEventField.docPos: Int(hit.docPos),
-                      InlineNodePressEventField.attrsJson: hit.attrsJSON,
-                      InlineNodePressEventField.text: hit.text,
-                      InlineNodePressEventField.documentRevision: String(documentRevision)
-                  ],
-                  originatingEditorId: originatingEditorId
-              )
+    private func dispatchInlineNodePress(
+        nodeType: String,
+        docPos: UInt32,
+        attrsJSON: String,
+        text: String,
+        documentRevision: UInt64,
+        originatingEditorId: UInt64
+    ) {
+        guard let event = Self.editorScopedEventPayload(
+            [
+                InlineNodePressEventField.nodeType: nodeType,
+                InlineNodePressEventField.docPos: Int(docPos),
+                InlineNodePressEventField.attrsJson: attrsJSON,
+                InlineNodePressEventField.text: text,
+                InlineNodePressEventField.documentRevision: String(documentRevision)
+            ],
+            originatingEditorId: originatingEditorId
+        )
         else { return }
         if let onInlineNodePressForTesting {
             onInlineNodePressForTesting(event)

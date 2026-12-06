@@ -526,6 +526,8 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
     var keyboardBottomInset: CGFloat = 0
     var focusedTableCellInput: (() -> EditorTextView?)?
     var rootTableContains: ((CGPoint) -> Bool)?
+    var tableCellInlineNodeContains: ((CGPoint) -> Bool)?
+    var pressTableCellInlineNode: ((CGPoint) -> Void)?
     private var isResolvingContentSize = false
 
     private func resolvedContentSize(_ proposedSize: CGSize) -> CGSize {

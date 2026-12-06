@@ -365,7 +365,17 @@ private extension PreparedProseLayout {
             size: size,
             blocks: neutralBlocks,
             interactions: interactions.map {
-                PreparedProseInteraction(kind: $0.kind, rects: $0.rects, href: $0.href, visibleText: $0.visibleText, docPos: nil, label: $0.label, attrsJSON: nil, sourceBlockIndex: $0.sourceBlockIndex)
+                PreparedProseInteraction(
+                    kind: $0.kind,
+                    rects: $0.rects,
+                    href: $0.href,
+                    visibleText: $0.visibleText,
+                    docPos: nil,
+                    label: $0.label,
+                    attrsJSON: nil,
+                    nodeType: $0.nodeType,
+                    sourceBlockIndex: $0.sourceBlockIndex
+                )
             },
             accessibilityNodes: accessibilityNodes,
             imageAttachments: imageAttachments.map {
