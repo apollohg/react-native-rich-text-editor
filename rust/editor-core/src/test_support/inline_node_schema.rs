@@ -10,6 +10,12 @@ use crate::serialize::{from_prosemirror_json, UnknownTypeMode};
 
 pub(crate) const INLINE_TAG_NODE: &str = "tag";
 pub(crate) const MENTION_LABEL: &str = "Ada";
+pub(crate) const TAG_ID_ATTR: &str = "id";
+pub(crate) const TAG_DOC_TAG_ID: u64 = 7;
+pub(crate) const TAG_DOC_TEXT_BEFORE_NODE: &str = "ab";
+pub(crate) const TAG_DOC_NODE_TEXT: &str = "xy";
+pub(crate) const TAG_DOC_TEXT_AFTER_NODE: &str = "cd";
+pub(crate) const TAG_DOC_NODE_POSITION: u32 = 3;
 const PARAGRAPH_NODE: &str = "paragraph";
 const BOLD_MARK: &str = "bold";
 const HARD_BREAK_NODE: &str = "hardBreak";
@@ -19,15 +25,19 @@ pub(crate) fn inline_tag_schema_json() -> Value {
     let nodes = schema["nodes"]
         .as_array_mut()
         .expect("the Tiptap schema declares its nodes");
-    nodes.push(json!({
+    nodes.push(inline_tag_node_spec_json());
+    nodes.push(mention_node_spec_json());
+    schema
+}
+
+pub(crate) fn inline_tag_node_spec_json() -> Value {
+    json!({
         "name": INLINE_TAG_NODE,
         "content": "inline*",
         "group": "inline",
         "role": "inline",
-        "attrs": { "id": { "default": null } }
-    }));
-    nodes.push(mention_node_spec_json());
-    schema
+        "attrs": { TAG_ID_ATTR: { "default": null } }
+    })
 }
 
 pub(crate) fn inline_tag_schema() -> Schema {
@@ -69,21 +79,15 @@ fn doc_json(blocks: Vec<Value>) -> Value {
 }
 
 pub(crate) fn tag_doc_json() -> Value {
-    json!({
-        "type": "doc",
-        "content": [{
-            "type": "paragraph",
-            "content": [
-                { "type": "text", "text": "ab" },
-                {
-                    "type": INLINE_TAG_NODE,
-                    "attrs": { "id": 7 },
-                    "content": [{ "type": "text", "text": "xy" }]
-                },
-                { "type": "text", "text": "cd" }
-            ]
-        }]
-    })
+    doc_json(vec![paragraph_json(vec![
+        text_json(TAG_DOC_TEXT_BEFORE_NODE),
+        json!({
+            "type": INLINE_TAG_NODE,
+            "attrs": { TAG_ID_ATTR: TAG_DOC_TAG_ID },
+            "content": [text_json(TAG_DOC_NODE_TEXT)]
+        }),
+        text_json(TAG_DOC_TEXT_AFTER_NODE),
+    ])])
 }
 
 pub(crate) fn empty_tag_doc_json() -> Value {

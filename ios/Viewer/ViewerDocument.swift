@@ -548,6 +548,9 @@ struct ViewerDocument {
             case let .textRun(text: text, marks: marks):
                 guard !stack.isEmpty else { continue }
                 stack[stack.count - 1].inlines.append(.text(text: text, marks: marks))
+            case let .inlineNodeStart(nodeType: _, docPos: _, attrsJson: _, text: text), let .inlineNodeEnd(text: text):
+                guard !stack.isEmpty else { continue }
+                stack[stack.count - 1].inlines.append(.text(text: text, marks: []))
             case let .inlineAtom(nodeType: nodeType, docPos: docPos, attrsJson: attrsJson, label: label):
                 guard !stack.isEmpty else { continue }
                 stack[stack.count - 1].inlines.append(
@@ -683,7 +686,7 @@ struct ViewerDocument {
                 depth += 1
             case .blockEnd:
                 if depth == 0 { plain = false } else { depth -= 1 }
-            case .textRun:
+            case .textRun, .inlineNodeStart, .inlineNodeEnd:
                 if depth == 0 { plain = false }
             case .inlineAtom, .blockAtom, .table:
                 plain = false

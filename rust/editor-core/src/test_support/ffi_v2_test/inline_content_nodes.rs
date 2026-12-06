@@ -1,3 +1,8 @@
+use crate::test_support::inline_node_schema::{
+    inline_tag_schema_json, tag_doc_json, INLINE_TAG_NODE, TAG_DOC_NODE_POSITION,
+    TAG_DOC_NODE_TEXT, TAG_DOC_TAG_ID, TAG_DOC_TEXT_AFTER_NODE, TAG_DOC_TEXT_BEFORE_NODE,
+    TAG_ID_ATTR,
+};
 use crate::test_support::prose_corpus::{
     ProseCorpus, ProseSize, LARGE_PROSE, MEDIUM_PROSE, PROSE_CORPUS_SIZES, PROSE_TITLE_PREFIX,
     SMALL_PROSE, VERY_LARGE_PROSE,
@@ -23,8 +28,9 @@ const PINNED_RENDER_SHA256: [(ProseSize, &str); 4] = [
     ),
 ];
 
-fn render_blocks_sha256(size: ProseSize) -> String {
+fn prose_corpus_render_blocks(size: ProseSize, schema: Value) -> String {
     let id = create_handle(json!({
+        "schema": schema,
         "initialization": {
             "type": "localJson",
             "json": ProseCorpus::new(PROSE_TITLE_PREFIX, size).document_json(),
@@ -39,7 +45,14 @@ fn render_blocks_sha256(size: ProseSize) -> String {
         "render update carries renderBlocks for prose corpus {}",
         size.0
     );
-    format!("{:x}", Sha256::digest(render_blocks.to_string().as_bytes()))
+    render_blocks.to_string()
+}
+
+fn render_blocks_sha256(size: ProseSize) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(prose_corpus_render_blocks(size, tiptap_schema_json()).as_bytes())
+    )
 }
 
 #[test]
@@ -59,14 +72,25 @@ fn render_output_for_the_prose_corpus_is_pinned() {
     }
 }
 
+#[test]
+fn declaring_an_inline_node_does_not_change_other_render_output() {
+    for size in PROSE_CORPUS_SIZES {
+        assert_eq!(
+            prose_corpus_render_blocks(size, inline_tag_schema_json()),
+            prose_corpus_render_blocks(size, tiptap_schema_json()),
+            "renderBlocks for prose corpus {} differ once the schema declares an inline node",
+            size.0
+        );
+    }
+}
+
 fn inline_tag_config(document: Value) -> Value {
     json!({
-        "schema": crate::test_support::inline_node_schema::inline_tag_schema_json(),
+        "schema": inline_tag_schema_json(),
         "initialization": { "type": "localJson", "json": document },
     })
 }
 
-const TAG_DOC_NODE_POSITION: u32 = 3;
 const TAG_DOC_AFTER_NODE_POSITION: u32 = 7;
 const TAG_DOC_NODE_START_SCALAR: u32 = 2;
 
@@ -122,9 +146,7 @@ fn doc_to_scalar_of(id: &str, doc_pos: u32) -> u32 {
 
 #[test]
 fn native_caret_inside_a_node_moves_to_the_nearer_side() {
-    let id = create_handle(inline_tag_config(
-        crate::test_support::inline_node_schema::tag_doc_json(),
-    ));
+    let id = create_handle(inline_tag_config(tag_doc_json()));
     let l = inline_node_edge_scalars();
     let node_end = tag_doc_node_end_scalar();
     let caret = 3 + l;
@@ -164,9 +186,7 @@ fn native_caret_inside_a_node_moves_to_the_nearer_side() {
 
 #[test]
 fn native_range_ending_inside_a_node_covers_the_whole_node() {
-    let id = create_handle(inline_tag_config(
-        crate::test_support::inline_node_schema::tag_doc_json(),
-    ));
+    let id = create_handle(inline_tag_config(tag_doc_json()));
     let inside = 3 + inline_node_edge_scalars();
     let node_end = tag_doc_node_end_scalar();
     assert_eq!(
@@ -205,9 +225,7 @@ fn native_range_ending_inside_a_node_covers_the_whole_node() {
 
 #[test]
 fn document_position_selection_inside_a_node_moves_out() {
-    let id = create_handle(inline_tag_config(
-        crate::test_support::inline_node_schema::tag_doc_json(),
-    ));
+    let id = create_handle(inline_tag_config(tag_doc_json()));
     let l = inline_node_edge_scalars();
     let inside_scalars = [4, 5].map(|doc_pos| doc_to_scalar_of(&id, doc_pos));
     assert_eq!(
@@ -234,9 +252,7 @@ fn document_position_selection_inside_a_node_moves_out() {
 #[test]
 fn typing_around_a_node_keeps_render_and_positions_in_step_with_a_rebuild() {
     const TEXT_BEFORE_NODE: &str = "apbs";
-    let id = create_handle(inline_tag_config(
-        crate::test_support::inline_node_schema::tag_doc_json(),
-    ));
+    let id = create_handle(inline_tag_config(tag_doc_json()));
     let mut request_id = 0;
     let mut type_at = |scalar: u32, text: &str| {
         request_id += 2;
@@ -294,9 +310,7 @@ fn typing_around_a_node_keeps_render_and_positions_in_step_with_a_rebuild() {
 
 #[test]
 fn formatting_text_beside_a_node_keeps_render_and_positions_in_step_with_a_rebuild() {
-    let id = create_handle(inline_tag_config(
-        crate::test_support::inline_node_schema::tag_doc_json(),
-    ));
+    let id = create_handle(inline_tag_config(tag_doc_json()));
     select_scalars_as_the_native_adapters_do(&id, 1, 0, TAG_DOC_NODE_START_SCALAR);
     let outcome = ok_json(&v2::editor_v2_apply_command(
         id.clone(),
@@ -372,15 +386,13 @@ const ITALIC: &str = "italic";
 const REMOTE_INSERTED_TEXT: &str = "q";
 
 fn tag_doc_editor() -> String {
-    create_handle(inline_tag_config(
-        crate::test_support::inline_node_schema::tag_doc_json(),
-    ))
+    create_handle(inline_tag_config(tag_doc_json()))
 }
 
 fn tag_doc_with_marks(node_text_marks: &[&str], outside_text_marks: &[&str]) -> Value {
     let marks =
         |names: &[&str]| Value::Array(names.iter().map(|name| json!({ "type": name })).collect());
-    let mut document = crate::test_support::inline_node_schema::tag_doc_json();
+    let mut document = tag_doc_json();
     let paragraph = &mut document["content"][0]["content"];
     if !outside_text_marks.is_empty() {
         for index in [
@@ -517,11 +529,7 @@ fn backspace_between_two_nodes_removes_only_the_first() {
     apply_command_transaction(&id, 2, json!({ "type": "deleteBackward" }));
     let paragraph = paragraph_content_of(&id);
     assert_eq!(paragraph.as_array().map(Vec::len), Some(1), "{paragraph}");
-    assert_eq!(
-        paragraph[0]["type"],
-        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
-        "{paragraph}"
-    );
+    assert_eq!(paragraph[0]["type"], INLINE_TAG_NODE, "{paragraph}");
     assert_eq!(
         paragraph[0]["content"],
         json!([{ "type": "text", "text": "b" }]),
@@ -640,11 +648,7 @@ fn clipboard_of_doc_range(id: &str, request_id: u64, from: u32, to: u32) -> Valu
 }
 
 fn assert_whole_tag(node: &Value) {
-    assert_eq!(
-        node["type"],
-        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
-        "{node}"
-    );
+    assert_eq!(node["type"], INLINE_TAG_NODE, "{node}");
     assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{node}");
     assert_eq!(
         node["content"],
@@ -782,9 +786,7 @@ fn replacement_text_with_a_range_touching_a_node_edge_applies() {
                 .into_iter()
                 .flatten()
                 .flat_map(|block| block["content"].as_array().into_iter().flatten())
-                .filter(|child| {
-                    child["type"] == crate::test_support::inline_node_schema::INLINE_TAG_NODE
-                })
+                .filter(|child| child["type"] == INLINE_TAG_NODE)
                 .collect::<Vec<_>>();
             assert_eq!(tags.len(), 1, "{intent} {name}: {document}");
             assert_whole_tag(tags[0]);
@@ -837,7 +839,7 @@ fn inline_tag_room_snapshot(document: &Value) -> DocumentSnapshot {
 
 fn inline_tag_room_handle(snapshot: &DocumentSnapshot, state: Vec<u8>) -> String {
     let mut config = room_config(Some(snapshot));
-    config["schema"] = crate::test_support::inline_node_schema::inline_tag_schema_json();
+    config["schema"] = inline_tag_schema_json();
     create_handle_with_state(config, Some(state))
 }
 
@@ -856,10 +858,7 @@ fn inline_tag_room_editors(count: usize, document: &Value) -> (RawPeer, Vec<(Str
 
 fn raw_peer_document_json(server: &RawPeer) -> Value {
     let full_state = server.diff_for(&StateVector::default().encode_v1());
-    let id = inline_tag_room_handle(
-        &inline_tag_room_snapshot(&crate::test_support::inline_node_schema::tag_doc_json()),
-        full_state,
-    );
+    let id = inline_tag_room_handle(&inline_tag_room_snapshot(&tag_doc_json()), full_state);
     let document = document_json_of(&id);
     destroy_handle(&id);
     document
@@ -919,8 +918,7 @@ fn selection_positions(id: &str) -> (Value, Value) {
 
 #[test]
 fn remote_delete_of_a_node_beside_the_caret_keeps_a_valid_selection() {
-    let (_server, editors) =
-        inline_tag_room_editors(2, &crate::test_support::inline_node_schema::tag_doc_json());
+    let (_server, editors) = inline_tag_room_editors(2, &tag_doc_json());
     let (local, peer) = (&editors[0], &editors[1]);
     place_caret(&local.0, 1, TAG_DOC_AFTER_NODE_POSITION);
     select_doc_range(
@@ -944,8 +942,7 @@ fn remote_delete_of_a_node_beside_the_caret_keeps_a_valid_selection() {
 
 #[test]
 fn remote_text_change_inside_a_selected_node_keeps_the_selection_outside() {
-    let (server, editors) =
-        inline_tag_room_editors(1, &crate::test_support::inline_node_schema::tag_doc_json());
+    let (server, editors) = inline_tag_room_editors(1, &tag_doc_json());
     let local = &editors[0];
     select_doc_range(
         &local.0,
@@ -995,7 +992,7 @@ fn inline_tag_config_with_tag_spec(document: Value, change: impl FnOnce(&mut Val
         .as_array_mut()
         .expect("the inline tag schema declares its nodes")
         .iter_mut()
-        .find(|spec| spec["name"] == crate::test_support::inline_node_schema::INLINE_TAG_NODE)
+        .find(|spec| spec["name"] == INLINE_TAG_NODE)
         .expect("the inline tag schema declares the tag node");
     change(tag_spec);
     config
@@ -1019,23 +1016,22 @@ fn update_inline_node_command(doc_pos: u32, node_type: &str, update: Value) -> V
 fn tag_text_update(text: &str) -> Value {
     update_inline_node_command(
         TAG_DOC_NODE_POSITION,
-        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+        INLINE_TAG_NODE,
         json!({ "text": text }),
     )
 }
 
 #[test]
 fn update_inline_node_merges_attrs_and_replaces_text_in_one_undo_step() {
-    let id = create_handle(inline_tag_config_with_tag_spec(
-        crate::test_support::inline_node_schema::tag_doc_json(),
-        |spec| spec["attrs"][TAG_LABEL_ATTR] = json!({ "default": null }),
-    ));
+    let id = create_handle(inline_tag_config_with_tag_spec(tag_doc_json(), |spec| {
+        spec["attrs"][TAG_LABEL_ATTR] = json!({ "default": null })
+    }));
     apply_command_transaction(
         &id,
         1,
         update_inline_node_command(
             TAG_DOC_NODE_POSITION,
-            crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+            INLINE_TAG_NODE,
             json!({
                 "attrs": { TAG_LABEL_ATTR: TAG_LABEL },
                 "text": REPLACEMENT_NODE_TEXT,
@@ -1044,11 +1040,7 @@ fn update_inline_node_merges_attrs_and_replaces_text_in_one_undo_step() {
     );
     let paragraph = paragraph_content_of(&id);
     let node = &paragraph[TAG_DOC_NODE_INDEX];
-    assert_eq!(
-        node["type"],
-        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
-        "{paragraph}"
-    );
+    assert_eq!(node["type"], INLINE_TAG_NODE, "{paragraph}");
     assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{paragraph}");
     assert_eq!(node["attrs"][TAG_LABEL_ATTR], TAG_LABEL, "{paragraph}");
     assert_eq!(
@@ -1079,8 +1071,7 @@ fn update_inline_node_merges_attrs_and_replaces_text_in_one_undo_step() {
 
 #[test]
 fn concurrent_peer_typing_inside_the_node_survives_a_text_update() {
-    let (server, editors) =
-        inline_tag_room_editors(1, &crate::test_support::inline_node_schema::tag_doc_json());
+    let (server, editors) = inline_tag_room_editors(1, &tag_doc_json());
     let local = &editors[0];
     let peer_update = insert_into_first_tag_text(
         &server,
@@ -1121,11 +1112,7 @@ fn update_inline_node_with_empty_text_empties_the_node_when_allowed() {
     apply_command_transaction(&id, 1, tag_text_update(""));
     let paragraph = paragraph_content_of(&id);
     let node = &paragraph[TAG_DOC_NODE_INDEX];
-    assert_eq!(
-        node["type"],
-        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
-        "{paragraph}"
-    );
+    assert_eq!(node["type"], INLINE_TAG_NODE, "{paragraph}");
     assert_eq!(node.get("content"), None, "{paragraph}");
     assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{paragraph}");
     apply_command_transaction(&id, 2, tag_text_update(REPLACEMENT_NODE_TEXT));
@@ -1136,10 +1123,9 @@ fn update_inline_node_with_empty_text_empties_the_node_when_allowed() {
     );
     destroy_handle(&id);
 
-    let id = create_handle(inline_tag_config_with_tag_spec(
-        crate::test_support::inline_node_schema::tag_doc_json(),
-        |spec| spec["content"] = json!(NON_EMPTY_CONTENT_RULE),
-    ));
+    let id = create_handle(inline_tag_config_with_tag_spec(tag_doc_json(), |spec| {
+        spec["content"] = json!(NON_EMPTY_CONTENT_RULE)
+    }));
     let original = document_json_of(&id);
     let outcome = command_outcome(&id, 1, tag_text_update(""));
     assert_eq!(outcome["type"], NOT_APPLICABLE, "{outcome:?}");
@@ -1156,10 +1142,7 @@ fn update_inline_node_rejects_a_wrong_type_or_position() {
             TAG_DOC_NODE_POSITION,
             crate::test_support::mention_schema::MENTION_NODE,
         ),
-        (
-            TAG_DOC_NODE_TEXT_POSITION,
-            crate::test_support::inline_node_schema::INLINE_TAG_NODE,
-        ),
+        (TAG_DOC_NODE_TEXT_POSITION, INLINE_TAG_NODE),
     ]
     .into_iter()
     .enumerate()
@@ -1248,7 +1231,7 @@ fn update_inline_node_with_attrs_outside_the_spec_is_not_applicable() {
         1,
         update_inline_node_command(
             TAG_DOC_NODE_POSITION,
-            crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+            INLINE_TAG_NODE,
             json!({
                 "attrs": { UNDECLARED_TAG_ATTR: TAG_LABEL },
                 "text": REPLACEMENT_NODE_TEXT,
@@ -1270,7 +1253,7 @@ fn update_inline_node_replaces_nested_nodes_and_marked_text_and_peers_converge()
         1,
         update_inline_node_command(
             NESTED_TAG_DOC_NODE_POSITION,
-            crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+            INLINE_TAG_NODE,
             json!({ "text": REPLACEMENT_NODE_TEXT }),
         ),
     );
@@ -1289,4 +1272,30 @@ fn update_inline_node_replaces_nested_nodes_and_marked_text_and_peers_converge()
     for (id, _) in &editors {
         destroy_handle(id);
     }
+}
+
+#[test]
+fn render_blocks_carry_inline_node_elements_with_edge_text() {
+    let id = tag_doc_editor();
+    let render_blocks = render_of(&id)["renderBlocks"].take();
+    destroy_handle(&id);
+    assert_eq!(
+        render_blocks[0],
+        json!([
+            { "type": "blockStart", "nodeType": "paragraph", "depth": 0 },
+            { "type": "textRun", "text": TAG_DOC_TEXT_BEFORE_NODE, "marks": [] },
+            {
+                "type": "inlineNodeStart",
+                "nodeType": INLINE_TAG_NODE,
+                "docPos": TAG_DOC_NODE_POSITION,
+                "attrs": { TAG_ID_ATTR: TAG_DOC_TAG_ID },
+                "text": crate::render::INLINE_NODE_START_EDGE,
+            },
+            { "type": "textRun", "text": TAG_DOC_NODE_TEXT, "marks": [] },
+            { "type": "inlineNodeEnd", "text": crate::render::INLINE_NODE_END_EDGE },
+            { "type": "textRun", "text": TAG_DOC_TEXT_AFTER_NODE, "marks": [] },
+            { "type": "blockEnd" },
+        ]),
+        "{render_blocks:#}"
+    );
 }

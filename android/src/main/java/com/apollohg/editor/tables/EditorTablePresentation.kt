@@ -54,6 +54,12 @@ internal fun inputElements(
                 value.put("type", "textRun").put("text", element.text).put("marks", marks)
             }
 
+            is FfiViewerElement.InlineNodeStart ->
+                value.put("type", "textRun").put("text", element.text).put("marks", JSONArray())
+
+            is FfiViewerElement.InlineNodeEnd ->
+                value.put("type", "textRun").put("text", element.text).put("marks", JSONArray())
+
             is FfiViewerElement.InlineAtom -> value.put(
                 "type",
                 if (index.toUInt() in

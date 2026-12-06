@@ -533,6 +533,14 @@ private fun lowerElements(
                 ViewerInline.Text(element.text, element.marks)
             )
 
+            is FfiViewerElement.InlineNodeStart -> stack.lastOrNull()?.inlines?.add(
+                ViewerInline.Text(element.text, emptyList())
+            )
+
+            is FfiViewerElement.InlineNodeEnd -> stack.lastOrNull()?.inlines?.add(
+                ViewerInline.Text(element.text, emptyList())
+            )
+
             is FfiViewerElement.InlineAtom -> stack.lastOrNull()?.inlines?.add(
                 ViewerInline.Atom(
                     element.nodeType,
@@ -659,7 +667,9 @@ internal fun ViewerDocument.cellSupportsBackgroundPreparation(
 
             FfiViewerElement.BlockEnd -> if (depth == 0) plain = false else depth--
 
-            is FfiViewerElement.TextRun -> if (depth == 0) plain = false
+            is FfiViewerElement.TextRun,
+            is FfiViewerElement.InlineNodeStart,
+            is FfiViewerElement.InlineNodeEnd -> if (depth == 0) plain = false
 
             is FfiViewerElement.InlineAtom,
             is FfiViewerElement.BlockAtom,

@@ -210,6 +210,8 @@ final class RenderBridge {
                     values.append(attrs)
                 }
                 result.append(["type": "textRun", "text": text, "marks": values])
+            case let .inlineNodeStart(_, _, _, text), let .inlineNodeEnd(text):
+                result.append(["type": "textRun", "text": text, "marks": [[String: Any]]()])
             case let .inlineAtom(nodeType, docPos, attrsJson, label), let .blockAtom(nodeType, docPos, attrsJson, label):
                 guard let attrs = object(attrsJson), let position = UInt32(exactly: UInt64(cellDocStart) + UInt64(docPos)) else { return nil }
                 let type: String

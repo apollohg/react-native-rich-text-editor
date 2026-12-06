@@ -3272,6 +3272,19 @@ sealed class FfiViewerElement {
     object BlockEnd : FfiViewerElement()
 
 
+    data class InlineNodeStart(
+        val `nodeType`: kotlin.String,
+        val `docPos`: kotlin.UInt,
+        val `attrsJson`: kotlin.String,
+        val `text`: kotlin.String) : FfiViewerElement() {
+        companion object
+    }
+
+    data class InlineNodeEnd(
+        val `text`: kotlin.String) : FfiViewerElement() {
+        companion object
+    }
+
 
 
     companion object
@@ -3311,6 +3324,15 @@ public object FfiConverterTypeFfiViewerElement : FfiConverterRustBuffer<FfiViewe
                 FfiConverterBoolean.read(buf),
                 )
             6 -> FfiViewerElement.BlockEnd
+            7 -> FfiViewerElement.InlineNodeStart(
+                FfiConverterString.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            8 -> FfiViewerElement.InlineNodeEnd(
+                FfiConverterString.read(buf),
+                )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -3369,6 +3391,23 @@ public object FfiConverterTypeFfiViewerElement : FfiConverterRustBuffer<FfiViewe
                 4UL
             )
         }
+        is FfiViewerElement.InlineNodeStart -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`nodeType`)
+                + FfiConverterUInt.allocationSize(value.`docPos`)
+                + FfiConverterString.allocationSize(value.`attrsJson`)
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is FfiViewerElement.InlineNodeEnd -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
     }
 
     override fun write(value: FfiViewerElement, buf: ByteBuffer) {
@@ -3412,6 +3451,19 @@ public object FfiConverterTypeFfiViewerElement : FfiConverterRustBuffer<FfiViewe
             }
             is FfiViewerElement.BlockEnd -> {
                 buf.putInt(6)
+                Unit
+            }
+            is FfiViewerElement.InlineNodeStart -> {
+                buf.putInt(7)
+                FfiConverterString.write(value.`nodeType`, buf)
+                FfiConverterUInt.write(value.`docPos`, buf)
+                FfiConverterString.write(value.`attrsJson`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is FfiViewerElement.InlineNodeEnd -> {
+                buf.putInt(8)
+                FfiConverterString.write(value.`text`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
