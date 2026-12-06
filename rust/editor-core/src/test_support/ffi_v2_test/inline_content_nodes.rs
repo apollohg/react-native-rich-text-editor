@@ -828,10 +828,10 @@ fn explicit_delete_range_ending_inside_a_node_takes_the_whole_node() {
     destroy_handle(&id);
 }
 
-fn inline_tag_room_snapshot() -> DocumentSnapshot {
+fn inline_tag_room_snapshot(document: &Value) -> DocumentSnapshot {
     snapshot_source_with(
         crate::test_support::inline_node_schema::inline_tag_schema(),
-        &crate::test_support::inline_node_schema::tag_doc_json().to_string(),
+        &document.to_string(),
     )
 }
 
@@ -841,8 +841,8 @@ fn inline_tag_room_handle(snapshot: &DocumentSnapshot, state: Vec<u8>) -> String
     create_handle_with_state(config, Some(state))
 }
 
-fn inline_tag_room_editors(count: usize) -> (RawPeer, Vec<(String, String)>) {
-    let snapshot = inline_tag_room_snapshot();
+fn inline_tag_room_editors(count: usize, document: &Value) -> (RawPeer, Vec<(String, String)>) {
+    let snapshot = inline_tag_room_snapshot(document);
     let server = RawPeer::from_snapshot(&snapshot);
     let editors = (0..count)
         .map(|_| {
@@ -856,7 +856,10 @@ fn inline_tag_room_editors(count: usize) -> (RawPeer, Vec<(String, String)>) {
 
 fn raw_peer_document_json(server: &RawPeer) -> Value {
     let full_state = server.diff_for(&StateVector::default().encode_v1());
-    let id = inline_tag_room_handle(&inline_tag_room_snapshot(), full_state);
+    let id = inline_tag_room_handle(
+        &inline_tag_room_snapshot(&crate::test_support::inline_node_schema::tag_doc_json()),
+        full_state,
+    );
     let document = document_json_of(&id);
     destroy_handle(&id);
     document
@@ -916,7 +919,8 @@ fn selection_positions(id: &str) -> (Value, Value) {
 
 #[test]
 fn remote_delete_of_a_node_beside_the_caret_keeps_a_valid_selection() {
-    let (_server, editors) = inline_tag_room_editors(2);
+    let (_server, editors) =
+        inline_tag_room_editors(2, &crate::test_support::inline_node_schema::tag_doc_json());
     let (local, peer) = (&editors[0], &editors[1]);
     place_caret(&local.0, 1, TAG_DOC_AFTER_NODE_POSITION);
     select_doc_range(
@@ -940,7 +944,8 @@ fn remote_delete_of_a_node_beside_the_caret_keeps_a_valid_selection() {
 
 #[test]
 fn remote_text_change_inside_a_selected_node_keeps_the_selection_outside() {
-    let (server, editors) = inline_tag_room_editors(1);
+    let (server, editors) =
+        inline_tag_room_editors(1, &crate::test_support::inline_node_schema::tag_doc_json());
     let local = &editors[0];
     select_doc_range(
         &local.0,
@@ -1074,7 +1079,8 @@ fn update_inline_node_merges_attrs_and_replaces_text_in_one_undo_step() {
 
 #[test]
 fn concurrent_peer_typing_inside_the_node_survives_a_text_update() {
-    let (server, editors) = inline_tag_room_editors(1);
+    let (server, editors) =
+        inline_tag_room_editors(1, &crate::test_support::inline_node_schema::tag_doc_json());
     let local = &editors[0];
     let peer_update = insert_into_first_tag_text(
         &server,
@@ -1098,19 +1104,13 @@ fn concurrent_peer_typing_inside_the_node_survives_a_text_update() {
         raw_peer_document_json(&server),
         "both sides converge"
     );
-    let node_text = local_document["content"][0]["content"][TAG_DOC_NODE_INDEX]["content"]
-        .as_array()
-        .expect("the node keeps its text")
-        .iter()
-        .map(|child| child["text"].as_str().unwrap_or_default())
-        .collect::<String>();
-    assert!(
-        node_text.contains(REPLACEMENT_NODE_TEXT) && node_text.contains(REMOTE_INSERTED_TEXT),
-        "the node text keeps both edits: {local_document}"
-    );
-    assert!(
-        !node_text.contains(ORIGINAL_NODE_TEXT),
-        "the original text is replaced: {local_document}"
+    assert_eq!(
+        local_document["content"][0]["content"][TAG_DOC_NODE_INDEX]["content"],
+        json!([{
+            "type": "text",
+            "text": format!("{REMOTE_INSERTED_TEXT}{REPLACEMENT_NODE_TEXT}"),
+        }]),
+        "the replacement and the peer's character both survive and the original text is gone: {local_document}"
     );
     destroy_handle(&local.0);
 }
@@ -1233,4 +1233,60 @@ fn update_inline_node_keeps_a_selection_after_the_node_after_it() {
         json!([{ "type": "text", "text": LONGER_NODE_TEXT }])
     );
     destroy_handle(&id);
+}
+
+const UNDECLARED_TAG_ATTR: &str = "undeclared";
+const NESTED_TAG_DOC_NODE_POSITION: u32 = 1;
+const NESTED_TAG_DOC_NODE_INDEX: usize = 0;
+
+#[test]
+fn update_inline_node_with_attrs_outside_the_spec_is_not_applicable() {
+    let id = tag_doc_editor();
+    let original = document_json_of(&id);
+    let outcome = command_outcome(
+        &id,
+        1,
+        update_inline_node_command(
+            TAG_DOC_NODE_POSITION,
+            crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+            json!({
+                "attrs": { UNDECLARED_TAG_ATTR: TAG_LABEL },
+                "text": REPLACEMENT_NODE_TEXT,
+            }),
+        ),
+    );
+    assert_eq!(outcome["type"], NOT_APPLICABLE, "{outcome:?}");
+    assert_eq!(document_json_of(&id), original);
+    destroy_handle(&id);
+}
+
+#[test]
+fn update_inline_node_replaces_nested_nodes_and_marked_text_and_peers_converge() {
+    let document = crate::test_support::inline_node_schema::nested_tag_doc_json();
+    let (_server, editors) = inline_tag_room_editors(2, &document);
+    let (local, peer) = (&editors[0], &editors[1]);
+    apply_command_transaction(
+        &local.0,
+        1,
+        update_inline_node_command(
+            NESTED_TAG_DOC_NODE_POSITION,
+            crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+            json!({ "text": REPLACEMENT_NODE_TEXT }),
+        ),
+    );
+    let local_document = document_json_of(&local.0);
+    assert_eq!(
+        local_document["content"][0]["content"][NESTED_TAG_DOC_NODE_INDEX]["content"],
+        json!([{ "type": "text", "text": REPLACEMENT_NODE_TEXT }]),
+        "{local_document}"
+    );
+    forward_document_updates(local, peer);
+    assert_eq!(
+        document_json_of(&peer.0),
+        local_document,
+        "the peer decodes the same document from the Yrs update"
+    );
+    for (id, _) in &editors {
+        destroy_handle(id);
+    }
 }
