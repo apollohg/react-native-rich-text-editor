@@ -793,6 +793,94 @@ pub(crate) fn plan_update_node_attrs(
     admitted_plan(document, schema, selection, plan, limits).map(|admitted| admitted.plan)
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct UpdateInlineNodeRequest {
+    pub doc_pos: u32,
+    pub node_type: String,
+    pub attrs: Option<std::collections::HashMap<String, serde_json::Value>>,
+    pub text: Option<String>,
+}
+
+pub(crate) fn plan_update_inline_node(
+    document: &Document,
+    schema: &Schema,
+    selection: &Selection,
+    request: UpdateInlineNodeRequest,
+    limits: &ResourceLimits,
+) -> Option<AdmittedSemanticCommandPlan> {
+    let UpdateInlineNodeRequest {
+        doc_pos,
+        node_type,
+        attrs: new_attrs,
+        text,
+    } = request;
+    if new_attrs.is_none() && text.is_none() {
+        return None;
+    }
+    let path = crate::tables::commands::node_path_starting_at(document, doc_pos)?;
+    let node = document.node_at(&path)?;
+    if node.node_type() != node_type || !schema.is_inline_content_node(&node_type) {
+        return None;
+    }
+    let attrs = new_attrs.map(|new_attrs| {
+        let mut attrs = node.attrs().clone();
+        attrs.extend(new_attrs);
+        attrs
+    });
+    let content = match &text {
+        Some(text) if text.is_empty() => Fragment::empty(),
+        Some(text) => Fragment::from(vec![Node::text(text.clone(), Vec::new())]),
+        None => node.content()?.clone(),
+    };
+    let updated = Node::element(
+        node_type,
+        attrs.as_ref().unwrap_or_else(|| node.attrs()).clone(),
+        content,
+    );
+    crate::transform::DocumentValidator::validate_subtree_report(
+        &updated,
+        schema,
+        limits,
+        crate::transform::DOCUMENT_ROOT_DEPTH.checked_add(path.len())?,
+    )
+    .ok()?;
+    let mut operations: Vec<SemanticOperation> = attrs
+        .map(|attrs| SemanticOperation::UpdateNodeAttrs {
+            pos: doc_pos,
+            attrs,
+        })
+        .into_iter()
+        .collect();
+    if let Some(text) = text {
+        let content_start = doc_pos.checked_add(crate::tables::commands::NODE_OPENING_TOKENS)?;
+        let content_end = content_start.checked_add(node.content_size())?;
+        if content_end > content_start {
+            operations.push(SemanticOperation::DeleteRange {
+                from: content_start,
+                to: content_end,
+            });
+        }
+        if !text.is_empty() {
+            operations.push(SemanticOperation::InsertText {
+                pos: content_start,
+                text,
+                marks: Vec::new(),
+            });
+        }
+    }
+    admitted_plan(
+        document,
+        schema,
+        selection,
+        SemanticCommandPlan {
+            operations,
+            selection_after: None,
+            history: SemanticCommandHistory::InputBoundary,
+        },
+        limits,
+    )
+}
+
 pub(crate) fn plan_resize_image(
     document: &Document,
     position_map: &PositionMap,

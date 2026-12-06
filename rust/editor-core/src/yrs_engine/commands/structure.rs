@@ -42,6 +42,17 @@ fn explicit_doc_position(
     })
 }
 
+fn admitted_transaction(
+    context: &PlanningContext<'_>,
+    selection: &crate::selection::Selection,
+    admitted: Option<crate::command_planner::AdmittedSemanticCommandPlan>,
+) -> OperationResult<CommandPlan> {
+    match admitted {
+        Some(admitted) => super::text::admitted_semantic_transaction(context, selection, admitted),
+        None => Ok(CommandPlan::NotApplicable),
+    }
+}
+
 pub(super) fn plan(
     context: PlanningContext<'_>,
     command: TypedCommand,
@@ -84,12 +95,7 @@ pub(super) fn plan(
                 &item_type,
                 context.resource_limits,
             );
-            return match admitted {
-                Some(admitted) => {
-                    super::text::admitted_semantic_transaction(&context, &selection, admitted)
-                }
-                None => Ok(CommandPlan::NotApplicable),
-            };
+            return admitted_transaction(&context, &selection, admitted);
         }
         TypedCommand::UnwrapFromList => crate::command_planner::plan_unwrap_from_list(
             context.document,
@@ -158,6 +164,26 @@ pub(super) fn plan(
                 attrs,
                 context.resource_limits,
             )
+        }
+        TypedCommand::UpdateInlineNode {
+            doc_pos,
+            node_type,
+            attrs,
+            text,
+        } => {
+            let admitted = crate::command_planner::plan_update_inline_node(
+                context.document,
+                context.schema,
+                &selection,
+                crate::command_planner::UpdateInlineNodeRequest {
+                    doc_pos,
+                    node_type,
+                    attrs,
+                    text,
+                },
+                context.resource_limits,
+            );
+            return admitted_transaction(&context, &selection, admitted);
         }
         TypedCommand::ResizeImage { at, width, height } => {
             let rendered = crate::render::rendered_text(context.document, context.schema);

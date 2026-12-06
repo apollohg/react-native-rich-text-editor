@@ -92,6 +92,12 @@ pub enum TypedCommand {
         doc_pos: u32,
         attrs: HashMap<String, serde_json::Value>,
     },
+    UpdateInlineNode {
+        doc_pos: u32,
+        node_type: String,
+        attrs: Option<HashMap<String, serde_json::Value>>,
+        text: Option<String>,
+    },
     ResizeImage {
         at: RevisionedPosition,
         width: u32,
@@ -235,6 +241,7 @@ pub(crate) fn plan(
         | TypedCommand::ToggleTaskItemChecked { .. }
         | TypedCommand::InsertNode { .. }
         | TypedCommand::UpdateNodeAttrs { .. }
+        | TypedCommand::UpdateInlineNode { .. }
         | TypedCommand::ResizeImage { .. }
         | TypedCommand::MoveSelection { .. }) => structure::plan(context, command),
         command @ TypedCommand::Table(_) => tables::plan(context, command),

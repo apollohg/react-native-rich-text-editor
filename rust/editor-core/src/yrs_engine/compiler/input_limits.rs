@@ -69,7 +69,8 @@ pub(crate) fn admit_transaction_envelope(
                 let mut total = 0usize;
                 for edit in batch.edits() {
                     let edit_bytes = match edit {
-                        StructuralEdit::SpliceChildren { content, .. } => {
+                        StructuralEdit::SpliceChildren { content, .. }
+                        | StructuralEdit::ReplaceContentRange { content, .. } => {
                             checked_fragment_input_bytes(
                                 request_id,
                                 operation_index,

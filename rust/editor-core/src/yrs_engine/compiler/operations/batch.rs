@@ -69,6 +69,41 @@ fn resolve_patch_window(
     )
 }
 
+fn resolve_content_range(
+    request_id: u64,
+    operation_index: usize,
+    document: &crate::model::Document,
+    parent_path: &[u32],
+    from_offset: u32,
+    to_offset: u32,
+    limits: &crate::boundary::ResourceLimits,
+) -> OperationResult<(u32, u32)> {
+    if from_offset > to_offset {
+        return Err(batch_invalid(
+            request_id,
+            operation_index,
+            "a sealed content range must not end before it starts",
+        ));
+    }
+    let from = resolve_content_offset(
+        request_id,
+        operation_index,
+        document,
+        parent_path,
+        from_offset,
+        limits,
+    )?;
+    let to = resolve_content_offset(
+        request_id,
+        operation_index,
+        document,
+        parent_path,
+        to_offset,
+        limits,
+    )?;
+    Ok((from, to))
+}
+
 fn window_kills(parent_path: &[u32], from_child: u32, to_child: u32, target: &[u32]) -> bool {
     if from_child == to_child {
         return false;
@@ -138,6 +173,23 @@ impl OperationCompiler<'_> {
                         limits,
                     )?;
                     (position, position, CONTENT_TEXT_RANK)
+                }
+                StructuralEdit::ReplaceContentRange {
+                    parent_path,
+                    from_offset,
+                    to_offset,
+                    ..
+                } => {
+                    let (from, to) = resolve_content_range(
+                        request_id,
+                        operation_index,
+                        document,
+                        parent_path,
+                        *from_offset,
+                        *to_offset,
+                        limits,
+                    )?;
+                    (from, to, CONTENT_TEXT_RANK)
                 }
             };
             planned.push(PlannedEdit {
@@ -234,7 +286,8 @@ impl OperationCompiler<'_> {
                 }
                 Ok(())
             }
-            StructuralEdit::InsertContentText { .. } => Err(batch_invalid(
+            StructuralEdit::InsertContentText { .. }
+            | StructuralEdit::ReplaceContentRange { .. } => Err(batch_invalid(
                 request_id,
                 operation_index,
                 "a sealed structural edit batch cannot splice and retext one parent",
@@ -497,6 +550,79 @@ impl OperationCompiler<'_> {
                             &mut undo_units_bound,
                             &mut undo_limit_error,
                             text.chars().count() as u64,
+                            request_id,
+                            operation_index,
+                            context.editing_limits.max_undo_retained_units,
+                        );
+                    }
+                    composed_map = composed_map.compose(&step_map);
+                    next
+                }
+                StructuralEdit::ReplaceContentRange {
+                    parent_path,
+                    from_offset,
+                    to_offset,
+                    content,
+                } => {
+                    validate_fragment_marks(request_id, operation_index, content, context.schema)?;
+                    let (from, to) = resolve_content_range(
+                        request_id,
+                        operation_index,
+                        &preview,
+                        parent_path,
+                        *from_offset,
+                        *to_offset,
+                        context.resource_limits,
+                    )?;
+                    if (from, to) != (plan.from, plan.to) {
+                        return Err(rebased_target(request_id, operation_index));
+                    }
+                    let step = Step::ReplaceRange {
+                        from,
+                        to,
+                        content: content.clone(),
+                    };
+                    let (next, step_map) = crate::transform::apply_step_canonical_marks(
+                        &preview,
+                        &step,
+                        context.schema,
+                    )
+                    .map_err(|error| {
+                        map_transform_error(request_id, operation_index, BATCH_FIELD, error)
+                    })?;
+                    if lowering.is_some() {
+                        validate_preview(request_id, Some(operation_index), &next, context)?;
+                    }
+                    if let Some(lowering) = (next != *preview).then_some(()).and(lowering.as_mut())
+                    {
+                        let boundaries = text_boundaries(
+                            request_id,
+                            operation_index,
+                            &preview,
+                            context.schema,
+                            lowering,
+                        )?;
+                        lowering.replace(
+                            operation_index,
+                            MutationDocumentContext {
+                                before: &preview,
+                                after: &next,
+                                schema: context.schema,
+                                limits: context.resource_limits,
+                            },
+                            ReplacementInput {
+                                from,
+                                to,
+                                boundaries: &boundaries,
+                                content,
+                            },
+                        )?;
+                    }
+                    if records_history {
+                        charge_undo_bound(
+                            &mut undo_units_bound,
+                            &mut undo_limit_error,
+                            u64::from(to - from).saturating_add(u64::from(content.size())),
                             request_id,
                             operation_index,
                             context.editing_limits.max_undo_retained_units,

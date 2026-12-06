@@ -231,13 +231,20 @@ pub enum StructuralEdit {
         text: String,
         marks: Vec<Mark>,
     },
+    ReplaceContentRange {
+        parent_path: Vec<u32>,
+        from_offset: u32,
+        to_offset: u32,
+        content: Fragment,
+    },
 }
 
 impl StructuralEdit {
     pub fn target_path(&self) -> &[u32] {
         match self {
             Self::SpliceChildren { parent_path, .. }
-            | Self::InsertContentText { parent_path, .. } => parent_path,
+            | Self::InsertContentText { parent_path, .. }
+            | Self::ReplaceContentRange { parent_path, .. } => parent_path,
             Self::PatchAttributes { path, .. } => path,
         }
     }

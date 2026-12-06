@@ -828,17 +828,25 @@ fn explicit_delete_range_ending_inside_a_node_takes_the_whole_node() {
     destroy_handle(&id);
 }
 
-fn inline_tag_room_editors(count: usize) -> (RawPeer, Vec<(String, String)>) {
-    let snapshot = snapshot_source_with(
+fn inline_tag_room_snapshot() -> DocumentSnapshot {
+    snapshot_source_with(
         crate::test_support::inline_node_schema::inline_tag_schema(),
         &crate::test_support::inline_node_schema::tag_doc_json().to_string(),
-    );
+    )
+}
+
+fn inline_tag_room_handle(snapshot: &DocumentSnapshot, state: Vec<u8>) -> String {
+    let mut config = room_config(Some(snapshot));
+    config["schema"] = crate::test_support::inline_node_schema::inline_tag_schema_json();
+    create_handle_with_state(config, Some(state))
+}
+
+fn inline_tag_room_editors(count: usize) -> (RawPeer, Vec<(String, String)>) {
+    let snapshot = inline_tag_room_snapshot();
     let server = RawPeer::from_snapshot(&snapshot);
     let editors = (0..count)
         .map(|_| {
-            let mut config = room_config(Some(&snapshot));
-            config["schema"] = crate::test_support::inline_node_schema::inline_tag_schema_json();
-            let id = create_handle_with_state(config, Some(snapshot.encoded_state.clone()));
+            let id = inline_tag_room_handle(&snapshot, snapshot.encoded_state.clone());
             let generation = synchronize_v2(&id, &server);
             (id, generation)
         })
@@ -846,8 +854,16 @@ fn inline_tag_room_editors(count: usize) -> (RawPeer, Vec<(String, String)>) {
     (server, editors)
 }
 
-fn forward_document_updates(from: &(String, String), to: &(String, String)) {
-    let mut forwarded = 0;
+fn raw_peer_document_json(server: &RawPeer) -> Value {
+    let full_state = server.diff_for(&StateVector::default().encode_v1());
+    let id = inline_tag_room_handle(&inline_tag_room_snapshot(), full_state);
+    let document = document_json_of(&id);
+    destroy_handle(&id);
+    document
+}
+
+fn drain_published_document_updates(from: &(String, String)) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut published = Vec::new();
     loop {
         let result =
             v2_collab::editor_v2_collaboration_lease_outbound(from.0.clone(), from.1.clone());
@@ -855,15 +871,21 @@ fn forward_document_updates(from: &(String, String), to: &(String, String)) {
             break;
         }
         let lease = ok_lease(&result);
-        if let Message::Sync(SyncMessage::Update(_)) =
+        if let Message::Sync(SyncMessage::Update(update)) =
             Message::decode_v1(&lease.frame).expect("outbound frame must decode")
         {
-            receive_v2(&to.0, &to.1, lease.frame.clone(), 0);
-            forwarded += 1;
+            published.push((lease.frame.clone(), update));
         }
         ack_v2(&from.0, &from.1, lease.lease_id);
     }
-    assert!(forwarded > 0, "the peer published its edit");
+    assert!(!published.is_empty(), "the peer published its edit");
+    published
+}
+
+fn forward_document_updates(from: &(String, String), to: &(String, String)) {
+    for (frame, _) in drain_published_document_updates(from) {
+        receive_v2(&to.0, &to.1, frame, 0);
+    }
 }
 
 fn insert_into_first_tag_text(server: &RawPeer, offset: u32, text: &str) -> Vec<u8> {
@@ -949,4 +971,266 @@ fn remote_text_change_inside_a_selected_node_keeps_the_selection_outside() {
         )
     );
     destroy_handle(&local.0);
+}
+
+const UPDATE_INLINE_NODE_COMMAND: &str = "updateInlineNode";
+const TAG_DOC_NODE_TEXT_POSITION: u32 = 4;
+const TAG_LABEL_ATTR: &str = "label";
+const TAG_LABEL: &str = "L";
+const REPLACEMENT_NODE_TEXT: &str = "new";
+const LONGER_NODE_TEXT: &str = "longer";
+const ORIGINAL_NODE_TEXT: &str = "xy";
+const NON_EMPTY_CONTENT_RULE: &str = "inline+";
+const REVISION_MISMATCH_CODE: &str = "REVISION_MISMATCH";
+const OPERATION_ERROR_DOMAIN: &str = "operation";
+
+fn inline_tag_config_with_tag_spec(document: Value, change: impl FnOnce(&mut Value)) -> Value {
+    let mut config = inline_tag_config(document);
+    let tag_spec = config["schema"]["nodes"]
+        .as_array_mut()
+        .expect("the inline tag schema declares its nodes")
+        .iter_mut()
+        .find(|spec| spec["name"] == crate::test_support::inline_node_schema::INLINE_TAG_NODE)
+        .expect("the inline tag schema declares the tag node");
+    change(tag_spec);
+    config
+}
+
+fn update_inline_node_command(doc_pos: u32, node_type: &str, update: Value) -> Value {
+    let mut command = json!({
+        "type": UPDATE_INLINE_NODE_COMMAND,
+        "docPos": doc_pos,
+        "nodeType": node_type,
+    });
+    for (key, value) in update
+        .as_object()
+        .expect("an inline node update is an object")
+    {
+        command[key] = value.clone();
+    }
+    command
+}
+
+fn tag_text_update(text: &str) -> Value {
+    update_inline_node_command(
+        TAG_DOC_NODE_POSITION,
+        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+        json!({ "text": text }),
+    )
+}
+
+#[test]
+fn update_inline_node_merges_attrs_and_replaces_text_in_one_undo_step() {
+    let id = create_handle(inline_tag_config_with_tag_spec(
+        crate::test_support::inline_node_schema::tag_doc_json(),
+        |spec| spec["attrs"][TAG_LABEL_ATTR] = json!({ "default": null }),
+    ));
+    apply_command_transaction(
+        &id,
+        1,
+        update_inline_node_command(
+            TAG_DOC_NODE_POSITION,
+            crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+            json!({
+                "attrs": { TAG_LABEL_ATTR: TAG_LABEL },
+                "text": REPLACEMENT_NODE_TEXT,
+            }),
+        ),
+    );
+    let paragraph = paragraph_content_of(&id);
+    let node = &paragraph[TAG_DOC_NODE_INDEX];
+    assert_eq!(
+        node["type"],
+        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+        "{paragraph}"
+    );
+    assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{paragraph}");
+    assert_eq!(node["attrs"][TAG_LABEL_ATTR], TAG_LABEL, "{paragraph}");
+    assert_eq!(
+        node["content"],
+        json!([{ "type": "text", "text": REPLACEMENT_NODE_TEXT }]),
+        "{paragraph}"
+    );
+    assert_eq!(
+        paragraph[TAG_DOC_TEXT_BEFORE_NODE_INDEX],
+        json!({ "type": "text", "text": "ab" }),
+        "{paragraph}"
+    );
+    assert_eq!(
+        paragraph[TAG_DOC_TEXT_AFTER_NODE_INDEX],
+        json!({ "type": "text", "text": "cd" }),
+        "{paragraph}"
+    );
+
+    assert_undo_restores_the_tag_doc(&id, 2);
+    let restored = paragraph_content_of(&id);
+    assert_eq!(
+        restored[TAG_DOC_NODE_INDEX]["attrs"][TAG_LABEL_ATTR],
+        Value::Null,
+        "{restored}"
+    );
+    destroy_handle(&id);
+}
+
+#[test]
+fn concurrent_peer_typing_inside_the_node_survives_a_text_update() {
+    let (server, editors) = inline_tag_room_editors(1);
+    let local = &editors[0];
+    let peer_update = insert_into_first_tag_text(
+        &server,
+        TAG_DOC_NODE_TEXT_INSERTION_OFFSET,
+        REMOTE_INSERTED_TEXT,
+    );
+    apply_command_transaction(&local.0, 1, tag_text_update(REPLACEMENT_NODE_TEXT));
+    for (_, update) in drain_published_document_updates(local) {
+        server.apply(&update);
+    }
+    receive_v2(
+        &local.0,
+        &local.1,
+        sync_frame(SyncMessage::Update(peer_update)),
+        0,
+    );
+
+    let local_document = document_json_of(&local.0);
+    assert_eq!(
+        local_document,
+        raw_peer_document_json(&server),
+        "both sides converge"
+    );
+    let node_text = local_document["content"][0]["content"][TAG_DOC_NODE_INDEX]["content"]
+        .as_array()
+        .expect("the node keeps its text")
+        .iter()
+        .map(|child| child["text"].as_str().unwrap_or_default())
+        .collect::<String>();
+    assert!(
+        node_text.contains(REPLACEMENT_NODE_TEXT) && node_text.contains(REMOTE_INSERTED_TEXT),
+        "the node text keeps both edits: {local_document}"
+    );
+    assert!(
+        !node_text.contains(ORIGINAL_NODE_TEXT),
+        "the original text is replaced: {local_document}"
+    );
+    destroy_handle(&local.0);
+}
+
+#[test]
+fn update_inline_node_with_empty_text_empties_the_node_when_allowed() {
+    let id = tag_doc_editor();
+    apply_command_transaction(&id, 1, tag_text_update(""));
+    let paragraph = paragraph_content_of(&id);
+    let node = &paragraph[TAG_DOC_NODE_INDEX];
+    assert_eq!(
+        node["type"],
+        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+        "{paragraph}"
+    );
+    assert_eq!(node.get("content"), None, "{paragraph}");
+    assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{paragraph}");
+    apply_command_transaction(&id, 2, tag_text_update(REPLACEMENT_NODE_TEXT));
+    assert_eq!(
+        paragraph_content_of(&id)[TAG_DOC_NODE_INDEX]["content"],
+        json!([{ "type": "text", "text": REPLACEMENT_NODE_TEXT }]),
+        "an emptied node takes new text"
+    );
+    destroy_handle(&id);
+
+    let id = create_handle(inline_tag_config_with_tag_spec(
+        crate::test_support::inline_node_schema::tag_doc_json(),
+        |spec| spec["content"] = json!(NON_EMPTY_CONTENT_RULE),
+    ));
+    let original = document_json_of(&id);
+    let outcome = command_outcome(&id, 1, tag_text_update(""));
+    assert_eq!(outcome["type"], NOT_APPLICABLE, "{outcome:?}");
+    assert_eq!(document_json_of(&id), original);
+    destroy_handle(&id);
+}
+
+#[test]
+fn update_inline_node_rejects_a_wrong_type_or_position() {
+    let id = tag_doc_editor();
+    let original = document_json_of(&id);
+    for (request_id, (doc_pos, node_type)) in [
+        (
+            TAG_DOC_NODE_POSITION,
+            crate::test_support::mention_schema::MENTION_NODE,
+        ),
+        (
+            TAG_DOC_NODE_TEXT_POSITION,
+            crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let outcome = command_outcome(
+            &id,
+            request_id as u64 + 1,
+            update_inline_node_command(
+                doc_pos,
+                node_type,
+                json!({ "text": REPLACEMENT_NODE_TEXT }),
+            ),
+        );
+        assert_eq!(
+            outcome["type"], NOT_APPLICABLE,
+            "{node_type} at {doc_pos}: {outcome:?}"
+        );
+        assert_eq!(document_json_of(&id), original, "{node_type} at {doc_pos}");
+    }
+    destroy_handle(&id);
+}
+
+#[test]
+fn update_inline_node_with_a_stale_revision_is_rejected() {
+    const STALE_REQUEST_ID: u64 = 3;
+    let id = tag_doc_editor();
+    let base = revision_of(&id);
+    place_caret(&id, 1, TAG_DOC_CONTENT_START);
+    apply_command_transaction(
+        &id,
+        2,
+        json!({ "type": INSERT_TEXT_INTENT, "text": REMOTE_INSERTED_TEXT }),
+    );
+    let error = err_json(&v2::editor_v2_apply_command(
+        id.clone(),
+        command_envelope(
+            STALE_REQUEST_ID,
+            base,
+            tag_text_update(REPLACEMENT_NODE_TEXT),
+        ),
+    ));
+    assert_error(
+        &error,
+        OPERATION_ERROR_DOMAIN,
+        REVISION_MISMATCH_CODE,
+        Some(&STALE_REQUEST_ID.to_string()),
+    );
+    assert_eq!(
+        paragraph_content_of(&id)[TAG_DOC_NODE_INDEX]["content"],
+        json!([{ "type": "text", "text": ORIGINAL_NODE_TEXT }]),
+        "a stale update leaves the node unchanged"
+    );
+    destroy_handle(&id);
+}
+
+#[test]
+fn update_inline_node_keeps_a_selection_after_the_node_after_it() {
+    let id = tag_doc_editor();
+    place_caret(&id, 1, TAG_DOC_AFTER_NODE_POSITION);
+    apply_command_transaction(&id, 2, tag_text_update(LONGER_NODE_TEXT));
+    let expected = TAG_DOC_AFTER_NODE_POSITION + LONGER_NODE_TEXT.chars().count() as u32
+        - ORIGINAL_NODE_TEXT.chars().count() as u32;
+    assert_eq!(
+        selection_positions(&id),
+        (json!(expected), json!(expected)),
+        "{}",
+        document_json_of(&id)
+    );
+    assert_eq!(
+        paragraph_content_of(&id)[TAG_DOC_NODE_INDEX]["content"],
+        json!([{ "type": "text", "text": LONGER_NODE_TEXT }])
+    );
+    destroy_handle(&id);
 }
