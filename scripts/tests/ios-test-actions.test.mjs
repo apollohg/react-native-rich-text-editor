@@ -140,12 +140,22 @@ printf '%s\\n' "$@" > "$CAPTURE"
 
     const ciWorkflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const publishWorkflow = readFileSync(new URL('../../.github/workflows/publish.yml', import.meta.url), 'utf8');
-    const simulatorStep = /- name: Prepare iOS simulator\s+id: ios-simulator\s+shell: bash\s+run: bash scripts\/prepare-ios-simulator\.sh/;
-    assert.match(ciWorkflow, simulatorStep, 'CI must prepare an iOS simulator');
+    const testHostAction = readFileSync(new URL('../../.github/actions/ios-test-host/action.yml', import.meta.url), 'utf8');
+    assert.match(testHostAction, /- name: Prepare iOS simulator\s+id: ios-simulator\s+shell: bash\s+run: bash scripts\/prepare-ios-simulator\.sh/,
+        'The shared test host action must prepare an iOS simulator');
+    assert.match(testHostAction, /destination:\s+description: [^\n]+\s+value: \$\{\{ steps\.ios-simulator\.outputs\.destination \}\}/,
+        'The shared test host action must publish the prepared simulator destination');
+    const testHostStep = /- name: Prepare iOS test host\s+id: ios-test-host\s+uses: \.\/\.github\/actions\/ios-test-host/;
+    const testHostDestination = /IOS_DESTINATION: \$\{\{ steps\.ios-test-host\.outputs\.destination \}\}/;
+    const ciIosJob = ciWorkflow.split('\n  ios:\n')[1];
+    assert.ok(ciIosJob, 'CI must define the iOS job');
     const securityIosJob = publishWorkflow.split('    security-ios:\n')[1]?.split('\n    security-android:')[0];
     assert.ok(securityIosJob, 'Release validation must define the iOS security job');
-    assert.match(securityIosJob, simulatorStep, 'Release validation must reuse the CI simulator selection');
-    assert.match(securityIosJob, /IOS_DESTINATION: \$\{\{ steps\.ios-simulator\.outputs\.destination \}\}/);
+    for (const [job, name] of [[ciIosJob, 'CI'], [securityIosJob, 'Release validation']]) {
+        assert.match(job, testHostStep, `${name} must reuse the shared simulator selection`);
+        assert.match(job, testHostDestination, `${name} must run tests on the simulator the test host was built for`);
+        assert.doesNotMatch(job, /steps\.ios-simulator\./, `${name} must not read a simulator step it no longer runs`);
+    }
     writeFileSync(join(root, 'bin/xcrun'), `#!/bin/bash
 case "$*" in
     'simctl list runtimes available') printf '%s\\n' "$SIMCTL_RUNTIMES" ;;

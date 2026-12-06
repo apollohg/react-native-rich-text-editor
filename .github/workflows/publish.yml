@@ -451,22 +451,16 @@ jobs:
                   name: ${{ env.RELEASE_ARTIFACT_NAME }}
                   path: .
 
-            - name: Prepare iOS simulator
-              id: ios-simulator
-              shell: bash
-              run: bash scripts/prepare-ios-simulator.sh
-
             - name: Prepare iOS test host
+              id: ios-test-host
               uses: ./.github/actions/ios-test-host
               with:
                   xcode: ${{ steps.ios-toolchain.outputs.xcode }}
-              env:
-                  IOS_DESTINATION: ${{ steps.ios-simulator.outputs.destination }}
 
             - name: Run iOS unit tests
               run: npm run test:ios -- -resultBundlePath test-results/ios/NativeEditorTests.xcresult
               env:
-                  IOS_DESTINATION: ${{ steps.ios-simulator.outputs.destination }}
+                  IOS_DESTINATION: ${{ steps.ios-test-host.outputs.destination }}
                   NATIVE_EDITOR_IOS_TEST_ACTION: test-without-building
 
             - name: Upload iOS test results
@@ -482,7 +476,7 @@ jobs:
               run: npm run validate:security -- --release --behavior
               env:
                   SECURITY_BEHAVIOR_TARGETS: ios
-                  IOS_DESTINATION: ${{ steps.ios-simulator.outputs.destination }}
+                  IOS_DESTINATION: ${{ steps.ios-test-host.outputs.destination }}
                   NATIVE_EDITOR_IOS_TEST_ACTION: test-without-building
 
     security-android:

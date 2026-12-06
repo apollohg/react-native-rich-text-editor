@@ -505,7 +505,7 @@ const iosCiJob = requireCiJob('ios');
 const iosNativeSaveIndex = iosCiJob.indexOf('- name: Save iOS native outputs');
 assert.ok(iosNativeSaveIndex > iosCiJob.indexOf('- name: Verify generated bindings are current'),
   'CI must save validated native outputs immediately, so later cancellation does not discard the build');
-assert.ok(iosNativeSaveIndex < iosCiJob.indexOf('- name: Prepare iOS simulator'),
+assert.ok(iosNativeSaveIndex < iosCiJob.indexOf('- name: Prepare iOS test host'),
   'Native outputs must be saved before simulator startup and XCTest');
 const iosNativeSave = iosCiJob.split('- name: Save iOS native outputs')[1]?.split(/\n\s+- name:/)[0];
 assert.match(iosNativeSave, /uses: actions\/cache\/save@v5/);
@@ -547,6 +547,11 @@ for (const input of [
 }
 assert.ok(iosTestHostAction.indexOf('- name: Restore compiled iOS test host') < iosTestHostAction.indexOf('- name: Install iOS test dependencies'),
   'Hash pristine test-project inputs before CocoaPods mutates the project');
+assert.ok(iosTestHostAction.indexOf('- name: Restore compiled iOS test host') < iosTestHostAction.indexOf('- name: Prepare iOS simulator'),
+  'Hash the test host inputs before simulator startup saturates the runner and exhausts the hashFiles time limit');
+assert.ok(iosTestHostAction.indexOf('- name: Prepare iOS simulator') < iosTestHostAction.indexOf('- name: Build iOS test host'),
+  'The test host must be built for the prepared simulator');
+assert.match(iosBuildStep, /IOS_DESTINATION: \$\{\{ steps\.ios-simulator\.outputs\.destination \}\}/);
 const iosTestSave = iosTestHostAction.split('- name: Save compiled iOS test host')[1];
 assert.ok(iosTestSave, 'the compiled host must be saved before tests can fail or be cancelled');
 assert.match(iosTestSave, /uses: actions\/cache\/save@v5/);

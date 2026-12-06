@@ -4,6 +4,10 @@ inputs:
     xcode:
         description: Selected Xcode toolchain fingerprint.
         required: true
+outputs:
+    destination:
+        description: xcodebuild destination of the prepared simulator.
+        value: ${{ steps.ios-simulator.outputs.destination }}
 runs:
     using: composite
     steps:
@@ -20,6 +24,11 @@ runs:
               path: .ci/ios-tests/Build/Products
               key: ios-test-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.xcode }}-${{ hashFiles('ios/**', 'ios-tests/**', 'scripts/tests/*.json', 'common/cpp/**', 'android/src/main/assets/editor-icons/**', 'ReactNativeProseEditor.podspec', 'src/specs/**', 'react-native.config.js', 'package.json', 'package-lock.json', 'example/package.json', 'example/package-lock.json', 'scripts/run-ios-tests.sh', 'scripts/require-native-artifacts.sh', '.github/actions/ios-test-host/**', '.github/actions/ios-build-cache/**') }}
 
+        - name: Prepare iOS simulator
+          id: ios-simulator
+          shell: bash
+          run: bash scripts/prepare-ios-simulator.sh
+
         - name: Install iOS test dependencies
           shell: bash
           run: npm run install:ios-test-pods
@@ -29,6 +38,7 @@ runs:
           shell: bash
           run: npm run test:ios
           env:
+              IOS_DESTINATION: ${{ steps.ios-simulator.outputs.destination }}
               NATIVE_EDITOR_IOS_TEST_ACTION: build-for-testing
 
         - name: Save compiled iOS test host
