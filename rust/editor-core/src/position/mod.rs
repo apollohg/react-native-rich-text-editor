@@ -259,8 +259,33 @@ impl PositionMap {
         if !self.declares_inline_content_nodes() {
             return false;
         }
-        self.scalar_to_doc_exiting(scalar_offset, doc, InlineNodeExit::Before)
-            != self.scalar_to_doc_exiting(scalar_offset, doc, InlineNodeExit::After)
+        let before = self.scalar_to_doc_exiting(scalar_offset, doc, InlineNodeExit::Before);
+        self.inline_content_node_at(before, doc)
+            .and_then(|node| self.inline_content_node_scalar_len(node))
+            .is_some_and(|node_scalars| {
+                let node_start = self.doc_to_scalar(before, doc);
+                node_start < scalar_offset
+                    && scalar_offset < node_start.saturating_add(node_scalars)
+            })
+    }
+
+    fn inline_content_node_at<'doc>(
+        &self,
+        doc_pos: u32,
+        doc: &'doc Document,
+    ) -> Option<&'doc Node> {
+        let resolved = doc.resolve(doc_pos).ok()?;
+        let mut child_start = 0u32;
+        for child in resolved.parent(doc).content()?.iter() {
+            if child_start == resolved.parent_offset {
+                return self.is_inline_content_node(child).then_some(child);
+            }
+            if child_start > resolved.parent_offset {
+                return None;
+            }
+            child_start = child_start.checked_add(child.node_size())?;
+        }
+        None
     }
 
     pub(crate) fn ranges_outside_inline_nodes(

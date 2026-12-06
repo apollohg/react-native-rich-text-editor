@@ -358,6 +358,9 @@ const TAG_DOC_TEXT_BEFORE_NODE_INDEX: usize = 0;
 const TAG_DOC_NODE_INDEX: usize = 1;
 const TAG_DOC_TEXT_AFTER_NODE_INDEX: usize = 2;
 const PASTED_TAG_INDEX: usize = 3;
+const ONE_CHARACTER: u32 = 1;
+const DELETE_RANGE_COMMAND: &str = "deleteRange";
+const INSERT_TEXT_INTENT: &str = "insertText";
 const TAG_DOC_NODE_TEXT_INSERTION_OFFSET: u32 = 1;
 const BACK_TO_BACK_TAGS_BETWEEN_POSITION: u32 = 4;
 const TAG_ID: f64 = 7.0;
@@ -375,18 +378,15 @@ fn tag_doc_editor() -> String {
 }
 
 fn tag_doc_with_marks(node_text_marks: &[&str], outside_text_marks: &[&str]) -> Value {
-    let marks = |names: &[&str]| {
-        Value::Array(
-            names
-                .iter()
-                .map(|name| json!({ "type": name }))
-                .collect(),
-        )
-    };
+    let marks =
+        |names: &[&str]| Value::Array(names.iter().map(|name| json!({ "type": name })).collect());
     let mut document = crate::test_support::inline_node_schema::tag_doc_json();
     let paragraph = &mut document["content"][0]["content"];
     if !outside_text_marks.is_empty() {
-        for index in [TAG_DOC_TEXT_BEFORE_NODE_INDEX, TAG_DOC_TEXT_AFTER_NODE_INDEX] {
+        for index in [
+            TAG_DOC_TEXT_BEFORE_NODE_INDEX,
+            TAG_DOC_TEXT_AFTER_NODE_INDEX,
+        ] {
             paragraph[index]["marks"] = marks(outside_text_marks);
         }
     }
@@ -442,15 +442,20 @@ fn native_intent_outcome(id: &str, request_id: u64, intent: Value) -> Value {
     ))
 }
 
-fn scalar_range_command(command_type: &str, from: u32, to: u32) -> Value {
-    let point = |offset: u32| {
-        json!({ "offset": offset, "kind": "scalar", "affinity": FALLBACK_SELECTION_AFFINITY })
-    };
-    json!({ "type": command_type, "range": { "from": point(from), "to": point(to) } })
+fn tag_doc_node_text_start_scalar() -> u32 {
+    TAG_DOC_NODE_START_SCALAR + inline_node_edge_scalars()
+}
+
+fn delete_scalar_range_command(from: u32, to: u32) -> Value {
+    let point = |offset: u32| json!({ "offset": offset, "kind": "scalar", "affinity": FALLBACK_SELECTION_AFFINITY });
+    json!({ "type": DELETE_RANGE_COMMAND, "range": { "from": point(from), "to": point(to) } })
 }
 
 fn assert_undo_restores_the_tag_doc(id: &str, request_id: u64) {
-    let outcome = ok_json(&v2::editor_v2_undo(id.to_string(), history_envelope(request_id)));
+    let outcome = ok_json(&v2::editor_v2_undo(
+        id.to_string(),
+        history_envelope(request_id),
+    ));
     assert_eq!(outcome, json!({ "changed": true }), "{outcome:?}");
     let document = document_json_of(id);
     assert_eq!(
@@ -512,7 +517,11 @@ fn backspace_between_two_nodes_removes_only_the_first() {
     apply_command_transaction(&id, 2, json!({ "type": "deleteBackward" }));
     let paragraph = paragraph_content_of(&id);
     assert_eq!(paragraph.as_array().map(Vec::len), Some(1), "{paragraph}");
-    assert_eq!(paragraph[0]["type"], crate::test_support::inline_node_schema::INLINE_TAG_NODE, "{paragraph}");
+    assert_eq!(
+        paragraph[0]["type"],
+        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+        "{paragraph}"
+    );
     assert_eq!(
         paragraph[0]["content"],
         json!([{ "type": "text", "text": "b" }]),
@@ -594,11 +603,7 @@ fn mark_commands_leave_node_text_unchanged() {
     let id = create_handle(inline_tag_config(tag_doc_with_marks(&[BOLD], &[])));
     let node = paragraph_content_of(&id)[TAG_DOC_NODE_INDEX].clone();
     select_doc_range(&id, 1, TAG_DOC_CONTENT_START, TAG_DOC_CONTENT_END);
-    apply_command_transaction(
-        &id,
-        2,
-        json!({ "type": "toggleMark", "markType": ITALIC }),
-    );
+    apply_command_transaction(&id, 2, json!({ "type": "toggleMark", "markType": ITALIC }));
     assert_eq!(
         paragraph_content_of(&id),
         json!([
@@ -635,7 +640,11 @@ fn clipboard_of_doc_range(id: &str, request_id: u64, from: u32, to: u32) -> Valu
 }
 
 fn assert_whole_tag(node: &Value) {
-    assert_eq!(node["type"], crate::test_support::inline_node_schema::INLINE_TAG_NODE, "{node}");
+    assert_eq!(
+        node["type"],
+        crate::test_support::inline_node_schema::INLINE_TAG_NODE,
+        "{node}"
+    );
     assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{node}");
     assert_eq!(
         node["content"],
@@ -671,7 +680,9 @@ fn copy_cut_and_paste_carry_the_whole_node() {
         }),
     );
     let paragraph = paragraph_content_of(&id);
-    let children = paragraph.as_array().expect("the paragraph keeps its content");
+    let children = paragraph
+        .as_array()
+        .expect("the paragraph keeps its content");
     assert_eq!(children.len(), PASTED_TAG_INDEX + 1, "{paragraph}");
     assert_whole_tag(&children[TAG_DOC_NODE_INDEX]);
     assert_whole_tag(&children[PASTED_TAG_INDEX]);
@@ -679,45 +690,119 @@ fn copy_cut_and_paste_carry_the_whole_node() {
 
     let id = tag_doc_editor();
     let cut = clipboard_of_doc_range(&id, 1, TAG_DOC_NODE_POSITION, TAG_DOC_AFTER_NODE_POSITION);
-    assert_eq!(cut, clipboard, "cut reads the same clipboard content as copy");
+    assert_eq!(
+        cut, clipboard,
+        "cut reads the same clipboard content as copy"
+    );
     apply_command_transaction(&id, 2, json!({ "type": "deleteBackward" }));
     assert_eq!(document_json_of(&id)["content"], abcd_content());
     destroy_handle(&id);
+}
+
+fn replacement_intents() -> [Value; 4] {
+    let replacement_json = json!({ "type": "doc", "content": [{ "type": "text", "text": "Z" }] });
+    [
+        json!({ "type": INSERT_TEXT_INTENT, "text": "Z" }),
+        json!({ "type": "replaceSelectionText", "text": "Z" }),
+        json!({ "type": "insertContentHtml", "html": "<p>Z</p>" }),
+        json!({ "type": "insertContentJson", "json": replacement_json }),
+    ]
+}
+
+fn replacement_outcome(id: &str, request_id: u64, intent: &Value, anchor: u32, head: u32) -> Value {
+    let mut intent = intent.clone();
+    intent["anchor"] = json!(anchor);
+    intent["head"] = json!(head);
+    native_intent_outcome(id, request_id, intent)
 }
 
 #[test]
 fn replacement_text_with_a_range_ending_inside_a_node_is_not_applicable() {
     let id = tag_doc_editor();
     let original = document_json_of(&id);
-    let inside = 3 + inline_node_edge_scalars();
-    let replacement_json = json!({ "type": "doc", "content": [{ "type": "text", "text": "Z" }] });
-    for (request_id, intent) in [
-        json!({ "type": "insertText", "text": "Z" }),
-        json!({ "type": "replaceSelectionText", "text": "Z" }),
-        json!({ "type": "insertContentHtml", "html": "<p>Z</p>" }),
-        json!({ "type": "insertContentJson", "json": replacement_json }),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut intent = intent;
-        intent["anchor"] = json!(TAG_DOC_CONTENT_START_SCALAR);
-        intent["head"] = json!(inside);
-        let outcome = native_intent_outcome(&id, request_id as u64 + 1, intent.clone());
-        assert_eq!(outcome["type"], NOT_APPLICABLE, "{intent}: {outcome:?}");
-        assert_eq!(document_json_of(&id), original, "{intent}");
+    let inside = tag_doc_node_text_start_scalar() + ONE_CHARACTER;
+    let after_node = tag_doc_node_end_scalar() + ONE_CHARACTER;
+    let mut request_id = 0;
+    for intent in replacement_intents() {
+        for (anchor, head) in [(TAG_DOC_CONTENT_START_SCALAR, inside), (inside, after_node)] {
+            request_id += 1;
+            let outcome = replacement_outcome(&id, request_id, &intent, anchor, head);
+            assert_eq!(
+                outcome["type"], NOT_APPLICABLE,
+                "{intent} over {anchor}..{head}: {outcome:?}"
+            );
+            assert_eq!(
+                document_json_of(&id),
+                original,
+                "{intent} over {anchor}..{head}"
+            );
+        }
     }
     destroy_handle(&id);
 }
 
 #[test]
+fn replacement_text_with_a_range_touching_a_node_edge_applies() {
+    for intent in replacement_intents()
+        .into_iter()
+        .filter(|intent| intent["type"] != INSERT_TEXT_INTENT)
+    {
+        for (name, from_doc_pos, to_doc_pos, replaced) in [
+            (
+                "ending at the node start",
+                TAG_DOC_CONTENT_START,
+                TAG_DOC_NODE_POSITION,
+                "ab",
+            ),
+            (
+                "starting at the node end",
+                TAG_DOC_AFTER_NODE_POSITION,
+                TAG_DOC_CONTENT_END,
+                "cd",
+            ),
+        ] {
+            let id = tag_doc_editor();
+            let (anchor, head) = (
+                doc_to_scalar_of(&id, from_doc_pos),
+                doc_to_scalar_of(&id, to_doc_pos),
+            );
+            let outcome = replacement_outcome(&id, 1, &intent, anchor, head);
+            assert_eq!(
+                outcome["type"], TRANSACTION,
+                "{intent} {name} ({anchor}..{head}): {outcome:?}"
+            );
+            let document = document_json_of(&id);
+            let text = document.to_string();
+            assert!(
+                !text.contains(&format!("\"{replaced}\"")),
+                "{intent} {name}: {document}"
+            );
+            let tags = document["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|block| block["content"].as_array().into_iter().flatten())
+                .filter(|child| {
+                    child["type"] == crate::test_support::inline_node_schema::INLINE_TAG_NODE
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(tags.len(), 1, "{intent} {name}: {document}");
+            assert_whole_tag(tags[0]);
+            destroy_handle(&id);
+        }
+    }
+}
+
+#[test]
 fn explicit_delete_range_ending_inside_a_node_takes_the_whole_node() {
-    let l = inline_node_edge_scalars();
     let id = tag_doc_editor();
     apply_command_transaction(
         &id,
         1,
-        scalar_range_command("deleteRange", 0, TAG_DOC_NODE_START_SCALAR + l),
+        delete_scalar_range_command(
+            TAG_DOC_CONTENT_START_SCALAR,
+            tag_doc_node_text_start_scalar(),
+        ),
     );
     assert_eq!(
         document_json_of(&id)["content"],
@@ -730,10 +815,9 @@ fn explicit_delete_range_ending_inside_a_node_takes_the_whole_node() {
     apply_command_transaction(
         &id,
         1,
-        scalar_range_command(
-            "deleteRange",
-            TAG_DOC_NODE_START_SCALAR + l + 1,
-            tag_doc_node_end_scalar() + 1,
+        delete_scalar_range_command(
+            tag_doc_node_text_start_scalar() + ONE_CHARACTER,
+            tag_doc_node_end_scalar() + ONE_CHARACTER,
         ),
     );
     assert_eq!(
@@ -765,7 +849,8 @@ fn inline_tag_room_editors(count: usize) -> (RawPeer, Vec<(String, String)>) {
 fn forward_document_updates(from: &(String, String), to: &(String, String)) {
     let mut forwarded = 0;
     loop {
-        let result = v2_collab::editor_v2_collaboration_lease_outbound(from.0.clone(), from.1.clone());
+        let result =
+            v2_collab::editor_v2_collaboration_lease_outbound(from.0.clone(), from.1.clone());
         if result.empty {
             break;
         }
@@ -812,7 +897,12 @@ fn remote_delete_of_a_node_beside_the_caret_keeps_a_valid_selection() {
     let (_server, editors) = inline_tag_room_editors(2);
     let (local, peer) = (&editors[0], &editors[1]);
     place_caret(&local.0, 1, TAG_DOC_AFTER_NODE_POSITION);
-    select_doc_range(&peer.0, 1, TAG_DOC_NODE_POSITION, TAG_DOC_AFTER_NODE_POSITION);
+    select_doc_range(
+        &peer.0,
+        1,
+        TAG_DOC_NODE_POSITION,
+        TAG_DOC_AFTER_NODE_POSITION,
+    );
     apply_command_transaction(&peer.0, 2, json!({ "type": "deleteBackward" }));
     forward_document_updates(peer, local);
     assert_eq!(
@@ -830,13 +920,23 @@ fn remote_delete_of_a_node_beside_the_caret_keeps_a_valid_selection() {
 fn remote_text_change_inside_a_selected_node_keeps_the_selection_outside() {
     let (server, editors) = inline_tag_room_editors(1);
     let local = &editors[0];
-    select_doc_range(&local.0, 1, TAG_DOC_NODE_POSITION, TAG_DOC_AFTER_NODE_POSITION);
+    select_doc_range(
+        &local.0,
+        1,
+        TAG_DOC_NODE_POSITION,
+        TAG_DOC_AFTER_NODE_POSITION,
+    );
     let update = insert_into_first_tag_text(
         &server,
         TAG_DOC_NODE_TEXT_INSERTION_OFFSET,
         REMOTE_INSERTED_TEXT,
     );
-    receive_v2(&local.0, &local.1, sync_frame(SyncMessage::Update(update)), 0);
+    receive_v2(
+        &local.0,
+        &local.1,
+        sync_frame(SyncMessage::Update(update)),
+        0,
+    );
     assert_eq!(
         paragraph_content_of(&local.0)[TAG_DOC_NODE_INDEX]["content"],
         json!([{ "type": "text", "text": format!("x{REMOTE_INSERTED_TEXT}y") }])
