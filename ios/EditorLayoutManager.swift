@@ -174,6 +174,11 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
         var ascent = baselineOffset.pointee + (height - lineFragmentUsedRect.pointee.height) / 2
         var descent = height - ascent
+        if holdsInlineNodeEdges {
+            let growth = inlineNodeLineGrowth(in: characters, of: storage)
+            ascent += growth.above
+            descent += growth.below
+        }
         storage.enumerateAttribute(editorMentionBoxAttribute, in: characters, options: [.longestEffectiveRangeNotRequired]) { value, _, _ in
             guard let chip = value as? EditorMentionRenderedBox else { return }
             ascent = max(ascent, chip.baselineOffset)
@@ -364,6 +369,16 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             box.label?.draw(at: CGPoint(x: rect.minX + box.padding.left,
                 y: rect.minY + box.padding.top + (rect.height - box.padding.top - box.padding.bottom - labelHeight) / 2))
         }
+    }
+
+    private func inlineNodeLineGrowth(in characters: NSRange, of storage: NSTextStorage) -> (above: CGFloat, below: CGFloat) {
+        var growth: (above: CGFloat, below: CGFloat) = (0, 0)
+        storage.enumerateAttribute(editorInlineNodeBoxAttribute, in: characters, options: [.longestEffectiveRangeNotRequired]) { value, _, _ in
+            guard let node = value as? EditorInlineNodeRenderedBox else { return }
+            let nodeGrowth = node.box.inlineNodeLineGrowth
+            growth = (max(growth.above, nodeGrowth.above), max(growth.below, nodeGrowth.below))
+        }
+        return growth
     }
 
     func inlineNodeEdgeWidth(_ edge: EditorInlineNodeEdge, at charIndex: Int, in storage: NSTextStorage) -> CGFloat {

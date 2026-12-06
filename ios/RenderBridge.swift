@@ -354,7 +354,7 @@ final class RenderBridge {
                 blockBaseFont: blockFont,
                 blockTextStyle: blockTextStyle
             )
-            if let inlineNode { applyInlineNode(inlineNode, to: &attrs) }
+            if let inlineNode { attrs[editorInlineNodeBoxAttribute] = inlineNode }
             return attrs
         }
 

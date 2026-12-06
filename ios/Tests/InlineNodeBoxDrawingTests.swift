@@ -33,7 +33,12 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
     private static let paddingLeft: CGFloat = 5
     private static let paddingRight: CGFloat = 7
     private static let defaultEdgeWidth: CGFloat = 4
-    private static let verticalPadding: CGFloat = 6
+    private static let unboundedExtent: CGFloat = 10_000
+    private static let verticalPaddingCases = [
+        VerticalPadding(top: 0, bottom: 8),
+        VerticalPadding(top: 3, bottom: 5),
+        VerticalPadding(top: 6, bottom: 6)
+    ]
     private static let selectionEdgePadding: CGFloat = 10
     private static let opaqueRed = "#ff0000ff"
     private static let opaqueGreen = "#00ff00ff"
@@ -145,8 +150,8 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
     func testVerticalPaddingGrowsEveryLineTheNodeOccupies() throws {
         let elements = Self.wrappedNodeDocument(Self.threeLineNodeText) + RenderBridgeTests.paragraph([RenderBridgeTests.textRun(Self.textAfterNode)])
         let width = lineWidth(in: EditorTextView())
-        func lineFragments(padding: CGFloat) throws -> (lines: [(rect: CGRect, holdsNode: Bool)], context: String) {
-            let textView = try editor(elements, style: ["paddingTop": padding, "paddingBottom": padding], textWidth: width)
+        func layout(_ padding: VerticalPadding) throws -> PaddedLayout {
+            let textView = try editor(elements, style: padding.style, textWidth: width)
             let node = try onlyNodeRange(in: textView)
             let manager = textView.layoutManager
             var lines: [(rect: CGRect, holdsNode: Bool)] = []
@@ -154,17 +159,28 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
                 let characters = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
                 lines.append((rect, NSIntersectionRange(characters, node).length > 0))
             }
-            return (lines, describe(textView.editorLayoutManager.inlineNodeBoxPieces(forCharacterRange: node), node: node, in: textView))
+            let pieces = textView.editorLayoutManager.inlineNodeBoxPieces(forCharacterRange: node)
+            return PaddedLayout(lines: lines, pieces: pieces, context: describe(pieces, node: node, in: textView))
         }
-        let unpadded = try lineFragments(padding: 0)
-        let padded = try lineFragments(padding: Self.verticalPadding)
-        let context = "unpadded \(unpadded.lines.map(\.rect)) padded \(padded.lines.map(\.rect)) \(padded.context)"
+        let unpadded = try layout(VerticalPadding(top: 0, bottom: 0))
+        for padding in Self.verticalPaddingCases {
+            let padded = try layout(padding)
+            let context = "\(padding): unpadded \(unpadded.lines.map(\.rect)) padded \(padded.lines.map(\.rect)) \(padded.context)"
 
-        XCTAssertEqual(padded.lines.map(\.holdsNode), [true, true, true, false], context)
-        XCTAssertEqual(unpadded.lines.map(\.holdsNode), padded.lines.map(\.holdsNode), context)
-        for (index, line) in zip(unpadded.lines, padded.lines).enumerated() {
-            let growth = line.1.holdsNode ? 2 * Self.verticalPadding : 0
-            XCTAssertEqual(line.1.rect.height - line.0.rect.height, growth, accuracy: Self.geometryTolerance, "line \(index). \(context)")
+            XCTAssertEqual(padded.lines.map(\.holdsNode), [true, true, true, false], context)
+            XCTAssertEqual(unpadded.lines.map(\.holdsNode), padded.lines.map(\.holdsNode), context)
+            for (index, line) in zip(unpadded.lines, padded.lines).enumerated() {
+                let growth = line.1.holdsNode ? padding.top + padding.bottom : 0
+                XCTAssertEqual(line.1.rect.height - line.0.rect.height, growth, accuracy: Self.geometryTolerance, "line \(index). \(context)")
+            }
+            let nodeLines = padded.lines.filter(\.holdsNode).map(\.rect)
+            XCTAssertEqual(padded.pieces.count, nodeLines.count, context)
+            for (piece, line) in zip(padded.pieces, nodeLines) {
+                XCTAssertTrue(
+                    line.insetBy(dx: -Self.unboundedExtent, dy: -Self.geometryTolerance).contains(piece.rect),
+                    "piece \(piece.rect) leaves its line \(line). \(context)"
+                )
+            }
         }
     }
 
@@ -329,19 +345,22 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
     }
 
     func testCaretBesideAPaddedNodeKeepsFontHeight() throws {
-        let padded = try editor(Self.tagDocument(), style: ["paddingTop": Self.verticalPadding, "paddingBottom": Self.verticalPadding], textWidth: Self.wideTextWidth)
-        let node = try onlyNodeRange(in: padded)
         let plainText = Self.textBeforeNode + Self.nodeText + Self.textAfterNode
         let plain = try editor(RenderBridgeTests.paragraph([RenderBridgeTests.textRun(plainText)]), style: [:], textWidth: Self.wideTextWidth)
         let afterPlainNodeText = ((Self.textBeforeNode + Self.nodeText) as NSString).length
-
-        let paddedCaret = try caretRect(at: NSMaxRange(node), in: padded)
         let plainCaret = try caretRect(at: afterPlainNodeText, in: plain)
-        let paddedLine = padded.layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
         let plainLine = plain.layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
-        let context = "padded caret \(paddedCaret) line \(paddedLine); plain caret \(plainCaret) line \(plainLine)"
-        XCTAssertEqual(paddedLine.height - plainLine.height, 2 * Self.verticalPadding, accuracy: Self.geometryTolerance, context)
-        XCTAssertEqual(paddedCaret.height, plainCaret.height, accuracy: Self.geometryTolerance, context)
+        for padding in Self.verticalPaddingCases {
+            let padded = try editor(Self.tagDocument(), style: padding.style, textWidth: Self.wideTextWidth)
+            let node = try onlyNodeRange(in: padded)
+            let paddedCaret = try caretRect(at: NSMaxRange(node), in: padded)
+            let paddedLine = padded.layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+            let context = "\(padding): padded caret \(paddedCaret) line \(paddedLine); plain caret \(plainCaret) line \(plainLine)"
+
+            XCTAssertEqual(paddedLine.height - plainLine.height, padding.top + padding.bottom, accuracy: Self.geometryTolerance, context)
+            XCTAssertEqual(paddedCaret.height, plainCaret.height, accuracy: Self.geometryTolerance, context)
+            XCTAssertTrue(paddedLine.insetBy(dx: 0, dy: -Self.geometryTolerance).contains(paddedCaret.offsetBy(dx: -padded.textContainerInset.left, dy: -padded.textContainerInset.top)), context)
+        }
     }
 
     func testSlicedPieceStrokesAndRoundsOnlyItsCappedSides() throws {
@@ -375,6 +394,20 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
                 XCTAssertEqual(bitmap.pixel(at: point), pixel, "\(testCase.name) at \(point)")
             }
         }
+    }
+
+    private struct PaddedLayout {
+        let lines: [(rect: CGRect, holdsNode: Bool)]
+        let pieces: [EditorInlineNodeBoxPiece]
+        let context: String
+    }
+
+    private struct VerticalPadding: CustomStringConvertible {
+        let top: CGFloat
+        let bottom: CGFloat
+
+        var style: [String: Any] { ["paddingTop": top, "paddingBottom": bottom] }
+        var description: String { "padding top \(top) bottom \(bottom)" }
     }
 
     private struct EdgeWidthCase {

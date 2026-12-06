@@ -181,28 +181,26 @@ extension RenderBridgeTests {
         XCTAssertEqual(rendered.attribute(.foregroundColor, at: nodeTextOffset, effectiveRange: nil) as? UIColor, EditorTheme.color(from: markColor))
     }
 
-    func testInlineNodeTextLineHeightGrowsByVerticalPaddingAndBorder() throws {
+    func testInlineNodeVerticalInsetIsLeftToLayoutAsSeparateTopAndBottomGrowth() throws {
         let paddingTop: CGFloat = 3
         let paddingBottom: CGFloat = 5
         let borderWidth: CGFloat = 2
         let padded = render(Self.tagBlock(), theme: Self.tagTheme(["paddingTop": paddingTop, "paddingBottom": paddingBottom, "borderWidth": borderWidth]))
-        let font = try XCTUnwrap(padded.attribute(.font, at: nodeTextOffset, effectiveRange: nil) as? UIFont)
+        let growth = try nodeBox(at: nodeTextOffset, in: padded).box.inlineNodeLineGrowth
 
-        XCTAssertEqual(
-            try XCTUnwrap(padded.attribute(editorInlineLineHeightAttribute, at: nodeTextOffset, effectiveRange: nil) as? NSNumber).doubleValue,
-            Double(font.lineHeight + paddingTop + paddingBottom + 2 * borderWidth),
-            accuracy: 0.001
-        )
-        XCTAssertNil(padded.attribute(editorInlineLineHeightAttribute, at: 0, effectiveRange: nil), "text outside the node keeps its line height")
-
-        let unpadded = render(Self.tagBlock(), theme: Self.tagTheme(["paddingLeft": 2]))
-        XCTAssertNil(unpadded.attribute(editorInlineLineHeightAttribute, at: nodeTextOffset, effectiveRange: nil), "no vertical padding or border leaves the line height alone")
+        XCTAssertEqual(growth.above, paddingTop + borderWidth)
+        XCTAssertEqual(growth.below, paddingBottom + borderWidth)
+        for offset in [(Self.textBeforeNode as NSString).length, nodeTextOffset, endEdgeOffset] {
+            XCTAssertNil(
+                padded.attribute(editorInlineLineHeightAttribute, at: offset, effectiveRange: nil),
+                "offset \(offset): the vertical inset must not also be folded into the run line height"
+            )
+        }
     }
 
-    func testInlineNodeEdgesTakeTheSurroundingTypographyAndTheBoxLineHeight() throws {
+    func testInlineNodeEdgesTakeTheSurroundingTypographyAndTheBox() throws {
         let nodeFontSize: CGFloat = 30
-        let verticalPadding: CGFloat = 4
-        let theme = Self.tagTheme(["color": Self.nodeTextColor, "fontSize": nodeFontSize, "paddingTop": verticalPadding, "paddingBottom": verticalPadding])
+        let theme = Self.tagTheme(["color": Self.nodeTextColor, "fontSize": nodeFontSize])
         let rendered = render(Self.tagBlock(), theme: theme)
         let blockFont = try XCTUnwrap(rendered.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
         let blockColor = rendered.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor
@@ -216,12 +214,6 @@ extension RenderBridgeTests {
             XCTAssertEqual(attributes[.foregroundColor] as? UIColor, blockColor, context)
             XCTAssertNotNil(attributes[editorInlineNodeEdgeAttribute], context)
             XCTAssertEqual(try nodeBox(at: offset, in: rendered), try nodeBox(at: nodeTextOffset, in: rendered), context)
-            XCTAssertEqual(
-                try XCTUnwrap(attributes[editorInlineLineHeightAttribute] as? NSNumber, context).doubleValue,
-                Double(blockFont.lineHeight + 2 * verticalPadding),
-                accuracy: 0.001,
-                context
-            )
         }
     }
 

@@ -21,11 +21,6 @@ final class EditorInlineNodeRenderedBox: NSObject {
         box.values.filter { $0.key != Self.backgroundColorKey }
     }
 
-    var verticalInset: CGFloat {
-        let inset = box.inset
-        return inset.top + inset.bottom
-    }
-
     var hasUnevenEdges: Bool {
         let inset = box.inset
         return inset.left != inset.right
@@ -65,8 +60,8 @@ struct EditorInlineNodeBoxPiece: Equatable {
 
 enum EditorInlineNodeBoxSlicing {
     static func pieces(lineRects: [(rect: CGRect, isRightToLeft: Bool)], box: EditorStyleBox) -> [EditorInlineNodeBoxPiece] {
-        let inset = box.inset
-        let verticalGrowth = UIEdgeInsets(top: -inset.top, left: 0, bottom: -inset.bottom, right: 0)
+        let growth = box.inlineNodeLineGrowth
+        let verticalGrowth = UIEdgeInsets(top: -growth.above, left: 0, bottom: -growth.below, right: 0)
         return lineRects.enumerated().map { index, line in
             EditorInlineNodeBoxPiece(
                 rect: line.rect.inset(by: verticalGrowth),
@@ -82,6 +77,11 @@ extension EditorStyleBox {
     private static let leftSideKeys = ["borderTopLeftRadius", "borderBottomLeftRadius", "borderLeftWidth"]
     private static let rightSideKeys = ["borderTopRightRadius", "borderBottomRightRadius", "borderRightWidth"]
     private static let flushSideValue: CGFloat = 0
+
+    var inlineNodeLineGrowth: (above: CGFloat, below: CGFloat) {
+        let inset = inset
+        return (inset.top, inset.bottom)
+    }
 
     func sliced(for piece: EditorInlineNodeBoxPiece) -> EditorStyleBox {
         var sliced = values

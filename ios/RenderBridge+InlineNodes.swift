@@ -15,26 +15,10 @@ extension RenderBridge {
         )
     }
 
-    static func applyInlineNode(_ node: EditorInlineNodeRenderedBox, to attributes: inout [NSAttributedString.Key: Any]) {
-        attributes[editorInlineNodeBoxAttribute] = node
-        let verticalInset = node.verticalInset
-        guard verticalInset != 0 else { return }
-        let paragraph = attributes[.paragraphStyle] as? NSParagraphStyle
-        let runLineHeight = max(
-            (attributes[.font] as? UIFont)?.lineHeight ?? 0,
-            paragraph?.minimumLineHeight ?? 0,
-            EditorTheme.cgFloat(attributes[editorInlineLineHeightAttribute]) ?? 0
-        )
-        attributes[editorInlineLineHeightAttribute] = runLineHeight + verticalInset
-    }
-
     static func removeInlineNode(from attributes: inout [NSAttributedString.Key: Any]) {
-        guard let node = attributes.removeValue(forKey: editorInlineNodeBoxAttribute) as? EditorInlineNodeRenderedBox else { return }
+        guard attributes.removeValue(forKey: editorInlineNodeBoxAttribute) != nil else { return }
         attributes[editorInlineNodeEdgeAttribute] = nil
         attributes[RenderBridgeAttributes.docPos] = nil
-        let verticalInset = node.verticalInset
-        guard verticalInset != 0, let lineHeight = EditorTheme.cgFloat(attributes[editorInlineLineHeightAttribute]) else { return }
-        attributes[editorInlineLineHeightAttribute] = lineHeight - verticalInset
     }
 
     static func inlineNodeEdge(
@@ -46,7 +30,7 @@ extension RenderBridge {
     ) -> NSAttributedString {
         var edgeAttributes = surroundingAttributes
         if let node {
-            applyInlineNode(node, to: &edgeAttributes)
+            edgeAttributes[editorInlineNodeBoxAttribute] = node
             edgeAttributes[editorInlineNodeEdgeAttribute] = EditorInlineNodeEdge(side: side, width: node.edgeWidth(side, isRightToLeft: false))
         }
         if let docPos { edgeAttributes[RenderBridgeAttributes.docPos] = docPos }
