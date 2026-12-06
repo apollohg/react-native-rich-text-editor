@@ -36,6 +36,7 @@ enum EditorAccessibilityText {
             spoken.append(text.attributedSubstring(from: paragraph))
             paragraphStart = NSMaxRange(paragraph)
         }
+        removeInlineNodeEdges(from: spoken)
         removePlaceholders(from: spoken)
         return spoken
     }
@@ -61,6 +62,12 @@ enum EditorAccessibilityText {
             .trimmingCharacters(in: .whitespaces)
     }
 
+    private static func removeInlineNodeEdges(from text: NSMutableAttributedString) {
+        text.enumerateAttribute(editorInlineNodeEdgeAttribute, in: NSRange(location: 0, length: text.length), options: [.reverse]) { edge, range, _ in
+            if edge != nil { text.deleteCharacters(in: range) }
+        }
+    }
+
     private static func removePlaceholders(from text: NSMutableAttributedString) {
         var range = (text.string as NSString).rangeOfCharacter(from: placeholderCharacters, options: .backwards)
         while range.location != NSNotFound {
@@ -83,5 +90,27 @@ extension EditorTextView {
     override var accessibilityValue: String? {
         get { accessibilityAttributedValue?.string }
         set { }
+    }
+
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get {
+            let inherited = super.accessibilityCustomActions
+            guard inlineNodePressEnabled, editorLayoutManager.holdsInlineNodeEdges else { return inherited }
+            let pressActions = inlineNodeRanges(touching: selectedRange)
+                .compactMap(inlineNodeHit(forCharacterRange:))
+                .map(inlineNodePressAction)
+            return pressActions.isEmpty ? inherited : (inherited ?? []) + pressActions
+        }
+        set { super.accessibilityCustomActions = newValue }
+    }
+
+    private func inlineNodePressAction(_ hit: EditorInlineNodeHit) -> UIAccessibilityCustomAction {
+        UIAccessibilityCustomAction(name: hit.text) { [weak self] _ in
+            guard let self, self.inlineNodePressEnabled,
+                  self.inlineNodeHit(forCharacterRange: hit.characterRange) == hit
+            else { return false }
+            self.onInlineNodePress?(hit)
+            return true
+        }
     }
 }

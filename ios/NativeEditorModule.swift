@@ -780,7 +780,8 @@ public class NativeEditorModule: BaseModule, @preconcurrency AnyModule {
                 "onAddonEvent",
                 "onEditorError",
                 "onExternalTextCompositionEnd",
-                "onTableSelectionGeometry"
+                "onTableSelectionGeometry",
+                "onInlineNodePress"
             )
 
             Prop("editorId") { (view: NativeEditorExpoView, id: String) in
@@ -821,6 +822,9 @@ public class NativeEditorModule: BaseModule, @preconcurrency AnyModule {
             }
             Prop("heightBehavior") { (view: NativeEditorExpoView, heightBehavior: String) in
                 view.setHeightBehavior(heightBehavior)
+            }
+            Prop("inlineNodePressEnabled") { (view: NativeEditorExpoView, enabled: Bool) in
+                view.setInlineNodePressEnabled(enabled)
             }
             Prop("allowImageResizing") { (view: NativeEditorExpoView, allowImageResizing: Bool) in
                 view.setAllowImageResizing(allowImageResizing)

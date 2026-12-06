@@ -28,15 +28,27 @@ extension RenderBridge {
         attributes[editorInlineLineHeightAttribute] = runLineHeight + verticalInset
     }
 
+    static func removeInlineNode(from attributes: inout [NSAttributedString.Key: Any]) {
+        guard let node = attributes.removeValue(forKey: editorInlineNodeBoxAttribute) as? EditorInlineNodeRenderedBox else { return }
+        attributes[editorInlineNodeEdgeAttribute] = nil
+        attributes[RenderBridgeAttributes.docPos] = nil
+        let verticalInset = node.verticalInset
+        guard verticalInset != 0, let lineHeight = EditorTheme.cgFloat(attributes[editorInlineLineHeightAttribute]) else { return }
+        attributes[editorInlineLineHeightAttribute] = lineHeight - verticalInset
+    }
+
     static func inlineNodeEdge(
         _ side: EditorInlineNodeEdge.Side,
         text: String,
         docPos: UInt32?,
-        node: EditorInlineNodeRenderedBox,
-        attributes: [NSAttributedString.Key: Any]
+        node: EditorInlineNodeRenderedBox?,
+        surroundingAttributes: [NSAttributedString.Key: Any]
     ) -> NSAttributedString {
-        var edgeAttributes = attributes
-        edgeAttributes[editorInlineNodeEdgeAttribute] = EditorInlineNodeEdge(side: side, width: node.edgeWidth(side, isRightToLeft: false))
+        var edgeAttributes = surroundingAttributes
+        if let node {
+            applyInlineNode(node, to: &edgeAttributes)
+            edgeAttributes[editorInlineNodeEdgeAttribute] = EditorInlineNodeEdge(side: side, width: node.edgeWidth(side, isRightToLeft: false))
+        }
         if let docPos { edgeAttributes[RenderBridgeAttributes.docPos] = docPos }
         return NSAttributedString(string: text, attributes: edgeAttributes)
     }
@@ -50,7 +62,7 @@ extension RenderBridge {
 }
 
 struct InlineNodeElementPairing {
-    private static let boundaryElementTypes: Set<String> = ["blockStart", "blockEnd"]
+    private static let contentElementTypes: Set<String> = ["textRun", "voidInline"]
 
     private(set) var isOpen = false
 
@@ -63,7 +75,7 @@ struct InlineNodeElementPairing {
             guard isOpen else { return false }
             isOpen = false
         default:
-            return !isOpen || !(type.map(Self.boundaryElementTypes.contains) ?? false)
+            return !isOpen || (type.map(Self.contentElementTypes.contains) ?? false)
         }
         return true
     }

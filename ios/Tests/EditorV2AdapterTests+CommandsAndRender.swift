@@ -533,6 +533,35 @@ extension EditorV2AdapterTests {
             "paired nodes in consecutive blocks are valid")
     }
 
+    func testValidatorAllowsOnlyTextAndVoidInlinesInsideAnOpenNode() {
+        let allowed: [(name: String, element: [String: Any])] = [
+            ("text run", ["type": "textRun", "text": "z", "marks": []]),
+            ("hard break", ["type": "voidInline", "nodeType": "hardBreak", "docPos": 5])
+        ]
+        let rejected: [(name: String, element: [String: Any])] = [
+            ("inline atom", ["type": "opaqueInlineAtom", "nodeType": "mention", "label": "@a", "docPos": 5]),
+            ("void block", ["type": "voidBlock", "nodeType": "horizontalRule", "docPos": 5]),
+            ("block atom", ["type": "opaqueBlockAtom", "nodeType": "card", "label": "card", "docPos": 5])
+        ]
+        for (name, element) in allowed + rejected {
+            let valid = allowed.contains { $0.name == name }
+            var block = Self.inlineNodeBlock
+            block.insert(element, at: Self.inlineNodeStartIndex + 1)
+            XCTAssertEqual(EditorV2Adapter.validSemanticRenderElements(block), valid, "\(name) inside a node: \(block)")
+            var outside = Self.inlineNodeBlock
+            outside.insert(element, at: Self.inlineNodeStartIndex)
+            XCTAssertTrue(EditorV2Adapter.validSemanticRenderElements(outside), "\(name) outside a node: \(outside)")
+        }
+
+        let blockStart = FfiViewerElement.blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false)
+        let start = FfiViewerElement.inlineNodeStart(nodeType: "tag", docPos: 3, attrsJson: "{\"id\":7}", text: InlineNodeEdgeWrapTests.startEdge)
+        let end = FfiViewerElement.inlineNodeEnd(text: InlineNodeEdgeWrapTests.endEdge)
+        let atom = FfiViewerElement.inlineAtom(nodeType: "mention", docPos: 4, attrsJson: "{}", label: "@a")
+        XCTAssertNil(RenderBridge.inputElements([blockStart, start, atom, end, .blockEnd], voidElementIndices: [], cellDocStart: 0),
+            "a table cell must reject an inline atom inside a node")
+        XCTAssertNotNil(RenderBridge.inputElements([blockStart, atom, start, end, .blockEnd], voidElementIndices: [], cellDocStart: 0))
+    }
+
     func testTableCellElementsWithUnpairedInlineNodesAreRejected() {
         let blockStart = FfiViewerElement.blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false)
         let start = FfiViewerElement.inlineNodeStart(nodeType: "tag", docPos: 3, attrsJson: "{\"id\":7}", text: InlineNodeEdgeWrapTests.startEdge)

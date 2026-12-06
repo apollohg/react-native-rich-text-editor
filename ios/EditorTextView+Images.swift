@@ -37,14 +37,14 @@ extension EditorTextView {
         let location = gesture.location(in: self)
         guard let range = imageAttachmentRange(at: location) else { return }
         scheduleDeferredImageSelection(for: range)
-        _ = selectImageAttachment(range: range)
+        _ = selectCharacterRange(range)
     }
 
     @discardableResult
     func selectImageAttachmentIfNeeded(at location: CGPoint) -> Bool {
         guard let range = imageAttachmentRange(at: location) else { return false }
         scheduleDeferredImageSelection(for: range)
-        return selectImageAttachment(range: range)
+        return selectCharacterRange(range)
     }
 
     @discardableResult
@@ -78,7 +78,7 @@ extension EditorTextView {
     }
 
     @discardableResult
-    private func selectImageAttachment(range: NSRange) -> Bool {
+    func selectCharacterRange(_ range: NSRange) -> Bool {
         guard finishExternalTextCompositionBeforeInteractionIfNeeded() else { return false }
         guard isSelectable,
               let start = position(from: beginningOfDocument, offset: range.location),
@@ -119,19 +119,20 @@ extension EditorTextView {
         guard selectedUtf16Range() != pendingRange,
               NSMaxRange(pendingRange) <= textStorage.length,
               textStorage.attribute(.attachment, at: pendingRange.location, effectiveRange: nil) as? NSTextAttachment === attachment else { return }
-        _ = selectImageAttachment(range: pendingRange)
+        _ = selectCharacterRange(pendingRange)
     }
 
-    func installImageSelectionTapDependencies() {
+    func installExclusiveTapDependencies() {
+        let exclusiveRecognizers = [imageSelectionTapRecognizer, inlineNodePressRecognizer]
         for view in gestureDependencyViews(startingAt: self) {
             guard let recognizers = view.gestureRecognizers else { continue }
             for recognizer in recognizers {
-                guard recognizer !== imageSelectionTapRecognizer,
-                      let tapRecognizer = recognizer as? UITapGestureRecognizer
+                guard let tapRecognizer = recognizer as? UITapGestureRecognizer,
+                      !exclusiveRecognizers.contains(tapRecognizer)
                 else {
                     continue
                 }
-                tapRecognizer.require(toFail: imageSelectionTapRecognizer)
+                exclusiveRecognizers.forEach(tapRecognizer.require(toFail:))
             }
         }
     }
@@ -225,6 +226,12 @@ extension EditorTextView {
                input.selectionHandleRole(at: touch.location(in: self)) != nil { return false }
             return !isDecelerating && touch.tapCount == 1 && canPlaceCaret(at: touch.location(in: self))
         }
+        if gestureRecognizer === inlineNodePressRecognizer {
+            return touch.tapCount == 1 && hasPressableInlineNode(at: touch.location(in: self))
+        }
+        if gestureRecognizer === inlineNodeSelectionRecognizer {
+            return isSelectable && inlineNode(at: touch.location(in: self)) != nil
+        }
         guard gestureRecognizer === imageSelectionTapRecognizer,
               touch.tapCount == 1
         else {
@@ -254,7 +261,10 @@ extension EditorTextView {
         _ gestureRecognizer: UIGestureRecognizer,
         shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        false
+        gestureRecognizer === inlineNodeSelectionRecognizer
+            && interactions.contains {
+                ($0 as? UITextInteraction)?.gesturesForFailureRequirements.contains(otherGestureRecognizer) == true
+            }
     }
 
     func selectedImageSelectionState() -> (docPos: UInt32, utf16Offset: Int)? {

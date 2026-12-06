@@ -36,6 +36,8 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
     var isPreviewingImageResize = false
     var allowImageResizing = true
     var pasteMode: EditorPasteMode = .rich
+    var inlineNodePressEnabled = false
+    var onInlineNodePress: ((EditorInlineNodeHit) -> Void)?
 
     override var isEditable: Bool {
         didSet {
@@ -237,6 +239,19 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         recognizer.delegate = self
         return recognizer
     }()
+    lazy var inlineNodePressRecognizer: UITapGestureRecognizer = {
+        let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleInlineNodePressTap(_:)))
+        recognizer.cancelsTouchesInView = true
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        return recognizer
+    }()
+    lazy var inlineNodeSelectionRecognizer: UILongPressGestureRecognizer = {
+        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleInlineNodeSelectionPress(_:)))
+        recognizer.delegate = self
+        return recognizer
+    }()
 
     /// Guards against reconciliation firing while we're already intercepting
     /// and replaying a user input operation through Rust, including the
@@ -379,7 +394,9 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         textDropDelegate = self
         addGestureRecognizer(caretPlacementTapRecognizer)
         addGestureRecognizer(imageSelectionTapRecognizer)
-        installImageSelectionTapDependencies()
+        addGestureRecognizer(inlineNodePressRecognizer)
+        addGestureRecognizer(inlineNodeSelectionRecognizer)
+        installExclusiveTapDependencies()
         installTextInteractionDelegates()
 
         addSubview(placeholderLabel)
@@ -396,7 +413,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         } else {
             scheduleCodeHighlighting()
         }
-        installImageSelectionTapDependencies()
+        installExclusiveTapDependencies()
         installTextInteractionDelegates()
     }
 
@@ -407,7 +424,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
 
     override func didAddSubview(_ subview: UIView) {
         super.didAddSubview(subview)
-        installImageSelectionTapDependencies()
+        installExclusiveTapDependencies()
     }
 
     override func tintColorDidChange() {

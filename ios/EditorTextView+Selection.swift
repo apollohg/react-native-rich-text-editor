@@ -54,6 +54,7 @@ extension EditorTextView: UITextInteractionDelegate {
             && !hasImageAttachment(at: point)
             && !hasTaskListMarker(at: point)
             && !hasTableOrAtom(at: point)
+            && !hasPressableInlineNode(at: point)
     }
 
     @discardableResult
@@ -64,7 +65,7 @@ extension EditorTextView: UITextInteractionDelegate {
               let position = closestPosition(to: point)
         else { return false }
         let caretPosition = autocapitalizationFriendlyEmptyBlockPosition(for: position) ?? position
-        let offset = self.offset(from: beginningOfDocument, to: caretPosition)
+        let offset = caretOffsetOutsideInlineNode(self.offset(from: beginningOfDocument, to: caretPosition), at: point)
         guard !isAtomBoundaryCaretOffset(offset) else { return false }
         if authoritativeCellSelectionActive {
             let scalar = PositionBridge.utf16OffsetToScalar(offset, in: self)
@@ -196,7 +197,7 @@ extension EditorTextView: UITextInteractionDelegate {
            let position = closestPosition(to: point) {
             // Match empty-block normalization so synchronous callbacks cannot alternate offsets.
             let caretPosition = autocapitalizationFriendlyEmptyBlockPosition(for: position) ?? position
-            let offset = self.offset(from: beginningOfDocument, to: caretPosition)
+            let offset = caretOffsetOutsideInlineNode(self.offset(from: beginningOfDocument, to: caretPosition), at: point)
             if selectedRange.location != offset, !isAtomBoundaryCaretOffset(offset) {
                 // Correct UIKit's word snap before publishing or drawing the selection.
                 selectedRange = NSRange(location: offset, length: 0)
@@ -226,6 +227,7 @@ extension EditorTextView: UITextInteractionDelegate {
         else {
             return
         }
+        moveSelectionOutOfInlineNodes()
         if restoreSelectionFromAtomBoundaryIfNeeded() {
             return
         }
@@ -314,6 +316,7 @@ extension EditorTextView: UITextInteractionDelegate {
         }
 
         var attrs = textStorage.attributes(at: attributeIndex, effectiveRange: nil)
+        if editorLayoutManager.holdsInlineNodeEdges { RenderBridge.removeInlineNode(from: &attrs) }
         attrs[.font] = attrs[.font] ?? resolvedDefaultFont()
         attrs[.foregroundColor] = attrs[.foregroundColor] ?? resolvedDefaultTextColor()
         typingAttributes = attrs

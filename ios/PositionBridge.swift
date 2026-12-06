@@ -210,6 +210,37 @@ final class PositionBridge {
         return biasForward ? NSMaxRange(range) : range.location
     }
 
+    static func inlineNodeRange(containing utf16Offset: Int, in text: NSAttributedString) -> NSRange? {
+        guard utf16Offset >= 0, utf16Offset < text.length,
+              text.attribute(editorInlineNodeBoxAttribute, at: utf16Offset, effectiveRange: nil) != nil
+        else { return nil }
+        var node = NSRange()
+        text.attribute(editorInlineNodeBoxAttribute, at: utf16Offset, longestEffectiveRange: &node, in: NSRange(location: 0, length: text.length))
+        return node
+    }
+
+    static func inlineNodeRange(strictlyContaining boundary: Int, in text: NSAttributedString) -> NSRange? {
+        guard let node = inlineNodeRange(containing: boundary, in: text), node.location < boundary else { return nil }
+        return node
+    }
+
+    static func nearerInlineNodeSide(of node: NSRange, to boundary: Int) -> Int {
+        boundary - node.location < NSMaxRange(node) - boundary ? node.location : NSMaxRange(node)
+    }
+
+    static func selectionOutsideInlineNodes(_ selection: NSRange, previous: NSRange?, in text: NSAttributedString) -> NSRange {
+        guard selection.length > 0 else {
+            guard let node = inlineNodeRange(strictlyContaining: selection.location, in: text) else { return selection }
+            let leavesForward = previous?.length == 0 && previous?.location == node.location
+            let leavesBackward = previous?.length == 0 && previous?.location == NSMaxRange(node)
+            let caret = leavesForward ? NSMaxRange(node) : leavesBackward ? node.location : nearerInlineNodeSide(of: node, to: selection.location)
+            return NSRange(location: caret, length: 0)
+        }
+        let start = inlineNodeRange(strictlyContaining: selection.location, in: text)?.location ?? selection.location
+        let end = inlineNodeRange(strictlyContaining: NSMaxRange(selection), in: text).map(NSMaxRange) ?? NSMaxRange(selection)
+        return NSRange(location: start, length: end - start)
+    }
+
     // MARK: - UITextRange <-> Scalar Range
 
     static func textRangeToScalarRange(

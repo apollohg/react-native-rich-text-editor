@@ -537,19 +537,19 @@ final class RenderBridge {
                 result.append(
                     attributedStringApplyingLeadingTopLevelChildIndexIfNeeded(
                         inlineNodeEdge(.start, text: element["text"] as? String ?? "", docPos: docPos, node: node,
-                            attributes: textRunAttributes([], inlineNode: node)),
+                            surroundingAttributes: textRunAttributes([], inlineNode: nil)),
                         topLevelChildIndex: topLevelChildIndex,
                         resultIsEmpty: result.length == 0
                     )
                 )
 
             case inlineNodeEndElementType:
-                guard let node = activeInlineNode else { continue }
+                let node = activeInlineNode
                 activeInlineNode = nil
                 result.append(
                     attributedStringApplyingLeadingTopLevelChildIndexIfNeeded(
                         inlineNodeEdge(.end, text: element["text"] as? String ?? "", docPos: nil, node: node,
-                            attributes: textRunAttributes([], inlineNode: node)),
+                            surroundingAttributes: textRunAttributes([], inlineNode: nil)),
                         topLevelChildIndex: topLevelChildIndex,
                         resultIsEmpty: result.length == 0
                     )

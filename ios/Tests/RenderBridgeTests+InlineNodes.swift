@@ -199,6 +199,32 @@ extension RenderBridgeTests {
         XCTAssertNil(unpadded.attribute(editorInlineLineHeightAttribute, at: nodeTextOffset, effectiveRange: nil), "no vertical padding or border leaves the line height alone")
     }
 
+    func testInlineNodeEdgesTakeTheSurroundingTypographyAndTheBoxLineHeight() throws {
+        let nodeFontSize: CGFloat = 30
+        let verticalPadding: CGFloat = 4
+        let theme = Self.tagTheme(["color": Self.nodeTextColor, "fontSize": nodeFontSize, "paddingTop": verticalPadding, "paddingBottom": verticalPadding])
+        let rendered = render(Self.tagBlock(), theme: theme)
+        let blockFont = try XCTUnwrap(rendered.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
+        let blockColor = rendered.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor
+        let nodeFont = try XCTUnwrap(rendered.attribute(.font, at: nodeTextOffset, effectiveRange: nil) as? UIFont)
+        XCTAssertEqual(nodeFont.pointSize, nodeFontSize, "the node text keeps the node typography")
+
+        for offset in [(Self.textBeforeNode as NSString).length, endEdgeOffset] {
+            let attributes = rendered.attributes(at: offset, effectiveRange: nil)
+            let context = "edge at \(offset): \(attributes)"
+            XCTAssertEqual((attributes[.font] as? UIFont)?.pointSize, blockFont.pointSize, context)
+            XCTAssertEqual(attributes[.foregroundColor] as? UIColor, blockColor, context)
+            XCTAssertNotNil(attributes[editorInlineNodeEdgeAttribute], context)
+            XCTAssertEqual(try nodeBox(at: offset, in: rendered), try nodeBox(at: nodeTextOffset, in: rendered), context)
+            XCTAssertEqual(
+                try XCTUnwrap(attributes[editorInlineLineHeightAttribute] as? NSNumber, context).doubleValue,
+                Double(blockFont.lineHeight + 2 * verticalPadding),
+                accuracy: 0.001,
+                context
+            )
+        }
+    }
+
     func testAdjacentInlineNodesHaveDistinctBoxValues() throws {
         let secondDocPos = 7
         let elements = Self.paragraph(
