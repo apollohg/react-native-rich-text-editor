@@ -20,10 +20,29 @@ internal class OpenInlineNode(
     val ordinal: Int,
     val docPos: Long,
     val start: Int,
-    val startEdgeLength: Int,
-    val endEdge: EditorInlineNodeEdgeSpan,
-    val verticalInset: EditorVerticalInset
-)
+    val startEdgeLength: Int
+) {
+    private val horizontalInset = style.box.inset.scaled(density)
+    val startEdge = edge(EditorInlineNodeEdgeSpan.Side.START)
+    val endEdge = edge(EditorInlineNodeEdgeSpan.Side.END)
+    val verticalInset = style.box.inlineNodeVerticalInset(density)
+
+    private fun edge(side: EditorInlineNodeEdgeSpan.Side) = EditorInlineNodeEdgeSpan(
+        side,
+        horizontalInset.left.roundToInt(),
+        horizontalInset.right.roundToInt()
+    )
+
+    fun span(endEdgeLength: Int): EditorInlineNodeSpan = EditorInlineNodeSpan(
+        style,
+        density,
+        nodeType,
+        attrsJson,
+        ordinal,
+        startEdgeLength,
+        endEdgeLength
+    ).also { it.docPos = docPos }
+}
 
 internal fun RenderBridge.appendInlineNodeStart(
     state: RenderBuildState,
@@ -40,42 +59,28 @@ internal fun RenderBridge.appendInlineNodeStart(
         theme,
         nodeType
     )
-    val inset = style.box.inset.scaled(density)
-    val leftEdgeWidthPx = inset.left.roundToInt()
-    val rightEdgeWidthPx = inset.right.roundToInt()
-    val verticalInset = style.box.inlineNodeVerticalInset(density)
-    val start = state.result.length
     val startEdge = element.optString(INLINE_NODE_EDGE_TEXT_FIELD)
-    appendInlineNodeEdge(
-        state,
-        startEdge,
-        EditorInlineNodeEdgeSpan(
-            EditorInlineNodeEdgeSpan.Side.START,
-            leftEdgeWidthPx,
-            rightEdgeWidthPx
-        ),
-        verticalInset,
-        baseFontSize,
-        textColor,
-        theme,
-        density
-    )
-    state.openInlineNode = OpenInlineNode(
+    val node = OpenInlineNode(
         style,
         density,
         nodeType,
         element.optJSONObject(INLINE_NODE_ATTRS_FIELD)?.toString() ?: EMPTY_INLINE_NODE_ATTRS_JSON,
         state.inlineNodeOrdinal++,
         docPos,
-        start,
-        startEdge.length,
-        EditorInlineNodeEdgeSpan(
-            EditorInlineNodeEdgeSpan.Side.END,
-            leftEdgeWidthPx,
-            rightEdgeWidthPx
-        ),
-        verticalInset
+        state.result.length,
+        startEdge.length
     )
+    appendInlineNodeEdge(
+        state,
+        startEdge,
+        node.startEdge,
+        node.verticalInset,
+        baseFontSize,
+        textColor,
+        theme,
+        density
+    )
+    state.openInlineNode = node
 }
 
 internal fun RenderBridge.appendInlineNodeEnd(
@@ -101,15 +106,7 @@ internal fun RenderBridge.appendInlineNodeEnd(
     )
     if (node != null && state.result.length > node.start) {
         state.result.setSpan(
-            EditorInlineNodeSpan(
-                node.style,
-                node.density,
-                node.nodeType,
-                node.attrsJson,
-                node.ordinal,
-                node.startEdgeLength,
-                endEdge.length
-            ).also { it.docPos = node.docPos },
+            node.span(endEdge.length),
             node.start,
             state.result.length,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE

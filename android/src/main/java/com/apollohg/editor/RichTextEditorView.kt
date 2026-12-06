@@ -20,6 +20,7 @@ import com.apollohg.editor.tables.TableGestureAxis
 import com.apollohg.editor.tables.TableLayoutDirection
 import com.apollohg.editor.tables.TableSelectionGeometry
 import com.apollohg.editor.tables.TableSelectionObstructions
+import com.apollohg.editor.viewer.PreparedProseInteraction
 import kotlin.math.roundToInt
 
 internal data class AtomLayoutPosition(
@@ -407,7 +408,9 @@ class RichTextEditorView @JvmOverloads constructor(
             tableSurface = surface
             surface.hostTableDirection = tableDirection
             surface.onSelectionGeometryMayChange = tableSelectionGeometryListener
+            surface.inlineNodePressEnabled = editorEditText.inlineNodePressEnabled
         }
+    internal var onTableCellInlineNodePress: ((PreparedProseInteraction, ULong) -> Unit)? = null
     internal val existingTableSurface: EditorTableSurface? get() = tableSurface
 
     internal fun tableSurfaceForDocument(): EditorTableSurface? =

@@ -321,6 +321,9 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
         richTextView.editorEditText.onInlineNodePress = {
             dispatchInlineNodePress(richTextView.editorEditText, it)
         }
+        richTextView.onTableCellInlineNodePress = { interaction, revision ->
+            dispatchTableCellInlineNodePress(interaction, revision)
+        }
         richTextView.editorEditText.rootTableNativeOwnerAuthority =
             ::hasTableRootNativeOwnerAuthority
         richTextView.onTableCellInputCreated = { input ->

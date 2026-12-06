@@ -172,6 +172,7 @@ internal fun NativeEditorExpoView.setPasteModeImpl(rawPasteMode: String?) {
 
 internal fun NativeEditorExpoView.setInlineNodePressEnabledImpl(enabled: Boolean) {
     forEachTextInput { it.inlineNodePressEnabled = enabled }
+    richTextView.existingTableSurface?.inlineNodePressEnabled = enabled
 }
 
 internal fun NativeEditorExpoView.setAccessibilityLabelImpl(label: String?) {

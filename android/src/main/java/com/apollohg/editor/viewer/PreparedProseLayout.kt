@@ -63,7 +63,8 @@ internal enum class PreparedProseFragmentKind {
     RULE,
     ATOM,
     STRIKE,
-    IMAGE
+    IMAGE,
+    INLINE_NODE
 }
 
 internal data class PreparedProseFragment(
@@ -87,7 +88,8 @@ internal data class PreparedProseFragment(
     val checked: Boolean = false,
     val box: com.apollohg.editor.EditorBoxStyle? = null,
     val decorationBounds: Rect? = null,
-    val resizeMode: String = "contain"
+    val resizeMode: String = "contain",
+    val inlineNodePiece: com.apollohg.editor.EditorInlineNodeBoxPiece? = null
 ) {
     val retainedBytes: Long
         get() = 160L + (layout?.text?.length ?: 0).toLong() * 4 +
@@ -123,14 +125,31 @@ internal data class PreparedProseInteraction(
     val label: String,
     val attrsJson: String? = null,
     /** Local prepared-block index, retained so mounted traversal never infers source order from paint bounds. */
-    val sourceBlockIndex: Int? = null
+    val sourceBlockIndex: Int? = null,
+    val nodeType: String? = null
 ) {
-    enum class Kind { LINK, MENTION }
+    enum class Kind(val accessibilityRole: PreparedProseAccessibilityNode.Role) {
+        LINK(PreparedProseAccessibilityNode.Role.LINK),
+        MENTION(PreparedProseAccessibilityNode.Role.MENTION),
+        INLINE_NODE(PreparedProseAccessibilityNode.Role.INLINE_NODE)
+    }
     val retainedBytes: Long get() = 144L + rects.size * 32L + (href?.length ?: 0) * 2L +
         visibleText.length * 2L +
         label.length * 2L +
         (attrsJson?.length ?: 0) * 2L +
+        (nodeType?.length ?: 0) * 2L +
         if (sourceBlockIndex == null) 0L else 8L
+
+    fun accessibilityNode(index: Int): PreparedProseAccessibilityNode =
+        PreparedProseAccessibilityNode(
+            index,
+            kind.accessibilityRole,
+            if (kind == Kind.LINK) visibleText else label,
+            rects.fold(Rect()) { bounds, rect ->
+                if (bounds.isEmpty) Rect(rect) else Rect(bounds).apply { union(rect) }
+            },
+            sourceBlockIndex
+        )
 }
 
 internal data class PreparedProseAccessibilityNode(
@@ -140,7 +159,11 @@ internal data class PreparedProseAccessibilityNode(
     val bounds: Rect,
     val sourceBlockIndex: Int? = null
 ) {
-    enum class Role { LINK, MENTION }
+    enum class Role(val description: String?) {
+        LINK("link"),
+        MENTION("mention"),
+        INLINE_NODE(null)
+    }
     val retainedBytes: Long get() = 96L + label.length * 2L +
         if (sourceBlockIndex == null) 0L else 8L
 }

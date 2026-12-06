@@ -1,6 +1,7 @@
 package com.apollohg.editor
 
 import android.app.Activity
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Looper
 import android.text.Spanned
@@ -18,6 +19,7 @@ import com.apollohg.editor.InlineNodeRenderFixture.TAG_ATTRS_JSON
 import com.apollohg.editor.InlineNodeRenderFixture.TAG_NODE_TYPE
 import com.apollohg.editor.InlineNodeRenderFixture.TEXT_AFTER_NODE
 import com.apollohg.editor.InlineNodeRenderFixture.TEXT_BEFORE_NODE
+import com.apollohg.editor.viewer.PreparedProseFragmentKind
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -652,34 +654,76 @@ internal class EditorInlineNodeInteractionTest {
     }
 
     @Test
-    fun `tap on a node in an active table cell fires the same event as in the root`() {
-        withFixture(
-            configJson = tableConfig(),
-            documentJson = tableDocument(),
-            tapFirstCell = true
-        ) { fixture ->
-            val input = fixture.view.richTextView.activeTextInput
-            assertTrue("the first cell must be active", input !== fixture.editText)
+    fun `tap in an active and an inactive table cell node fires the same event`() {
+        withFixture(configJson = tableConfig(), documentJson = tableDocument()) { fixture ->
+            val root = fixture.editText
             fixture.view.setInlineNodePressEnabled(true)
+            val focusBefore = root.isFocused
+
+            assertTrue("the tap is consumed", tapInactiveCellNode(fixture.view))
+            idle()
+
+            val inactiveContext = "presses=${fixture.presses} ${describe(root)}"
+            assertEquals(inactiveContext, 1, fixture.presses.size)
+            assertCellNodePayload(fixture, fixture.presses.single(), inactiveContext)
+            assertTrue(
+                "the press does not activate the cell. $inactiveContext",
+                fixture.view.richTextView.activeTextInput === root
+            )
+            assertEquals(inactiveContext, focusBefore, root.isFocused)
+
+            tapFirstTableCell(fixture.view)
+            idle()
+            val input = fixture.view.richTextView.activeTextInput
+            assertTrue("the first cell must be active", input !== root)
             val selectionBefore = input.selectionStart to input.selectionEnd
 
             tap(input, pointOverCharacter(input, nodeTextStart))
             idle()
 
             val context = "presses=${fixture.presses} ${describe(input)}"
-            assertEquals(context, 1, fixture.presses.size)
-            val payload = fixture.presses.single()
-            assertEquals(context, TAG_NODE_TYPE, payload["nodeType"])
-            assertEquals(context, CELL_NODE_DOC_POS, payload["docPos"])
-            assertEquals(context, TAG_ATTRS_JSON, payload["attrsJson"])
-            assertEquals(context, NODE_TEXT, payload["text"])
-            assertEquals(context, fixture.adapter.editorId, payload["editorId"])
-            assertEquals(
-                context,
-                fixture.adapter.baseDocumentRevision.toString(),
-                payload["documentRevision"]
-            )
+            assertEquals(context, 2, fixture.presses.size)
+            assertCellNodePayload(fixture, fixture.presses.last(), context)
+            assertEquals(context, fixture.presses.first(), fixture.presses.last())
             assertEquals(context, selectionBefore, input.selectionStart to input.selectionEnd)
+        }
+    }
+
+    @Test
+    fun `tap on a node in an inactive table cell without a handler activates the cell`() {
+        withFixture(configJson = tableConfig(), documentJson = tableDocument()) { fixture ->
+            assertTrue("the tap is consumed", tapInactiveCellNode(fixture.view))
+            idle()
+
+            val context = "presses=${fixture.presses} ${describe(fixture.editText)}"
+            assertTrue(context, fixture.presses.isEmpty())
+            assertTrue(
+                "the cell is activated as before. $context",
+                fixture.view.richTextView.activeTextInput !== fixture.editText
+            )
+        }
+    }
+
+    @Test
+    fun `press in an inactive cell whose presentation is stale is dropped`() {
+        withFixture(configJson = tableConfig(), documentJson = tableDocument()) { fixture ->
+            fixture.view.setInlineNodePressEnabled(true)
+            val revisionBefore = fixture.adapter.baseDocumentRevision
+            val documentEnd = requireNotNull(fixture.adapter.cachedScalarLength)
+
+            assertNotNull(fixture.adapter.insertText(TYPED_TEXT, documentEnd))
+            val context = "revision $revisionBefore -> ${fixture.adapter.baseDocumentRevision} " +
+                describe(fixture.editText)
+            assertTrue(context, fixture.adapter.baseDocumentRevision > revisionBefore)
+
+            tapInactiveCellNode(fixture.view)
+            idle()
+
+            assertEquals("$context presses=${fixture.presses}", 0, fixture.presses.size)
+            assertTrue(
+                "a stale press does not activate the cell. $context",
+                fixture.view.richTextView.activeTextInput === fixture.editText
+            )
         }
     }
 
@@ -882,6 +926,53 @@ internal class EditorInlineNodeInteractionTest {
         object : NativeEditorExpoViewTestSupport() {
             fun tapFirst() = tapCell(view, 0)
         }.tapFirst()
+    }
+
+    private fun tapInactiveCellNode(view: NativeEditorExpoView): Boolean {
+        val canvas = object : NativeEditorExpoViewTestSupport() {
+            fun canvas() = laidOutTableCanvas(view)
+        }.canvas()
+        val table = requireNotNull(canvas.preparedLayout?.blocks?.singleOrNull())
+        val surface = requireNotNull(table.tableSurface)
+        val cell = surface.cells.single { it.sourceIndex == 0 }
+        val piece = requireNotNull(
+            cell.content.blocks.flatMap { it.fragments }
+                .singleOrNull { it.kind == PreparedProseFragmentKind.INLINE_NODE }
+                ?.inlineNodePiece
+        ) { "the inactive cell draws a node box: ${cell.content.blocks}" }
+        val bounds = requireNotNull(table.tableBounds)
+        val frame = surface.frameOfCell(cell)
+        val origin = Rect(0, 0, 1, 1)
+        view.richTextView.offsetDescendantRectToMyCoords(canvas, origin)
+        val x = origin.left + bounds.left + frame.left + cell.contentOrigin.first +
+            piece.bounds.centerX()
+        val y = origin.top + bounds.top + frame.top + cell.contentOrigin.second +
+            piece.bounds.centerY()
+        val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(0L, TAP_DURATION_MS, MotionEvent.ACTION_UP, x, y, 0)
+        return try {
+            view.richTextView.dispatchTouchEvent(down) && view.richTextView.dispatchTouchEvent(up)
+        } finally {
+            down.recycle()
+            up.recycle()
+        }
+    }
+
+    private fun assertCellNodePayload(
+        fixture: Fixture,
+        payload: Map<String, Any>,
+        context: String
+    ) {
+        assertEquals(context, TAG_NODE_TYPE, payload["nodeType"])
+        assertEquals(context, CELL_NODE_DOC_POS, payload["docPos"])
+        assertEquals(context, TAG_ATTRS_JSON, payload["attrsJson"])
+        assertEquals(context, NODE_TEXT, payload["text"])
+        assertEquals(context, fixture.adapter.editorId, payload["editorId"])
+        assertEquals(
+            context,
+            fixture.adapter.baseDocumentRevision.toString(),
+            payload["documentRevision"]
+        )
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()

@@ -64,6 +64,7 @@ value class ProseViewerErrorCode(val value: String) {
         val LAYOUT_FAILED = ProseViewerErrorCode("LAYOUT_FAILED")
         val RESOURCE_LOAD_FAILED = ProseViewerErrorCode("RESOURCE_LOAD_FAILED")
         val INVALID_MENTION_ATTRIBUTES = ProseViewerErrorCode("INVALID_MENTION_ATTRIBUTES")
+        val INVALID_INLINE_NODE_ATTRIBUTES = ProseViewerErrorCode("INVALID_INLINE_NODE_ATTRIBUTES")
     }
 }
 
@@ -93,8 +94,21 @@ data class ProseViewerError(
     }
 }
 
+private const val VIEWER_ERROR_DOMAIN = "viewer"
+private const val INVALID_MENTION_ATTRIBUTES_MESSAGE =
+    "The prepared mention attributes are not a JSON object."
+private const val INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE =
+    "The prepared inline node attributes are not a JSON object."
+
 /** A mention activated from an embedded prose viewer. */
 data class ProseViewerMention(val docPos: Long, val label: String, val attrs: Map<String, Any?>)
+
+data class ProseViewerInlineNode(
+    val nodeType: String,
+    val docPos: Long,
+    val text: String,
+    val attrs: Map<String, Any?>
+)
 
 /** Interaction callbacks for an embedded Android prose viewer. */
 interface ProseViewerInteractionListener {
@@ -216,6 +230,14 @@ class ProseViewerView @JvmOverloads constructor(
             notifyAccessibilitySubtreeChanged()
         }
     internal var onMentionTapForTesting: (() -> Unit)? = null
+        set(value) {
+            if (field === value) return
+            clearVirtualAccessibilityFocus()
+            field = value
+            updatePreparedInteractionCapabilities()
+            notifyAccessibilitySubtreeChanged()
+        }
+    var onInlineNodeTap: ((ProseViewerInlineNode) -> Unit)? = null
         set(value) {
             if (field === value) return
             clearVirtualAccessibilityFocus()
@@ -666,15 +688,11 @@ class ProseViewerView @JvmOverloads constructor(
             PreparedProseInteraction.Kind.MENTION -> {
                 if (!mentionInteractionsActionable()) return false
                 val docPos = interaction.docPos ?: return false
-                val attrs = interaction.attrsJson?.let(::parseMentionAttrs)
+                val attrs = interaction.attrsJson?.let(::parseAttrsObject)
                 if (attrs == null) {
-                    interactionListener?.onViewerError(
-                        this,
-                        ProseViewerError.compiler(
-                            "viewer",
-                            ProseViewerErrorCode.INVALID_MENTION_ATTRIBUTES.value,
-                            "The prepared mention attributes are not a JSON object."
-                        )
+                    reportInvalidAttributes(
+                        ProseViewerErrorCode.INVALID_MENTION_ATTRIBUTES,
+                        INVALID_MENTION_ATTRIBUTES_MESSAGE
                     )
                     return false
                 }
@@ -685,10 +703,33 @@ class ProseViewerView @JvmOverloads constructor(
                     )
                 true
             }
+
+            PreparedProseInteraction.Kind.INLINE_NODE -> {
+                val tap = onInlineNodeTap ?: return false
+                val nodeType = interaction.nodeType ?: return false
+                val docPos = interaction.docPos ?: return false
+                val attrs = interaction.attrsJson?.let(::parseAttrsObject)
+                if (attrs == null) {
+                    reportInvalidAttributes(
+                        ProseViewerErrorCode.INVALID_INLINE_NODE_ATTRIBUTES,
+                        INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE
+                    )
+                    return false
+                }
+                tap(ProseViewerInlineNode(nodeType, docPos, interaction.label, attrs))
+                true
+            }
         }
     }
 
-    private fun parseMentionAttrs(json: String): Map<String, Any?>? = runCatching {
+    private fun reportInvalidAttributes(code: ProseViewerErrorCode, message: String) {
+        interactionListener?.onViewerError(
+            this,
+            ProseViewerError.compiler(VIEWER_ERROR_DOMAIN, code.value, message)
+        )
+    }
+
+    private fun parseAttrsObject(json: String): Map<String, Any?>? = runCatching {
         jsonObjectToMap(JSONObject(json))
     }.getOrNull()
 
@@ -768,6 +809,7 @@ class ProseViewerView @JvmOverloads constructor(
         when (it.role) {
             PreparedProseAccessibilityNode.Role.LINK -> linkInteractionsActionable()
             PreparedProseAccessibilityNode.Role.MENTION -> mentionInteractionsActionable()
+            PreparedProseAccessibilityNode.Role.INLINE_NODE -> onInlineNodeTap != null
         }
     }
 
@@ -809,14 +851,7 @@ class ProseViewerView @JvmOverloads constructor(
                     AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS
                 }
             )
-            AccessibilityNodeInfoCompat.wrap(this).roleDescription =
-                if (node.role ==
-                    com.apollohg.editor.viewer.PreparedProseAccessibilityNode.Role.LINK
-                ) {
-                    "link"
-                } else {
-                    "mention"
-                }
+            AccessibilityNodeInfoCompat.wrap(this).roleDescription = node.role.description
         }
     }
 
@@ -936,6 +971,7 @@ class ProseViewerView @JvmOverloads constructor(
     private fun updatePreparedInteractionCapabilities() {
         preparedDrawingView.linkInteractionsEnabled = linkInteractionsActionable()
         preparedDrawingView.mentionInteractionsEnabled = mentionInteractionsActionable()
+        preparedDrawingView.inlineNodeInteractionsEnabled = onInlineNodeTap != null
     }
 
     private fun linkInteractionsActionable(): Boolean =

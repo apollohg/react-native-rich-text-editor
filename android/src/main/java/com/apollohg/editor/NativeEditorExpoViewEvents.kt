@@ -12,11 +12,12 @@ import com.apollohg.editor.NativeEditorExpoView.PendingEditorUpdateEvent
 import com.apollohg.editor.NativeEditorExpoView.PreflightUpdateEvent
 import com.apollohg.editor.tables.TableSelectionGeometry
 import com.apollohg.editor.tables.TableSelectionObstructions
+import com.apollohg.editor.viewer.PreparedProseInteraction
 
-private const val INLINE_NODE_PRESS_NODE_TYPE = "nodeType"
-private const val INLINE_NODE_PRESS_DOC_POS = "docPos"
-private const val INLINE_NODE_PRESS_ATTRS_JSON = "attrsJson"
-private const val INLINE_NODE_PRESS_TEXT = "text"
+internal const val INLINE_NODE_PRESS_NODE_TYPE = "nodeType"
+internal const val INLINE_NODE_PRESS_DOC_POS = "docPos"
+internal const val INLINE_NODE_PRESS_ATTRS_JSON = "attrsJson"
+internal const val INLINE_NODE_PRESS_TEXT = "text"
 private const val INLINE_NODE_PRESS_DOCUMENT_REVISION = "documentRevision"
 private const val INLINE_NODE_PRESS_EDITOR_ID = "editorId"
 
@@ -128,12 +129,35 @@ internal fun NativeEditorExpoView.dispatchInlineNodePress(
     hit: EditorInlineNodeHit
 ) {
     val revision = inlineNodePressRevision(input) ?: return
+    dispatchInlineNodePress(hit.nodeType, hit.docPos, hit.attrsJson, hit.text, revision)
+}
+
+internal fun NativeEditorExpoView.dispatchTableCellInlineNodePress(
+    interaction: PreparedProseInteraction,
+    documentRevision: ULong
+) {
+    dispatchInlineNodePress(
+        interaction.nodeType ?: return,
+        interaction.docPos ?: return,
+        interaction.attrsJson ?: return,
+        interaction.label,
+        documentRevision.toString()
+    )
+}
+
+private fun NativeEditorExpoView.dispatchInlineNodePress(
+    nodeType: String,
+    docPos: Long,
+    attrsJson: String,
+    text: String,
+    documentRevision: String
+) {
     val payload = mapOf<String, Any>(
-        INLINE_NODE_PRESS_NODE_TYPE to hit.nodeType,
-        INLINE_NODE_PRESS_DOC_POS to hit.docPos.toDouble(),
-        INLINE_NODE_PRESS_ATTRS_JSON to hit.attrsJson,
-        INLINE_NODE_PRESS_TEXT to hit.text,
-        INLINE_NODE_PRESS_DOCUMENT_REVISION to revision,
+        INLINE_NODE_PRESS_NODE_TYPE to nodeType,
+        INLINE_NODE_PRESS_DOC_POS to docPos.toDouble(),
+        INLINE_NODE_PRESS_ATTRS_JSON to attrsJson,
+        INLINE_NODE_PRESS_TEXT to text,
+        INLINE_NODE_PRESS_DOCUMENT_REVISION to documentRevision,
         INLINE_NODE_PRESS_EDITOR_ID to eventEditorId(richTextView.editorId)
     )
     onInlineNodePressForTesting?.invoke(payload) ?: onInlineNodePress(payload)

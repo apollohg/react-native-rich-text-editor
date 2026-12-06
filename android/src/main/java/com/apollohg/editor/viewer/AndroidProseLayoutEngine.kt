@@ -3,6 +3,7 @@ package com.apollohg.editor.viewer
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.SpannableString
@@ -19,17 +20,24 @@ import android.text.style.UnderlineSpan
 import com.apollohg.editor.DEFAULT_HIGHLIGHT_COLOR
 import com.apollohg.editor.EditorBoxStyle
 import com.apollohg.editor.EditorEdges
+import com.apollohg.editor.EditorInlineNodeBoxDrawing
 import com.apollohg.editor.EditorInlineNodeEdgeAttachment
+import com.apollohg.editor.EditorInlineNodeEdgeSpan
 import com.apollohg.editor.EditorLinkTheme
 import com.apollohg.editor.EditorMarkAppearance
 import com.apollohg.editor.EditorMentionTheme
+import com.apollohg.editor.EditorNodeTypes
 import com.apollohg.editor.EditorResolvedTextSpan
 import com.apollohg.editor.EditorTextStyle
+import com.apollohg.editor.EditorVerticalInset
 import com.apollohg.editor.FONT_MARK
+import com.apollohg.editor.OpenInlineNode
 import com.apollohg.editor.OrderedListMarkerFormatter
 import com.apollohg.editor.ProseViewerError
 import com.apollohg.editor.TEXT_STYLE_MARK
+import com.apollohg.editor.applyInlineNodeEdge
 import com.apollohg.editor.applyPhysicalTextAlignment
+import com.apollohg.editor.resolvedInlineNodeStyle
 import com.apollohg.editor.tables.PreparedTableCellContent
 import com.apollohg.editor.tables.TableCellPreparationWorker
 import com.apollohg.editor.tables.TableGridRecord
@@ -279,6 +287,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         private const val PHYSICAL_PIXEL_LAYOUT_SCALE = 1f
         private const val MINIMUM_CELL_CONTENT_WIDTH_PX = 1
         private const val BOUND_TABLE_GEOMETRY_TOLERANCE_PX = 1f
+        private const val LINE_FEED = '\n'
     }
     internal var tablePreparationWorkerLimit = MAX_TABLE_PREPARATION_WORKERS
     internal var tableCellMeasurementEnabled = false
@@ -1294,27 +1303,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
             }.thenBy { it.rects.firstOrNull()?.left ?: Int.MAX_VALUE }
         )
         val nodes = interactions.mapIndexed { index, interaction ->
-            PreparedProseAccessibilityNode(
-                index,
-                if (interaction.kind ==
-                    PreparedProseInteraction.Kind.LINK
-                ) {
-                    PreparedProseAccessibilityNode.Role.LINK
-                } else {
-                    PreparedProseAccessibilityNode.Role.MENTION
-                },
-                if (interaction.kind ==
-                    PreparedProseInteraction.Kind.LINK
-                ) {
-                    interaction.visibleText
-                } else {
-                    interaction.label
-                },
-                interaction.rects.fold(Rect()) { bounds, rect ->
-                    if (bounds.isEmpty) Rect(rect) else Rect(bounds).apply { union(rect) }
-                },
-                interaction.sourceBlockIndex
-            )
+            interaction.accessibilityNode(index)
         }
         retained += interactions.sumOf { it.retainedBytes } + nodes.sumOf { it.retainedBytes }
         val highlightBlocks = if (theme.codeHighlighting ==
@@ -1609,7 +1598,8 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
             localInteractions.zip(currentInteractions).forEach { (prepared, currentInteraction) ->
                 if (prepared.kind != currentInteraction.kind ||
                     prepared.href != currentInteraction.href ||
-                    prepared.visibleText != currentInteraction.visibleText
+                    prepared.visibleText != currentInteraction.visibleText ||
+                    prepared.nodeType != currentInteraction.nodeType
                 ) {
                     return null
                 }
@@ -1641,25 +1631,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
             attachment.copy(ordinal = ordinal)
         }
         val nodes = boundInteractions.mapIndexed { index, interaction ->
-            PreparedProseAccessibilityNode(
-                index,
-                if (interaction.kind == PreparedProseInteraction.Kind.LINK) {
-                    PreparedProseAccessibilityNode.Role.LINK
-                } else {
-                    PreparedProseAccessibilityNode.Role.MENTION
-                },
-                if (interaction.kind ==
-                    PreparedProseInteraction.Kind.LINK
-                ) {
-                    interaction.visibleText
-                } else {
-                    interaction.label
-                },
-                interaction.rects.fold(Rect()) { bounds, rect ->
-                    if (bounds.isEmpty) Rect(rect) else Rect(bounds).apply { union(rect) }
-                },
-                interaction.sourceBlockIndex
-            )
+            interaction.accessibilityNode(index)
         }
         val boundTableBytes = boundBlocks.sumOf { it.tableSurface?.retainedBytes ?: 0L }
         return local.copy(
@@ -1678,42 +1650,75 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
 
     private fun currentSemanticBindings(block: ViewerBlock): List<PreparedProseInteraction> {
         val result = mutableListOf<PreparedProseInteraction>()
+        var openInlineNodeIndex: Int? = null
+        val inlineNodeText = StringBuilder()
         block.inlines.forEach { inline ->
             when (inline) {
-                is ViewerInline.Text -> href(inline.marks)?.let { href ->
-                    val previous = result.lastOrNull()
-                    if (previous?.kind == PreparedProseInteraction.Kind.LINK &&
-                        previous.href == href
-                    ) {
-                        result[result.lastIndex] =
-                            previous.copy(
-                                visibleText = previous.visibleText + inline.text,
-                                label =
-                                    previous.label + inline.text
+                is ViewerInline.InlineNodeStart -> {
+                    openInlineNodeIndex = result.size
+                    inlineNodeText.clear()
+                    result += PreparedProseInteraction(
+                        PreparedProseInteraction.Kind.INLINE_NODE,
+                        emptyList(),
+                        null,
+                        "",
+                        inline.docPos,
+                        "",
+                        inline.attrsJson,
+                        nodeType = inline.nodeType
+                    )
+                }
+
+                is ViewerInline.InlineNodeEnd -> openInlineNodeIndex?.let { index ->
+                    val text = inlineNodeText.toString()
+                    result[index] = result[index].copy(visibleText = text, label = text)
+                    openInlineNodeIndex = null
+                }
+
+                is ViewerInline.Text -> {
+                    if (openInlineNodeIndex != null) inlineNodeText.append(inline.text)
+                    href(inline.marks)?.let { href ->
+                        val previous = result.lastOrNull()
+                        if (previous?.kind == PreparedProseInteraction.Kind.LINK &&
+                            previous.href == href
+                        ) {
+                            result[result.lastIndex] =
+                                previous.copy(
+                                    visibleText = previous.visibleText + inline.text,
+                                    label =
+                                        previous.label + inline.text
+                                )
+                        } else {
+                            result += PreparedProseInteraction(
+                                PreparedProseInteraction.Kind.LINK,
+                                emptyList(),
+                                href,
+                                inline.text,
+                                null,
+                                inline.text,
+                                null
                             )
-                    } else {
-                        result += PreparedProseInteraction(
-                            PreparedProseInteraction.Kind.LINK,
-                            emptyList(),
-                            href,
-                            inline.text,
-                            null,
-                            inline.text,
-                            null
-                        )
+                        }
                     }
                 }
 
-                is ViewerInline.Atom -> if (inline.nodeType == "mention") {
-                    result += PreparedProseInteraction(
-                        PreparedProseInteraction.Kind.MENTION,
-                        emptyList(),
-                        null,
-                        inline.label,
-                        inline.docPos,
-                        inline.label,
-                        inline.attrsJson
-                    )
+                is ViewerInline.Atom -> {
+                    if (openInlineNodeIndex != null &&
+                        EditorNodeTypes.isHardBreak(inline.nodeType)
+                    ) {
+                        inlineNodeText.append(LINE_FEED)
+                    }
+                    if (inline.nodeType == "mention") {
+                        result += PreparedProseInteraction(
+                            PreparedProseInteraction.Kind.MENTION,
+                            emptyList(),
+                            null,
+                            inline.label,
+                            inline.docPos,
+                            inline.label,
+                            inline.attrsJson
+                        )
+                    }
                 }
             }
         }
@@ -2062,6 +2067,29 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                 textTop
             )
         attributed.semanticRanges.forEachIndexed { index, semantic ->
+            if (semantic is PreparedSemanticRange.InlineNode) {
+                val box = semantic.node.style.box.scaled(semantic.node.density)
+                EditorInlineNodeBoxDrawing.pieces(
+                    layout,
+                    semantic.start,
+                    semantic.end,
+                    semantic.node.style.box,
+                    semantic.node.density
+                ).forEach { piece ->
+                    val bounds = RectF(piece.bounds).apply {
+                        offset(textX.toFloat(), textTop.toFloat())
+                    }
+                    val rect = Rect().apply(bounds::roundOut)
+                    interactionRects[index] += rect
+                    fragments += PreparedProseFragment(
+                        PreparedProseFragmentKind.INLINE_NODE,
+                        rect,
+                        box = box,
+                        inlineNodePiece = piece.copy(bounds = bounds)
+                    )
+                }
+                return@forEachIndexed
+            }
             val firstLine = layout.getLineForOffset(semantic.start)
             val lastLine = layout.getLineForOffset((semantic.end - 1).coerceAtLeast(semantic.start))
             for (line in firstLine..lastLine) {
@@ -2180,6 +2208,17 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                         semantic.label,
                         semantic.attrsJson
                     )
+
+                    is PreparedSemanticRange.InlineNode -> PreparedProseInteraction(
+                        PreparedProseInteraction.Kind.INLINE_NODE,
+                        rects,
+                        null,
+                        semantic.text,
+                        semantic.node.docPos,
+                        semantic.text,
+                        semantic.node.attrsJson,
+                        nodeType = semantic.node.nodeType
+                    )
                 }
             }
         }
@@ -2201,6 +2240,10 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
     private fun codeText(block: ViewerBlock): String = block.inlines.joinToString("") {
         when (it) {
             is ViewerInline.Text -> it.text
+
+            is ViewerInline.InlineNodeStart -> it.edge
+
+            is ViewerInline.InlineNodeEnd -> it.edge
 
             is ViewerInline.Atom -> if (it.nodeType ==
                 "hardBreak" ||
@@ -2368,6 +2411,12 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
             val label: String,
             val attrsJson: String
         ) : PreparedSemanticRange
+        data class InlineNode(
+            override val start: Int,
+            override val end: Int,
+            val node: OpenInlineNode,
+            val text: String
+        ) : PreparedSemanticRange
     }
 
     private fun attributed(
@@ -2382,13 +2431,49 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         val spans = mutableListOf<(SpannableString) -> Unit>()
         val atoms = mutableListOf<PreparedAtomSpec>()
         val semanticRanges = mutableListOf<PreparedSemanticRange>()
+        var openInlineNode: OpenInlineNode? = null
+        var inlineNodeOrdinal = 0
+        fun appendRun(text: String, runSpans: List<Any>): Int {
+            val start = source.length
+            source.append(text)
+            val end = source.length
+            spans +=
+                { value ->
+                    runSpans.forEach {
+                        value.setSpan(
+                            it,
+                            start,
+                            end,
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                }
+            return start
+        }
+        fun appendInlineNodeEdge(
+            edge: String,
+            edgeSpan: EditorInlineNodeEdgeSpan?,
+            verticalInset: EditorVerticalInset
+        ) {
+            val start = appendRun(
+                edge,
+                markSpans(
+                    emptyList(),
+                    base,
+                    theme,
+                    warningSemanticGeneration,
+                    ancestors,
+                    verticalInset = verticalInset
+                )
+            )
+            val end = source.length
+            edgeSpan?.let { span -> spans += { it.applyInlineNodeEdge(span, start, end) } }
+        }
         inlines.forEach { inline ->
             when (inline) {
                 is ViewerInline.Text -> {
-                    val start = source.length
-                    source.append(inline.text)
-                    val end = source.length
-                    val markSpans =
+                    val start = appendRun(
+                        inline.text,
                         if (omitUnmarkedSpans && inlines.size == 1 &&
                             inline.marks.isEmpty()
                         ) {
@@ -2399,20 +2484,13 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                                 base,
                                 theme,
                                 warningSemanticGeneration,
-                                ancestors
+                                ancestors,
+                                openInlineNode?.style?.text,
+                                openInlineNode?.verticalInset ?: EditorVerticalInset.NONE
                             )
                         }
-                    spans +=
-                        { value ->
-                            markSpans.forEach {
-                                value.setSpan(
-                                    it,
-                                    start,
-                                    end,
-                                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                                )
-                            }
-                        }
+                    )
+                    val end = source.length
                     href(inline.marks)?.let { href ->
                         val previous = semanticRanges.lastOrNull() as? PreparedSemanticRange.Link
                         if (previous != null && previous.href == href && previous.end == start) {
@@ -2422,6 +2500,56 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                             semanticRanges +=
                                 PreparedSemanticRange.Link(start, end, href, inline.text)
                         }
+                    }
+                }
+
+                is ViewerInline.InlineNodeStart -> {
+                    val node = OpenInlineNode(
+                        resolvedInlineNodeStyle(
+                            base.resolvedStyle ?: EditorTextStyle(),
+                            theme.sourceTheme,
+                            inline.nodeType
+                        ),
+                        theme.density,
+                        inline.nodeType,
+                        inline.attrsJson,
+                        inlineNodeOrdinal++,
+                        inline.docPos,
+                        source.length,
+                        inline.edge.length
+                    )
+                    appendInlineNodeEdge(inline.edge, node.startEdge, node.verticalInset)
+                    openInlineNode = node
+                    semanticRanges +=
+                        PreparedSemanticRange.InlineNode(node.start, node.start, node, "")
+                }
+
+                is ViewerInline.InlineNodeEnd -> {
+                    val node = openInlineNode
+                    openInlineNode = null
+                    appendInlineNodeEdge(
+                        inline.edge,
+                        node?.endEdge,
+                        node?.verticalInset ?: EditorVerticalInset.NONE
+                    )
+                    if (node != null) {
+                        val end = source.length
+                        val span = node.span(inline.edge.length)
+                        spans += {
+                            it.setSpan(span, node.start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                        val index = semanticRanges.indexOfLast {
+                            it is PreparedSemanticRange.InlineNode
+                        }
+                        semanticRanges[index] = PreparedSemanticRange.InlineNode(
+                            node.start,
+                            end,
+                            node,
+                            source.substring(
+                                node.start + node.startEdgeLength,
+                                end - inline.edge.length
+                            )
+                        )
                     }
                 }
 
@@ -2565,10 +2693,12 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         base: PreparedTextPaint,
         theme: PreparedProseTheme,
         warningSemanticGeneration: String,
-        ancestors: List<String>
+        ancestors: List<String>,
+        inlineNodeText: EditorTextStyle? = null,
+        verticalInset: EditorVerticalInset = EditorVerticalInset.NONE
     ): List<Any> {
         theme.sourceTheme?.styleSheet?.let { sheet ->
-            var resolved = base.resolvedStyle ?: EditorTextStyle()
+            var resolved = (base.resolvedStyle ?: EditorTextStyle()).mergedWith(inlineNodeText)
             val active = marks.map { com.apollohg.editor.canonicalMark(it.markType) }.toSet()
             com.apollohg.editor.STYLED_INLINE_MARKS.filter {
                 it in
@@ -2599,7 +2729,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                 )
             )
             return listOfNotNull(
-                EditorResolvedTextSpan(resolved, theme.fontDensity),
+                EditorResolvedTextSpan(resolved, theme.fontDensity, verticalInset),
                 appearance.scriptSpan()
             )
         }

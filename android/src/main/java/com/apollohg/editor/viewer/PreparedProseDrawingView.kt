@@ -255,6 +255,13 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
             announceAccessibilitySubtreeChanged()
         }
     var inlineNodeInteractionsEnabled: Boolean = false
+        set(value) {
+            if (field == value) return
+            clearVirtualAccessibilityFocus()
+            field = value
+            invalidateTableAccessibility()
+            announceAccessibilitySubtreeChanged()
+        }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var pendingTap: PendingTap? = null
@@ -903,6 +910,7 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
         when (node.node.role) {
             PreparedProseAccessibilityNode.Role.LINK -> linkInteractionsEnabled
             PreparedProseAccessibilityNode.Role.MENTION -> mentionInteractionsEnabled
+            PreparedProseAccessibilityNode.Role.INLINE_NODE -> inlineNodeInteractionsEnabled
         }
 
     internal fun rootAccessibilityNodes(): List<ViewerTablePresentedAccessibilityNode> {
@@ -1443,6 +1451,14 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
     }
 
     private fun drawBackground(canvas: Canvas, fragment: PreparedProseFragment) {
+        fragment.inlineNodePiece?.let { piece ->
+            com.apollohg.editor.EditorInlineNodeBoxDrawing.draw(
+                canvas,
+                piece,
+                requireNotNull(fragment.box)
+            )
+            return
+        }
         if (fragment.kind != PreparedProseFragmentKind.BACKGROUND &&
             fragment.kind != PreparedProseFragmentKind.ATOM &&
             fragment.kind != PreparedProseFragmentKind.IMAGE
@@ -1634,13 +1650,6 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
             pendingTableTap = null
             return true
         }
-        fun targetAt(): PreparedProseInteraction? =
-            presentedInteractions().firstOrNull { presented ->
-                if (contentX < 0f || contentY < 0f) return@firstOrNull false
-                interactionEnabled(presented.interaction.kind) &&
-                    presented.rects.any { it.contains(contentX, contentY) } &&
-                    presented.clip.contains(contentX, contentY)
-            }?.interaction
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pendingTableTap = if (tableHandled) event.x to event.y else null
@@ -1648,7 +1657,7 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
                     if (event.pointerCount ==
                         1
                     ) {
-                        targetAt()?.let {
+                        interactionAt(contentX, contentY)?.let {
                             PendingTap(
                                 it,
                                 event.getPointerId(event.actionIndex),
@@ -1710,13 +1719,22 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
                 if (tap != null && event.pointerCount == 1 &&
                     event.getPointerId(event.actionIndex) == tap.pointerId &&
                     !exceedsSlop(event, tap) &&
-                    targetAt() == tap.target
+                    interactionAt(contentX, contentY) == tap.target
                 ) {
                     return onInteractionActivated?.invoke(tap.target) ?: false
                 }
             }
         }
         return false
+    }
+
+    internal fun interactionAt(contentX: Float, contentY: Float): PreparedProseInteraction? {
+        if (contentX < 0f || contentY < 0f) return null
+        return presentedInteractions().firstOrNull { presented ->
+            interactionEnabled(presented.interaction.kind) &&
+                presented.rects.any { it.contains(contentX, contentY) } &&
+                presented.clip.contains(contentX, contentY)
+        }?.interaction
     }
 
     override fun computeScroll() {
@@ -1963,8 +1981,7 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
                         AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS
                     }
                 )
-                AccessibilityNodeInfoCompat.wrap(this).roleDescription =
-                    if (node.role == PreparedProseAccessibilityNode.Role.LINK) "link" else "mention"
+                AccessibilityNodeInfoCompat.wrap(this).roleDescription = node.role.description
             }
         }
 
@@ -2002,6 +2019,7 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
     private fun interactionEnabled(kind: PreparedProseInteraction.Kind): Boolean = when (kind) {
         PreparedProseInteraction.Kind.LINK -> linkInteractionsEnabled
         PreparedProseInteraction.Kind.MENTION -> mentionInteractionsEnabled
+        PreparedProseInteraction.Kind.INLINE_NODE -> inlineNodeInteractionsEnabled
     }
 
     private fun requestVirtualAccessibilityFocus(id: Int): Boolean {

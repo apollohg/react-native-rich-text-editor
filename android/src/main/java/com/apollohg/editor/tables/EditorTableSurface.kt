@@ -64,6 +64,7 @@ import com.apollohg.editor.viewer.PreparedProseBlock
 import com.apollohg.editor.viewer.PreparedProseDrawingView
 import com.apollohg.editor.viewer.PreparedProseFragmentKind
 import com.apollohg.editor.viewer.PreparedProseInstrumentation
+import com.apollohg.editor.viewer.PreparedProseInteraction
 import com.apollohg.editor.viewer.PreparedProseLayout
 import com.apollohg.editor.viewer.PreparedProseTheme
 import com.apollohg.editor.viewer.ProgressiveTableMeasurementController
@@ -289,9 +290,16 @@ internal class EditorTableSurface(private val host: RichTextEditorView) :
             cellDragLifted || cellMenuLongPressed ||
                 (target != null && toggleTaskMarker(target, downX, downY, upX, upY)) ||
                 tapCellSelection(target, upX, upY) ||
+                (target != null && pressInlineNode(downX, downY, upX, upY)) ||
                 (target != null && activateCell(target.first, target.second, upX, upY))
         }
+        onInteractionActivated = this@EditorTableSurface::pressInlineNode
     }
+    var inlineNodePressEnabled: Boolean
+        get() = drawingView.inlineNodeInteractionsEnabled
+        set(value) {
+            drawingView.inlineNodeInteractionsEnabled = value
+        }
     private val cellEditMenu by lazy {
         TableCellEditMenu(
             host.editorEditText,
@@ -1799,6 +1807,42 @@ internal class EditorTableSurface(private val host: RichTextEditorView) :
         )
     }
 
+    private fun presentsCurrentDocument(root: EditorEditText, adapter: EditorV2Adapter): Boolean =
+        presentedDocumentRevision == adapter.baseDocumentRevision &&
+            root.lastAppliedDocumentVersion == adapter.baseDocumentRevision.toString() &&
+            adapter.cachedAtomicRenderDocumentRevision == adapter.baseDocumentRevision
+
+    private fun pressInlineNode(downX: Float, downY: Float, upX: Float, upY: Float): Boolean {
+        if (!inlineNodePressEnabled) return false
+        val interaction = inlineNodeInteractionAt(upX, upY) ?: return false
+        if (inlineNodeInteractionAt(downX, downY) != interaction) return false
+        return pressInlineNode(interaction)
+    }
+
+    private fun inlineNodeInteractionAt(x: Float, y: Float): PreparedProseInteraction? {
+        val (tableId, presented) = rootCellAt(x, y) ?: return null
+        if (activeCell == ActiveCell(tableId, presented.cell.sourceIndex)) return null
+        val localX = x - presented.contentBounds.left
+        val localY = y - presented.contentBounds.top
+        return presented.content.interactions.firstOrNull { interaction ->
+            interaction.kind == PreparedProseInteraction.Kind.INLINE_NODE &&
+                interaction.rects.any { RectF(it).contains(localX, localY) }
+        }
+    }
+
+    private fun pressInlineNode(interaction: PreparedProseInteraction): Boolean {
+        if (interaction.kind != PreparedProseInteraction.Kind.INLINE_NODE ||
+            !inlineNodePressEnabled
+        ) {
+            return false
+        }
+        val press = host.onTableCellInlineNodePress ?: return false
+        val root = host.editorEditText
+        val adapter = root.v2Driver as? EditorV2Adapter ?: return true
+        if (presentsCurrentDocument(root, adapter)) press(interaction, adapter.baseDocumentRevision)
+        return true
+    }
+
     private fun toggleTaskMarker(
         target: Pair<String, Int>,
         downX: Float,
@@ -1827,12 +1871,7 @@ internal class EditorTableSurface(private val host: RichTextEditorView) :
         val adapter = root.v2Driver as? EditorV2Adapter ?: return null
         val revision = adapter.baseDocumentRevision.toString()
         val epoch = adapter.positionEpoch ?: return null
-        if (docPosition < 0 || presentedDocumentRevision != adapter.baseDocumentRevision ||
-            root.lastAppliedDocumentVersion != revision ||
-            adapter.cachedAtomicRenderDocumentRevision != adapter.baseDocumentRevision
-        ) {
-            return null
-        }
+        if (docPosition < 0 || !presentsCurrentDocument(root, adapter)) return null
         val tableId = adapter.tableIndex.tableKeyContainingDoc(docPosition.toUInt()) ?: return null
         val cellIndex = adapter.tableIndex.cellIndexContainingDoc(tableId, docPosition.toUInt())
             ?: return null
