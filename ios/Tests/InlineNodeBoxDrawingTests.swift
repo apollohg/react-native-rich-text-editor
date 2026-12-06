@@ -17,6 +17,15 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
     private static let spacedNodeText = spacedNodeFirstWord + " yyyy"
     private static let spacedLineTextWithoutEdges = spacedNodeFirstWord + " yy"
     private static let insertedText = "ab"
+    private static let wordSeparator = " "
+    private static let introText = "intro"
+    private static let fillerText = "filler"
+    private static let fillerParagraphCount = 40
+    private static let highlightProbeText = "        "
+    private static let translucentWhite = "#ffffff80"
+    private static let opaqueWhite = "#ffffffff"
+    private static let transparentWhite = "#ffffff00"
+    private static let channelTolerance = 2
     private static let arabicTextBeforeNode = "\u{0627}\u{0628}"
     private static let arabicNodeText = "\u{0645}\u{0631}\u{062D}\u{0628}\u{0627}"
     private static let arabicTextAfterNode = "\u{062C}\u{062F}"
@@ -246,35 +255,77 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
     }
 
     func testEditingBeforeAWrappedNodeRedrawsEveryPiece() throws {
-        let width = lineWidth(in: EditorTextView())
-        try withHostedEditor(Self.wrappedNodeDocument(Self.twoLineNodeText), style: [:], textWidth: width) { textView, probe in
-            let nodeBefore = try onlyNodeRange(in: textView)
-            let piecesBefore = textView.editorLayoutManager.inlineNodeBoxPieces(forCharacterRange: nodeBefore)
-            XCTAssertEqual(piecesBefore.count, 2, describe(piecesBefore, node: nodeBefore, in: textView))
+        try assertEditRedrawsEveryPiece(insertingAfterTheNode: false)
+    }
 
-            let inserted = NSAttributedString(string: Self.insertedText, attributes: [.font: textView.baseFont])
-            textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: inserted)
-            textView.layoutIfNeeded()
-            let redrawn = displayedGlyphRanges(of: textView, probe: probe)
+    func testEditingAfterAWrappedNodeRedrawsItsEarlierPieces() throws {
+        try assertEditRedrawsEveryPiece(insertingAfterTheNode: true)
+    }
 
-            let node = try onlyNodeRange(in: textView)
-            XCTAssertEqual(node, NSRange(location: nodeBefore.location + inserted.length, length: nodeBefore.length))
-            let pieces = textView.editorLayoutManager.inlineNodeBoxPieces(forCharacterRange: node)
-            let context = "before \(piecesBefore) after \(describe(pieces, node: node, in: textView)) redrawn \(redrawn)"
-            XCTAssertNotEqual(pieces, piecesBefore, "the wrap point must move. \(context)")
-            XCTAssertEqual(pieces.first?.hasStartCap, true, context)
-            XCTAssertEqual(pieces.last?.hasEndCap, true, context)
-            XCTAssertEqual(pieces.first?.rect.minX ?? -1, glyphOrigin(ofCharacterAt: node.location, in: textView).x, accuracy: Self.geometryTolerance, context)
-            let redrawnRect = redrawn.reduce(CGRect.null) { union, glyphs in
-                union.union(textView.layoutManager.boundingRect(forGlyphRange: glyphs, in: textView.textContainer))
-            }
-            for piece in piecesBefore + pieces {
-                XCTAssertTrue(
-                    redrawnRect.insetBy(dx: -Self.geometryTolerance, dy: -Self.geometryTolerance).contains(piece.rect),
-                    "piece \(piece.rect) outside the redrawn rect \(redrawnRect). \(context)"
-                )
+    func testSelectionTintInsideABoxMatchesTheHighlightOutsideIt() throws {
+        let elements = RenderBridgeTests.paragraph(
+            [RenderBridgeTests.textRun(Self.highlightProbeText)]
+                + RenderBridgeTests.inlineNode([RenderBridgeTests.textRun(Self.solidNodeText)])
+                + [RenderBridgeTests.textRun(Self.highlightProbeText)]
+        )
+        for background in [Self.translucentWhite, Self.opaqueWhite, Self.transparentWhite] {
+            let style: [String: Any] = [
+                "backgroundColor": background,
+                "paddingLeft": Self.selectionEdgePadding,
+                "paddingRight": Self.selectionEdgePadding
+            ]
+            try withHostedEditor(elements, style: style) { textView, _ in
+                XCTAssertTrue(textView.becomeFirstResponder())
+                textView.selectedRange = NSRange(location: 0, length: textView.textStorage.length)
+                let node = try onlyNodeRange(in: textView)
+                let piece = try XCTUnwrap(textView.editorLayoutManager.inlineNodeBoxPieces(forCharacterRange: node).first)
+                let inside = CGPoint(x: glyphBounds(of: startEdge(of: node), in: textView).midX, y: piece.rect.midY)
+                let outside = CGPoint(x: glyphBounds(of: NSRange(location: node.location / 2, length: 1), in: textView).midX, y: piece.rect.midY)
+                let tint = textView.tintColor ?? .systemBlue
+                let highlight = tint.withAlphaComponent(tint.cgColor.alpha * EditorLayoutManager.inlineNodeSelectionTintAlpha)
+                let manager = textView.layoutManager
+                let size = CGSize(width: textView.textContainer.size.width, height: manager.usedRect(for: textView.textContainer).maxY)
+                let bitmap = try paintedBitmap(size: size) { context in
+                    context.setFillColor(UIColor.white.cgColor)
+                    context.fill(CGRect(origin: .zero, size: size))
+                    context.setFillColor(highlight.cgColor)
+                    context.fill(CGRect(origin: .zero, size: size))
+                    UIGraphicsPushContext(context)
+                    manager.drawGlyphs(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs), at: .zero)
+                    UIGraphicsPopContext()
+                }
+                let insidePixel = bitmap.pixel(at: inside)
+                let outsidePixel = bitmap.pixel(at: outside)
+                let context = "box \(background): inside \(inside) \(insidePixel), outside \(outside) \(outsidePixel)"
+                XCTAssertEqual(insidePixel.count, outsidePixel.count, context)
+                for (insideChannel, outsideChannel) in zip(insidePixel, outsidePixel) {
+                    XCTAssertLessThanOrEqual(abs(Int(insideChannel) - Int(outsideChannel)), Self.channelTolerance, context)
+                }
             }
         }
+    }
+
+    func testEdgeWidthsFollowAnEditThatChangesTheParagraphDirection() throws {
+        let style: [String: Any] = ["paddingLeft": Self.paddingLeft, "paddingRight": Self.paddingRight]
+        let textView = try editor(Self.tagDocument(), style: style, textWidth: Self.wideTextWidth)
+        let node = try onlyNodeRange(in: textView)
+        XCTAssertEqual(glyphBounds(of: startEdge(of: node), in: textView).width, Self.paddingLeft, accuracy: Self.geometryTolerance)
+
+        let nodeText = NSRange(location: NSMaxRange(startEdge(of: node)), length: (Self.nodeText as NSString).length)
+        let replacements = [
+            (NSRange(location: NSMaxRange(node), length: (Self.textAfterNode as NSString).length), Self.arabicTextAfterNode),
+            (nodeText, Self.arabicTextBeforeNode),
+            (NSRange(location: 0, length: (Self.textBeforeNode as NSString).length), Self.arabicTextBeforeNode)
+        ]
+        for (range, text) in replacements {
+            textView.textStorage.replaceCharacters(in: range, with: text)
+        }
+        textView.layoutManager.ensureLayout(for: textView.textContainer)
+        let context = describe(textView.editorLayoutManager.inlineNodeBoxPieces(forCharacterRange: node), node: node, in: textView)
+
+        XCTAssertEqual(try onlyNodeRange(in: textView), node, context)
+        XCTAssertEqual(glyphBounds(of: startEdge(of: node), in: textView).width, Self.paddingRight, accuracy: Self.geometryTolerance, "start edge. \(context)")
+        XCTAssertEqual(glyphBounds(of: endEdge(of: node), in: textView).width, Self.paddingLeft, accuracy: Self.geometryTolerance, "end edge. \(context)")
     }
 
     func testCaretBesideAPaddedNodeKeepsFontHeight() throws {
@@ -370,6 +421,76 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
         RenderBridgeTests.paragraph(RenderBridgeTests.inlineNode([RenderBridgeTests.textRun(text)]))
     }
 
+    private static func tallWrappedNodeDocument() -> [[String: Any]] {
+        RenderBridgeTests.paragraph([RenderBridgeTests.textRun(introText)])
+            + RenderBridgeTests.paragraph(
+                RenderBridgeTests.inlineNode([RenderBridgeTests.textRun(twoLineNodeText)])
+                    + [RenderBridgeTests.textRun(wordSeparator + textAfterNode)]
+            )
+            + (0..<fillerParagraphCount).flatMap { _ in RenderBridgeTests.paragraph([RenderBridgeTests.textRun(fillerText)]) }
+    }
+
+    private func assertEditRedrawsEveryPiece(
+        insertingAfterTheNode: Bool,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        try withHostedEditor(Self.tallWrappedNodeDocument(), style: [:], textWidth: lineWidth(in: EditorTextView())) { textView, probe in
+            let nodeBefore = try onlyNodeRange(in: textView)
+            let insertion = insertingAfterTheNode ? NSMaxRange(nodeBefore) + (Self.wordSeparator as NSString).length : nodeBefore.location
+            let piecesBefore = textView.editorLayoutManager.inlineNodeBoxPieces(forCharacterRange: nodeBefore)
+            XCTAssertEqual(piecesBefore.count, 2, describe(piecesBefore, node: nodeBefore, in: textView), file: file, line: line)
+
+            var invalidated: [NSRange] = []
+            probe.onInvalidateDisplay = { invalidated.append($0) }
+            let inserted = NSAttributedString(string: Self.insertedText, attributes: [.font: textView.baseFont])
+            textView.textStorage.replaceCharacters(in: NSRange(location: insertion, length: 0), with: inserted)
+            probe.onInvalidateDisplay = nil
+            textView.layoutManager.ensureLayout(for: textView.textContainer)
+
+            let node = try onlyNodeRange(in: textView)
+            let pieces = textView.editorLayoutManager.inlineNodeBoxPieces(forCharacterRange: node)
+            let invalidatedRect = lineFragmentUnion(of: invalidated, in: textView)
+            let context = "insert at \(insertion); before \(piecesBefore) after \(describe(pieces, node: node, in: textView)); invalidated \(invalidated) \(invalidatedRect)"
+            XCTAssertEqual(pieces.first?.hasStartCap, true, context, file: file, line: line)
+            XCTAssertEqual(pieces.last?.hasEndCap, true, context, file: file, line: line)
+            if insertingAfterTheNode {
+                let text = textView.textStorage.string as NSString
+                let lastParagraph = text.paragraphRange(for: NSRange(location: text.length - 1, length: 0))
+                XCTAssertFalse(
+                    invalidated.contains { NSIntersectionRange($0, lastParagraph).length > 0 },
+                    "the invalidation must stay inside the edited paragraph, not the whole container. \(context)",
+                    file: file,
+                    line: line
+                )
+            } else {
+                XCTAssertNotEqual(pieces, piecesBefore, "the wrap point must move. \(context)", file: file, line: line)
+            }
+            XCTAssertTrue(invalidated.contains { NSIntersectionRange($0, node) == node }, "the node's range must be invalidated. \(context)", file: file, line: line)
+            for piece in piecesBefore + pieces {
+                XCTAssertTrue(
+                    invalidatedRect.insetBy(dx: -Self.geometryTolerance, dy: -Self.geometryTolerance).contains(piece.rect),
+                    "piece \(piece.rect) outside the invalidated lines. \(context)",
+                    file: file,
+                    line: line
+                )
+            }
+        }
+    }
+
+    private func lineFragmentUnion(of characterRanges: [NSRange], in textView: EditorTextView) -> CGRect {
+        let manager = textView.layoutManager
+        let length = textView.textStorage.length
+        return characterRanges.reduce(CGRect.null) { union, characters in
+            let clamped = NSIntersectionRange(characters, NSRange(location: 0, length: length))
+            var rect = union
+            manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(forCharacterRange: clamped, actualCharacterRange: nil)) { fragment, _, _, _, _ in
+                rect = rect.union(fragment)
+            }
+            return rect
+        }
+    }
+
     private func renderJSON(_ elements: [[String: Any]]) throws -> String {
         try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: elements), encoding: .utf8))
     }
@@ -413,11 +534,11 @@ final class InlineNodeBoxDrawingTests: XCTestCase {
         var ranges: [NSRange] = []
         probe.onDraw = { range, _ in ranges.append(range) }
         defer { probe.onDraw = nil }
-        func display(_ view: UIView) {
-            view.layer.displayIfNeeded()
-            view.subviews.forEach(display)
+        func display(_ layer: CALayer) {
+            layer.displayIfNeeded()
+            layer.sublayers?.forEach(display)
         }
-        display(textView)
+        display(textView.layer)
         return ranges
     }
 

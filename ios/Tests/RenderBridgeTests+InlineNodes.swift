@@ -1,7 +1,7 @@
 import XCTest
 
 extension RenderBridgeTests {
-    static let tagNodeType = "tag"
+    private static let tagNodeType = "tag"
     private static let tagAttrs: [String: Any] = ["id": 7]
     private static let tagAttrsJSON = "{\"id\":7}"
     static let tagDocPos = 3

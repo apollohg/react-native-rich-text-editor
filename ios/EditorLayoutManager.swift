@@ -6,12 +6,13 @@ import UIKit
 /// sentence auto-capitalization, working naturally inside list items.
 final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     private static let emptyLineUsedWidth: CGFloat = 1
-    private static let inlineNodeSelectionTintAlpha: CGFloat = 0.2
+    static let inlineNodeSelectionTintAlpha: CGFloat = 0.2
     private weak var cachedStyledBoxStorage: NSTextStorage?
     private var cachedStyledBoxDrawGroups: [StyledBoxDrawGroup]?
     private var styledBoxEditGeneration: UInt64 = 0
     private(set) var holdsInlineNodeEdges = false
     private var inlineNodeSelectionHighlight: (range: NSRange, color: UIColor)?
+    private var inlineNodeParagraphLines: [NSRange: CTLine] = [:]
 
     override func processEditing(
         for textStorage: NSTextStorage,
@@ -23,6 +24,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         styledBoxEditGeneration &+= 1
         cachedStyledBoxStorage = nil
         cachedStyledBoxDrawGroups = nil
+        if !inlineNodeParagraphLines.isEmpty { inlineNodeParagraphLines.removeAll() }
         if holdsInlineNodeEdges {
             removeInlineNodeEdgeLineLimits(editedIn: textStorage, range: newCharRange, changeInLength: delta)
         }
@@ -36,6 +38,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
 
     override var textStorage: NSTextStorage? {
         willSet {
+            inlineNodeParagraphLines.removeAll()
             holdsInlineNodeEdges = newValue.map {
                 EditorInlineNodeEdgeTypesetting.containsEdge($0, in: NSRange(location: 0, length: $0.length))
             } ?? false
@@ -363,6 +366,20 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
     }
 
+    func inlineNodeEdgeWidth(_ edge: EditorInlineNodeEdge, at charIndex: Int, in storage: NSTextStorage) -> CGFloat {
+        guard let node = storage.attribute(editorInlineNodeBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeRenderedBox,
+              node.hasUnevenEdges
+        else { return edge.width }
+        var edgeRange = NSRange()
+        storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, longestEffectiveRange: &edgeRange, in: NSRange(location: 0, length: storage.length))
+        let glyphCharacter = EditorInlineNodeEdgeTypesetting.firstGlyphRange(in: storage, edgeRange: edgeRange).location
+        let paragraph = (storage.string as NSString).paragraphRange(for: NSRange(location: glyphCharacter, length: 0))
+        let line = inlineNodeParagraphLines[paragraph] ?? CTLineCreateWithAttributedString(storage.attributedSubstring(from: paragraph))
+        inlineNodeParagraphLines[paragraph] = line
+        let isRightToLeft = EditorInlineNodeEdgeTypesetting.isRightToLeft(characterAt: glyphCharacter - paragraph.location, in: line)
+        return node.edgeWidth(edge.side, isRightToLeft: isRightToLeft)
+    }
+
     func inlineNodeBoxPieces(forCharacterRange characters: NSRange) -> [EditorInlineNodeBoxPiece] {
         guard let storage = textStorage, let container = textContainers.first,
               characters.length > 0, NSMaxRange(characters) <= storage.length,
@@ -428,10 +445,21 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             guard let highlight = self.inlineNodeSelectionHighlight,
                   NSIntersectionRange(highlight.range, nodeRange) == nodeRange
             else { return }
+            let tintAlpha = Self.selectionTintAlpha(
+                overHighlightAlpha: highlight.color.cgColor.alpha,
+                boxAlpha: node.box.color(EditorInlineNodeRenderedBox.backgroundColorKey)?.cgColor.alpha ?? 0
+            )
+            guard tintAlpha > 0 else { return }
             for piece in pieces { context.addPath(node.box.sliced(for: piece).path(in: piece.rect).cgPath) }
-            context.setFillColor(highlight.color.cgColor)
+            context.setFillColor(highlight.color.withAlphaComponent(tintAlpha).cgColor)
             context.fillPath()
         }
+    }
+
+    private static func selectionTintAlpha(overHighlightAlpha highlight: CGFloat, boxAlpha box: CGFloat) -> CGFloat {
+        let uncoveredHighlight = 1 - highlight * (1 - box)
+        guard uncoveredHighlight > 0 else { return 0 }
+        return highlight * box / uncoveredHighlight
     }
 
     private func isRightToLeftGlyph(at glyphIndex: Int) -> Bool {

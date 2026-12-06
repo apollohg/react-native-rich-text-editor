@@ -63,10 +63,7 @@ enum EditorInlineNodeEdgeTypesetting {
         return firstValue != nil || NSMaxRange(edgeFreeRange) < NSMaxRange(range)
     }
 
-    static func isRightToLeft(characterAt index: Int, in text: NSAttributedString) -> Bool {
-        let paragraph = (text.string as NSString).paragraphRange(for: NSRange(location: index, length: 0))
-        let line = CTLineCreateWithAttributedString(text.attributedSubstring(from: paragraph))
-        let offset = index - paragraph.location
+    static func isRightToLeft(characterAt offset: Int, in line: CTLine) -> Bool {
         let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
         return runs.contains { run in
             let range = CTRunGetStringRange(run)
@@ -117,7 +114,7 @@ enum EditorInlineNodeEdgeTypesetting {
         preparedAtomDelegate(PreparedAtomMetrics(width: width, ascent: 0, descent: 0))
     }
 
-    fileprivate static func firstGlyphRange(in text: NSAttributedString, edgeRange: NSRange) -> NSRange {
+    static func firstGlyphRange(in text: NSAttributedString, edgeRange: NSRange) -> NSRange {
         var location = edgeRange.location
         for scalar in (text.string as NSString).substring(with: edgeRange).unicodeScalars {
             let length = scalar.utf16.count
@@ -209,16 +206,6 @@ extension EditorLayoutManager {
 
     private var inlineNodeEdgeTextContainer: EditorInlineNodeEdgeTextContainer? {
         textContainers.first as? EditorInlineNodeEdgeTextContainer
-    }
-
-    func inlineNodeEdgeWidth(_ edge: EditorInlineNodeEdge, at charIndex: Int, in storage: NSTextStorage) -> CGFloat {
-        guard let node = storage.attribute(editorInlineNodeBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeRenderedBox,
-              node.hasUnevenEdges
-        else { return edge.width }
-        var edgeRange = NSRange()
-        storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, longestEffectiveRange: &edgeRange, in: NSRange(location: 0, length: storage.length))
-        let glyphCharacter = EditorInlineNodeEdgeTypesetting.firstGlyphRange(in: storage, edgeRange: edgeRange).location
-        return node.edgeWidth(edge.side, isRightToLeft: EditorInlineNodeEdgeTypesetting.isRightToLeft(characterAt: glyphCharacter, in: storage))
     }
 
     func removeInlineNodeEdgeLineLimits(editedIn storage: NSTextStorage, range: NSRange, changeInLength: Int) {
