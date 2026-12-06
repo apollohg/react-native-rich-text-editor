@@ -6,8 +6,8 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.text.Layout
 import android.text.Selection
-import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.AttributeSet
 import android.view.ActionMode
@@ -231,22 +231,21 @@ internal class EditorTextSurfaceInteraction(
 
     private fun selectionDragShadow(from: Int, to: Int): View.DragShadowBuilder {
         val text = view.text.subSequence(from, minOf(to, from + 256))
-        val layout = StaticLayout.Builder.obtain(
+        val layout = EditorInlineNodeEdgeAttachment.build(
             text,
-            0,
-            text.length,
-            TextPaint(view.paint),
             minOf(
                 view.width,
                 (
                     240 *
                         density
                     ).toInt()
-            ).coerceAtLeast(1)
-        )
-            .setMaxLines(3)
-            .setIncludePad(false)
-            .build()
+            ).coerceAtLeast(1),
+            TextPaint(view.paint),
+            Layout.BREAK_STRATEGY_SIMPLE
+        ) {
+            setMaxLines(3)
+            setIncludePad(false)
+        }
         return object : View.DragShadowBuilder(view) {
             override fun onProvideShadowMetrics(size: Point, touch: Point) {
                 size.set(layout.width, layout.height)

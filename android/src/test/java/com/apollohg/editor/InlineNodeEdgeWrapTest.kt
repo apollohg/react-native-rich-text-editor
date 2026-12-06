@@ -34,4 +34,49 @@ class InlineNodeEdgeWrapTest {
     @Test
     fun `edge span leaves font metrics of its line unchanged`() =
         assertEdgeSpanLeavesFontMetricsOfItsLineUnchanged(paths)
+
+    @Test
+    fun `edges stay attached inside the separation windows`() =
+        assertEdgesStayAttachedInsideTheSeparationWindows(paths)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "xxxhdpi")
+    fun `edges stay attached inside the separation windows at xxxhdpi`() =
+        assertEdgesStayAttachedInsideTheSeparationWindows(paths)
+
+    @Test
+    fun `aligned paragraphs keep edges attached without overflow`() =
+        assertAlignedParagraphsKeepEdgesAttachedWithoutOverflow(paths)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "xxxhdpi")
+    fun `aligned paragraphs keep edges attached without overflow at xxxhdpi`() =
+        assertAlignedParagraphsKeepEdgesAttachedWithoutOverflow(paths)
+
+    @Test
+    fun `edges stay attached at every width across the sweep fixtures`() =
+        assertEdgesStayAttachedAtEveryWidthAcrossTheSweepFixtures(paths)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "xxxhdpi")
+    fun `edges stay attached at every width across the sweep fixtures at xxxhdpi`() =
+        assertEdgesStayAttachedAtEveryWidthAcrossTheSweepFixtures(paths)
+
+    @Test
+    fun `paragraph without edge spans is built once with its break strategy`() =
+        assertParagraphWithoutEdgeSpansIsBuiltOnceWithItsBreakStrategy(paths)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "xxxhdpi")
+    fun `paragraph without edge spans is built once with its break strategy at xxxhdpi`() =
+        assertParagraphWithoutEdgeSpansIsBuiltOnceWithItsBreakStrategy(paths)
+
+    @Test
+    fun `paragraph with leading margin breaks like one with the same text widths`() =
+        assertParagraphWithLeadingMarginBreaksLikeOneWithTheSameTextWidths(paths)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "xxxhdpi")
+    fun `paragraph with leading margin breaks like one with the same text widths at xxxhdpi`() =
+        assertParagraphWithLeadingMarginBreaksLikeOneWithTheSameTextWidths(paths)
 }

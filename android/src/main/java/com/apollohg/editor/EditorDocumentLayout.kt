@@ -109,6 +109,7 @@ internal class EditorDocumentLayout(
         get() = fragments.all { it.key.text === it.layout.text.toString() }
     internal val reusedFragmentCount: Int
     internal val retainedParagraphCount: Int
+    internal val fragmentLayoutBuildCount: Int
     internal val hasPostCaretDecoration: Boolean
 
     init {
@@ -212,6 +213,7 @@ internal class EditorDocumentLayout(
         var y = 0
         var reused = 0
         var retainedParagraphs = 0
+        var fragmentLayoutBuilds = 0
         for ((index, paragraph) in paragraphs.withIndex()) {
             opens[index].sortBy { it.depth }
             for (box in opens[index]) {
@@ -322,31 +324,29 @@ internal class EditorDocumentLayout(
                 }
                 val shaped =
                     cached?.layout
-                        ?: StaticLayout.Builder.obtain(
+                        ?: EditorInlineNodeEdgeAttachment.build(
                             SpannedString(local),
-                            0,
-                            local.length,
+                            available,
                             fragmentPaint,
-                            available
-                        )
-                            .setIncludePad(includeFontPadding)
-                            .setAlignment(alignment)
-                            .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
-                            .setLineSpacing(spacingAdd, spacingMultiplier)
-                            .apply {
-                                if (Build.VERSION.SDK_INT >=
-                                    26
-                                ) {
-                                    setJustificationMode(
-                                        if (key.justify) {
-                                            LineBreaker.JUSTIFICATION_MODE_INTER_WORD
-                                        } else {
-                                            LineBreaker.JUSTIFICATION_MODE_NONE
-                                        }
-                                    )
-                                }
+                            Layout.BREAK_STRATEGY_SIMPLE
+                        ) {
+                            fragmentLayoutBuilds++
+                            setIncludePad(includeFontPadding)
+                            setAlignment(alignment)
+                            setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+                            setLineSpacing(spacingAdd, spacingMultiplier)
+                            if (Build.VERSION.SDK_INT >=
+                                26
+                            ) {
+                                setJustificationMode(
+                                    if (key.justify) {
+                                        LineBreaker.JUSTIFICATION_MODE_INTER_WORD
+                                    } else {
+                                        LineBreaker.JUSTIFICATION_MODE_NONE
+                                    }
+                                )
                             }
-                            .build()
+                        }
                 if (cached != null) reused++
                 val emptyExtra = (
                     (emptyStyles.maxOfOrNull { it.lineHeightPx ?: 0 } ?: 0) -
@@ -416,6 +416,7 @@ internal class EditorDocumentLayout(
         documentHeight = y
         reusedFragmentCount = reused
         retainedParagraphCount = retainedParagraphs
+        fragmentLayoutBuildCount = fragmentLayoutBuilds
     }
 
     internal fun emptyLinePaint(offset: Int): TextPaint? =

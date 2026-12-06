@@ -22,6 +22,7 @@ import android.text.style.UnderlineSpan
 import com.apollohg.editor.DEFAULT_HIGHLIGHT_COLOR
 import com.apollohg.editor.EditorBoxStyle
 import com.apollohg.editor.EditorEdges
+import com.apollohg.editor.EditorInlineNodeEdgeAttachment
 import com.apollohg.editor.EditorLinkTheme
 import com.apollohg.editor.EditorMarkAppearance
 import com.apollohg.editor.EditorMentionTheme
@@ -2782,7 +2783,6 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         width: Int,
         usePlainText: Boolean = false
     ): StaticLayout {
-        staticLayoutCount.incrementAndGet()
         val resolved = paint.newTextPaint()
         val preparedText = if (usePlainText &&
             (text !is Spanned || text.getSpans(0, text.length, Any::class.java).isEmpty())
@@ -2813,35 +2813,37 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                 paint.textAlign?.let { applyPhysicalTextAlignment(it) }
             }
         }
-        return StaticLayout.Builder.obtain(preparedText, 0, preparedText.length, resolved, width)
-            .setAlignment(
-                com.apollohg.editor.physicalTextAlignment(
-                    paint.textAlign,
-                    android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(
-                        preparedText,
-                        0,
-                        preparedText.length
-                    )
-                )
+        val alignment = com.apollohg.editor.physicalTextAlignment(
+            paint.textAlign,
+            android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(
+                preparedText,
+                0,
+                preparedText.length
             )
-            .apply {
-                if (android.os.Build.VERSION.SDK_INT >=
-                    26
-                ) {
-                    setJustificationMode(
-                        if (paint.textAlign ==
-                            "justify"
-                        ) {
-                            Layout.JUSTIFICATION_MODE_INTER_WORD
-                        } else {
-                            Layout.JUSTIFICATION_MODE_NONE
-                        }
-                    )
-                }
+        )
+        return EditorInlineNodeEdgeAttachment.build(
+            preparedText,
+            width,
+            resolved,
+            Layout.BREAK_STRATEGY_HIGH_QUALITY
+        ) {
+            staticLayoutCount.incrementAndGet()
+            setAlignment(alignment)
+            if (android.os.Build.VERSION.SDK_INT >=
+                26
+            ) {
+                setJustificationMode(
+                    if (paint.textAlign ==
+                        "justify"
+                    ) {
+                        Layout.JUSTIFICATION_MODE_INTER_WORD
+                    } else {
+                        Layout.JUSTIFICATION_MODE_NONE
+                    }
+                )
             }
-            .setIncludePad(false)
-            .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
-            .build()
+            setIncludePad(false)
+        }
     }
 
     private fun markerAncestors(block: ViewerBlock, nestingDepth: Int): List<String> {
