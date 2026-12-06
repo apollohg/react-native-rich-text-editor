@@ -1430,7 +1430,7 @@ final class CoreTextProseLayoutEngine {
             let count = EditorInlineNodeEdgeTypesetting.lineLength(
                 max(1, suggested),
                 from: location,
-                keepingEndEdgesAttachedIn: attributed.string
+                keepingEdgesAttachedIn: attributed.string
             )
             let shapedLine = CTTypesetterCreateLine(typesetter, CFRange(location: location, length: count))
             let shouldJustify = paint.textValues["textAlign"] as? String == "justify" && location + count < attributed.string.length && (attributed.string.string as NSString).character(at: location + count - 1) != 10

@@ -45,35 +45,52 @@ enum EditorInlineNodeEdgeTypesetting {
         )
     }
 
-    static func lineLength(_ suggested: Int, from location: Int, keepingEndEdgesAttachedIn text: NSAttributedString) -> Int {
-        guard let separation = endEdgeSeparation(at: location + suggested, in: text),
-              separation.lastNodeCharacter.location > location
-        else { return suggested }
-        return separation.lastNodeCharacter.location - location
+    static func lineLength(_ suggested: Int, from location: Int, keepingEdgesAttachedIn text: NSAttributedString) -> Int {
+        guard let separation = edgeSeparation(ofLineFrom: location, to: location + suggested, in: text) else { return suggested }
+        return separation.attachedLineEnd - location
     }
 
-    fileprivate static func endEdgeSeparation(
-        at index: Int,
+    static func containsEdge(_ text: NSAttributedString, in range: NSRange) -> Bool {
+        guard range.length > 0 else { return false }
+        var edgeFreeRange = NSRange()
+        let firstValue = text.attribute(editorInlineNodeEdgeAttribute, at: range.location, longestEffectiveRange: &edgeFreeRange, in: range)
+        return firstValue != nil || NSMaxRange(edgeFreeRange) < NSMaxRange(range)
+    }
+
+    fileprivate static func edgeSeparation(
+        ofLineFrom lineStart: Int,
+        to lineEnd: Int,
         in text: NSAttributedString
-    ) -> (edge: EditorInlineNodeEdge, lastNodeCharacter: NSRange)? {
-        guard index < text.length,
-              let edge = text.attribute(editorInlineNodeEdgeAttribute, at: index, effectiveRange: nil) as? EditorInlineNodeEdge,
-              edge.side == .end
-        else { return nil }
-        var edgeRange = NSRange()
-        text.attribute(
-            editorInlineNodeEdgeAttribute,
-            at: index,
-            longestEffectiveRange: &edgeRange,
-            in: NSRange(location: 0, length: text.length)
-        )
-        guard edgeRange.location > 0 else { return nil }
+    ) -> (edge: EditorInlineNodeEdge, attachedLineEnd: Int)? {
+        guard lineEnd > lineStart, lineEnd < text.length else { return nil }
+        func lineEndingBefore(_ startEdge: (edge: EditorInlineNodeEdge, range: NSRange)) -> (edge: EditorInlineNodeEdge, attachedLineEnd: Int)? {
+            startEdge.range.location > lineStart ? (startEdge.edge, startEdge.range.location) : nil
+        }
+        if let startEdge = edge(.start, at: lineEnd - 1, in: text) { return lineEndingBefore(startEdge) }
+        guard let endEdge = edge(.end, at: lineEnd, in: text), endEdge.range.location > lineStart else { return nil }
+        if let startEdge = edge(.start, at: endEdge.range.location - 1, in: text) { return lineEndingBefore(startEdge) }
         let source = text.string as NSString
-        let lastCharacter = source.rangeOfComposedCharacterSequence(at: edgeRange.location - 1)
+        let lastCharacter = source.rangeOfComposedCharacterSequence(at: endEdge.range.location - 1)
         guard text.attribute(editorInlineNodeEdgeAttribute, at: lastCharacter.location, effectiveRange: nil) == nil,
               !(CharacterSet.newlines as NSCharacterSet).characterIsMember(source.character(at: lastCharacter.location))
         else { return nil }
-        return (edge, lastCharacter)
+        if lastCharacter.location > 0, let startEdge = edge(.start, at: lastCharacter.location - 1, in: text) {
+            return lineEndingBefore(startEdge)
+        }
+        return lastCharacter.location > lineStart ? (endEdge.edge, lastCharacter.location) : nil
+    }
+
+    private static func edge(
+        _ side: EditorInlineNodeEdge.Side,
+        at index: Int,
+        in text: NSAttributedString
+    ) -> (edge: EditorInlineNodeEdge, range: NSRange)? {
+        guard let edge = text.attribute(editorInlineNodeEdgeAttribute, at: index, effectiveRange: nil) as? EditorInlineNodeEdge,
+              edge.side == side
+        else { return nil }
+        var range = NSRange()
+        text.attribute(editorInlineNodeEdgeAttribute, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: text.length))
+        return (edge, range)
     }
 
     private static func zeroHeightRunDelegate(width: CGFloat) -> CTRunDelegate {
@@ -96,19 +113,28 @@ enum EditorInlineNodeEdgeTypesetting {
 final class EditorInlineNodeEdgeTextContainer: NSTextContainer {
     private(set) var lineWidthLimits: [Int: CGFloat] = [:]
     private(set) var separatedLineStarts: Set<Int> = []
-    fileprivate var isReattachingEndEdges = false
+    fileprivate var isReattachingEdges = false
 
     override var isSimpleRectangularTextContainer: Bool { lineWidthLimits.isEmpty }
 
+    fileprivate func markLineSeparated(startingAt characterIndex: Int) {
+        separatedLineStarts.insert(characterIndex)
+    }
+
     fileprivate func limitLineWidth(_ width: CGFloat, forLineStartingAt characterIndex: Int) {
         lineWidthLimits[characterIndex] = width
-        separatedLineStarts.insert(characterIndex)
     }
 
     fileprivate func takeSeparatedLineStarts(in characters: NSRange) -> [Int] {
         let lineStarts = separatedLineStarts.filter { NSLocationInRange($0, characters) }
         separatedLineStarts.subtract(lineStarts)
         return lineStarts.sorted()
+    }
+
+    fileprivate func removeLineWidthLimits(in characters: NSRange, where isDormant: (Int) -> Bool) {
+        for lineStart in lineWidthLimits.keys where NSLocationInRange(lineStart, characters) && isDormant(lineStart) {
+            lineWidthLimits[lineStart] = nil
+        }
     }
 
     func removeLineWidthLimits() {
@@ -177,26 +203,23 @@ extension EditorLayoutManager {
         )
     }
 
-    func limitLineSeparatedFromEndEdge(_ line: NSRange, fragmentWidth: CGFloat, in container: NSTextContainer) {
+    func markLineSeparatedFromInlineNodeEdge(_ line: NSRange, in container: NSTextContainer) {
         guard let container = container as? EditorInlineNodeEdgeTextContainer,
               let storage = textStorage,
-              let separation = EditorInlineNodeEdgeTypesetting.endEdgeSeparation(at: NSMaxRange(line), in: storage),
-              separation.lastNodeCharacter.location > line.location
+              EditorInlineNodeEdgeTypesetting.edgeSeparation(ofLineFrom: line.location, to: NSMaxRange(line), in: storage) != nil
         else { return }
-        let limit = fragmentWidth - separation.edge.width - Self.inlineNodeEdgeLineWidthStep
-        guard limit > 0 else { return }
-        container.limitLineWidth(limit, forLineStartingAt: line.location)
+        container.markLineSeparated(startingAt: line.location)
     }
 
     @discardableResult
-    func reattachInlineNodeEndEdges(in characters: @autoclosure () -> NSRange) -> Bool {
+    func reattachInlineNodeEdges(in characters: @autoclosure () -> NSRange) -> Bool {
         guard let container = inlineNodeEdgeTextContainer,
               !container.separatedLineStarts.isEmpty,
-              !container.isReattachingEndEdges,
+              !container.isReattachingEdges,
               let storage = textStorage
         else { return false }
-        container.isReattachingEndEdges = true
-        defer { container.isReattachingEndEdges = false }
+        container.isReattachingEdges = true
+        defer { container.isReattachingEdges = false }
         let requested = characters()
         let location = min(requested.location, storage.length)
         let paragraphs = (storage.string as NSString).paragraphRange(
@@ -207,12 +230,81 @@ extension EditorLayoutManager {
             let lineStarts = container.takeSeparatedLineStarts(in: paragraphs)
             guard !lineStarts.isEmpty else { break }
             for lineStart in lineStarts {
+                guard limitSeparatedLine(startingAt: lineStart, in: container, storage: storage) else { continue }
                 var paragraph = NSRange()
                 invalidateLayout(forCharacterRange: NSRange(location: lineStart, length: 1), actualCharacterRange: &paragraph)
                 ensureLayout(forCharacterRange: paragraph)
+                reattached = true
             }
-            reattached = true
+        }
+        if reattached {
+            container.removeLineWidthLimits(in: paragraphs) { laidOutLine(startingAt: $0, in: storage) == nil }
         }
         return reattached
+    }
+
+    private func limitSeparatedLine(
+        startingAt lineStart: Int,
+        in container: EditorInlineNodeEdgeTextContainer,
+        storage: NSTextStorage
+    ) -> Bool {
+        guard let line = laidOutLine(startingAt: lineStart, in: storage),
+              let separation = EditorInlineNodeEdgeTypesetting.edgeSeparation(
+                  ofLineFrom: lineStart,
+                  to: NSMaxRange(line.characters),
+                  in: storage
+              )
+        else { return false }
+        let limit: CGFloat
+        switch separation.edge.side {
+        case .end:
+            limit = line.fragmentWidth - separation.edge.width - Self.inlineNodeEdgeLineWidthStep
+        case .start:
+            let textBeforeEdge = NSRange(location: lineStart, length: separation.attachedLineEnd - lineStart)
+            let widthHoldingTextBeforeEdge = naturalWidth(of: textBeforeEdge, in: storage)
+                + separation.edge.width / 2
+                + lineFragmentInset(forLineStartingAt: lineStart, in: container, storage: storage)
+            let widestStepKeepingTextBeforeEdge = max(
+                separation.edge.width - Self.inlineNodeEdgeLineWidthStep,
+                separation.edge.width / 2
+            )
+            limit = min(widthHoldingTextBeforeEdge, line.fragmentWidth - widestStepKeepingTextBeforeEdge)
+        }
+        guard limit > 0, limit < line.fragmentWidth else { return false }
+        container.limitLineWidth(limit, forLineStartingAt: lineStart)
+        return true
+    }
+
+    private func laidOutLine(startingAt lineStart: Int, in storage: NSTextStorage) -> (characters: NSRange, fragmentWidth: CGFloat)? {
+        guard lineStart < storage.length else { return nil }
+        var glyphs = NSRange()
+        let fragment = lineFragmentRect(forGlyphAt: glyphIndexForCharacter(at: lineStart), effectiveRange: &glyphs)
+        let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        return characters.location == lineStart ? (characters, fragment.width) : nil
+    }
+
+    private func naturalWidth(of characters: NSRange, in storage: NSTextStorage) -> CGFloat {
+        let text = NSTextStorage(attributedString: storage.attributedSubstring(from: characters))
+        let leftAligned = NSMutableParagraphStyle()
+        leftAligned.alignment = .left
+        text.addAttribute(.paragraphStyle, value: leftAligned, range: NSRange(location: 0, length: text.length))
+        let manager = EditorLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        manager.addTextContainer(container)
+        text.addLayoutManager(manager)
+        return manager.usedRect(for: container).width
+    }
+
+    private func lineFragmentInset(
+        forLineStartingAt lineStart: Int,
+        in container: NSTextContainer,
+        storage: NSTextStorage
+    ) -> CGFloat {
+        let padding = 2 * container.lineFragmentPadding
+        guard let style = storage.attribute(.paragraphStyle, at: lineStart, effectiveRange: nil) as? NSParagraphStyle else { return padding }
+        let paragraphStart = (storage.string as NSString).paragraphRange(for: NSRange(location: lineStart, length: 0)).location
+        let headIndent = lineStart == paragraphStart ? style.firstLineHeadIndent : style.headIndent
+        return padding + headIndent + max(0, -style.tailIndent)
     }
 }

@@ -33,6 +33,15 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
     private static let wrappingWindowWidths: [CGFloat] = [36.02, 38.5]
     private static let unbreakableWindowWidths: [CGFloat] = [513.02, 516.77]
     private static let twoCharacterWindowWidths: [CGFloat] = [24.02, 25.27]
+    private static let gluedLeadingText = "("
+    private static let gluedTrailingText = ")"
+    private static let gluedWindowWidths: [CGFloat] = [26, 29.5]
+    private static let doubleGluedLeadingText = gluedLeadingText + gluedLeadingText
+    private static let doubleGluedWindowWidths: [CGFloat] = [28, 33, 35.5]
+    private static let gluedTwoLineNodeText = "WxWx"
+    private static let wideClusterFontSize: CGFloat = 60
+    private static let wordJoiner = "\u{2060}"
+    private static let joinedSecondNodeText = "bbbbbbb"
     private static let overflowTolerance: CGFloat = 0.01
     private static let sweepStep: CGFloat = 0.25
     private static let sweepWidestCharacter = "W"
@@ -50,20 +59,6 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
     private static let documentLeadingParagraph = embeddingPrefix + paragraphSeparator
     private static let documentTrailingParagraph = embeddingSuffix
     private static let lineAddingTrailingText = wordSeparator + "bbb"
-    private static let latencyWords = ["lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit"]
-    private static let latencyWordsPerParagraph = 50
-    private static let latencyParagraphCount = 40
-    private static let latencyInsertionCount = 200
-    private static let latencyRounds = 4
-    private static let latencyTypedText = "lorem ipsum "
-    private static let latencyViewportHeight: CGFloat = 844
-    private static let latencyNodeCharacterCount = 40
-    private static let latencyMedianTolerance = 0.10
-    private static let layoutCostWarmUpCount = 5
-    private static let layoutCostSampleCount = 100
-    private static let layoutCostMedianTolerance = 0.05
-    private static let millisecondsPerSecond = 1_000.0
-    private static let nanosecondsPerSecond = 1_000_000_000.0
 
     private static let wrappingFixture = Fixture(name: "wrapping", before: leadingText, text: wrappingNodeText, after: trailingText)
     private static let unbreakableFixture = Fixture(name: "unbreakable60", before: leadingText, text: unbreakableNodeText, after: trailingText)
@@ -80,11 +75,23 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         text: lastNodeWord,
         after: lineAddingTrailingText + paragraphSeparator
     )
+    private static let gluedFixture = Fixture(name: "gluedW", before: gluedLeadingText, text: sweepWidestCharacter, after: gluedTrailingText)
+    private static let doubleGluedFixture = Fixture(
+        name: "doubleGluedW",
+        before: doubleGluedLeadingText,
+        text: sweepWidestCharacter,
+        after: gluedTrailingText
+    )
     private static let sweepFixtures = [
-        wrappingFixture, unbreakableFixture, twoCharacterFixture, embeddedFixture, oneCharacterFixture, emptyFixture
+        wrappingFixture, unbreakableFixture, twoCharacterFixture, embeddedFixture, oneCharacterFixture, emptyFixture,
+        gluedFixture, doubleGluedFixture
+    ]
+    private static let gluedWindows: [(fixture: Fixture, widths: [CGFloat])] = [
+        (gluedFixture, gluedWindowWidths),
+        (doubleGluedFixture, doubleGluedWindowWidths)
     ]
 
-    private enum Stack: String, CaseIterable {
+    enum Stack: String, CaseIterable {
         case textKit
         case coreText
     }
@@ -96,7 +103,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         let after: String
     }
 
-    private struct Chip {
+    struct Chip {
         let string: NSAttributedString
         let startEdge: NSRange
         let text: NSRange
@@ -115,19 +122,6 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         let width: CGFloat
         let anchor: (CGRect) -> CGFloat
         let expected: CGFloat
-    }
-
-    private struct LatencySummary {
-        let median: Double
-        let p95: Double
-    }
-
-    private enum TypingScenario: String, CaseIterable {
-        case engineWithoutNodes = "engine typing, no nodes"
-        case textStorageWithoutNodes = "text storage typing, no nodes"
-        case textStorageWithNodeInWindow = "text storage typing, node in the window"
-
-        var hasNode: Bool { self == .textStorageWithNodeInWindow }
     }
 
     private struct TextKitLayout {
@@ -220,7 +214,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
             (Self.wrappingFixture, Self.wrappingWindowWidths),
             (Self.unbreakableFixture, Self.unbreakableWindowWidths),
             (Self.twoCharacterFixture, Self.twoCharacterWindowWidths)
-        ]
+        ] + Self.gluedWindows
         for stack in Stack.allCases {
             for window in windows {
                 let chip = self.chip(window.fixture, stack: stack)
@@ -250,26 +244,81 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         }
     }
 
-    func testEndEdgeStaysAttachedInRightToLeftParagraph() {
+    func testEdgesStayAttachedInRightToLeftParagraph() {
         let rightToLeft = NSMutableParagraphStyle()
         rightToLeft.baseWritingDirection = .rightToLeft
-        let width = measuredWidth(Self.hebrewLastNodeWord) + Self.edgeWidth / 2
+        let windows = [(fixture: Self.hebrewFixture, widths: [measuredWidth(Self.hebrewLastNodeWord) + Self.edgeWidth / 2])] + Self.gluedWindows
         for stack in Stack.allCases {
-            let chip = self.chip(Self.hebrewFixture, stack: stack, paragraphStyle: rightToLeft)
-            assertEdgesAttachedWithoutOverflow(chip, width: width, stack: stack)
+            for window in windows {
+                let chip = self.chip(window.fixture, stack: stack, paragraphStyle: rightToLeft)
+                for width in window.widths {
+                    assertEdgesAttachedWithoutOverflow(chip, width: width, stack: stack)
+                }
+            }
         }
     }
 
     func testAlignedParagraphsKeepEdgesAttachedWithoutOverflow() {
+        let windows = [(fixture: Self.wrappingFixture, widths: Self.wrappingWindowWidths)] + Self.gluedWindows
         for alignment in [NSTextAlignment.center, .right, .justified] {
             let style = NSMutableParagraphStyle()
             style.alignment = alignment
             for stack in Stack.allCases {
-                let chip = self.chip(Self.wrappingFixture, stack: stack, paragraphStyle: style)
-                for width in Self.wrappingWindowWidths {
-                    assertEdgesAttachedWithoutOverflow(chip, width: width, stack: stack)
+                for window in windows {
+                    let chip = self.chip(window.fixture, stack: stack, paragraphStyle: style)
+                    for width in window.widths {
+                        assertEdgesAttachedWithoutOverflow(chip, width: width, stack: stack)
+                    }
                 }
             }
+        }
+    }
+
+    func testJustifiedLineReleasesStartEdgeLeftFarFromItsEnd() {
+        let justified = NSMutableParagraphStyle()
+        justified.alignment = .justified
+        let wideFont = UIFont.systemFont(ofSize: Self.wideClusterFontSize)
+        let wideClusterWidth = NSAttributedString(string: Self.sweepWidestCharacter, attributes: [.font: wideFont]).size().width
+        let width = Self.edgeWidth + wideClusterWidth + Self.edgeWidth + Self.geometryTolerance
+        for stack in Stack.allCases {
+            let glued = self.chip(Self.gluedFixture, stack: stack, paragraphStyle: justified)
+            let string = NSMutableAttributedString(attributedString: glued.string)
+            string.addAttribute(.font, value: wideFont, range: glued.text)
+            let chip = Chip(string: string, startEdge: glued.startEdge, text: glued.text, endEdge: glued.endEdge)
+            if stack == .textKit {
+                let separated = textKitLayout(chip.string, width: width, ensuringLayout: false)
+                withExtendedLifetime(separated.storage) {
+                    let lines = lineRanges(in: separated.manager)
+                    XCTAssertEqual(
+                        separatedEdges(of: chip, in: lines),
+                        [Self.startEdgeName],
+                        "The start edge must separate before reattaching, or this test proves nothing. \(describe(lines, in: chip, stack: stack, width: width))"
+                    )
+                }
+            }
+            assertEdgesAttachedWithoutOverflow(chip, width: width, stack: stack)
+        }
+    }
+
+    func testNodeTooWideForTheLineKeepsItsStartEdge() {
+        continueAfterFailure = false
+        let width = Self.edgeWidth + measuredWidth(Self.sweepWidestCharacter) + Self.edgeWidth / 2
+        for stack in Stack.allCases {
+            let chip = self.chip(Self.gluedFixture, stack: stack)
+            let throughNodeText = chip.startEdge.length + chip.text.length
+            XCTAssertEqual(
+                EditorInlineNodeEdgeTypesetting.lineLength(throughNodeText, from: chip.startEdge.location, keepingEdgesAttachedIn: chip.string),
+                throughNodeText,
+                "A line that starts with the node has no earlier break to step back to. \(stack.rawValue)"
+            )
+            let layout = self.layout(chip, width: width, stack: stack)
+            let context = describe(layout.lines, in: chip, stack: stack, width: width)
+            XCTAssertEqual(
+                separatedEdges(of: chip, in: layout.lines),
+                [Self.endEdgeName],
+                "A line too narrow for the whole node must keep the start edge with the node text. \(context)"
+            )
+            XCTAssertLessThanOrEqual(layout.overflow, Self.overflowTolerance, "A line is wider than the container. \(context)")
         }
     }
 
@@ -311,17 +360,21 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         let indented = NSMutableParagraphStyle()
         indented.firstLineHeadIndent = Self.paragraphIndent
         indented.headIndent = Self.paragraphIndent
-        let plainChip = chip(Self.wrappingFixture, stack: .textKit)
-        let indentedChip = chip(Self.wrappingFixture, stack: .textKit, paragraphStyle: indented)
-        for width in Self.wrappingWindowWidths {
-            let indentedWidth = width + Self.paragraphIndent
-            assertEdgesAttachedWithoutOverflow(indentedChip, width: indentedWidth, stack: .textKit)
-            let indentedLines = textKitLines(indentedChip.string, width: indentedWidth)
-            XCTAssertEqual(
-                indentedLines,
-                textKitLines(plainChip.string, width: width),
-                "The indent must not change where the lines break. \(describe(indentedLines, in: indentedChip, stack: .textKit, width: indentedWidth))"
-            )
+        indented.tailIndent = -Self.paragraphIndent
+        let windows = [(fixture: Self.wrappingFixture, widths: Self.wrappingWindowWidths)] + Self.gluedWindows
+        for window in windows {
+            let plainChip = chip(window.fixture, stack: .textKit)
+            let indentedChip = chip(window.fixture, stack: .textKit, paragraphStyle: indented)
+            for width in window.widths {
+                let indentedWidth = width + 2 * Self.paragraphIndent
+                assertEdgesAttachedWithoutOverflow(indentedChip, width: indentedWidth, stack: .textKit)
+                let indentedLines = textKitLines(indentedChip.string, width: indentedWidth)
+                XCTAssertEqual(
+                    indentedLines,
+                    textKitLines(plainChip.string, width: width),
+                    "The indents must not change where the lines break. \(describe(indentedLines, in: indentedChip, stack: .textKit, width: indentedWidth))"
+                )
+            }
         }
     }
 
@@ -362,7 +415,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
                 show(chip.string, textWidth: width, in: input.view)
                 assertLiveEdgesAttachedWithoutOverflow(chip, in: input.view)
                 XCTAssertEqual(
-                    narrowedLineStarts(in: input.view.layoutManager),
+                    Self.narrowedLineStarts(in: input.view.layoutManager),
                     [lastWordStart],
                     "\(input.name) at text width \(width) must narrow the line that separated"
                 )
@@ -375,7 +428,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         let textView = liveEditor(showing: chip.string, textWidth: Self.wrappingWindowWidths[0])
         let container = try XCTUnwrap(textView.textContainer as? EditorInlineNodeEdgeTextContainer)
         let lastWordStart = NSMaxRange(chip.text) - (Self.lastNodeWord as NSString).length
-        XCTAssertEqual(narrowedLineStarts(in: textView.layoutManager), [lastWordStart], "before the edit")
+        XCTAssertEqual(Self.narrowedLineStarts(in: textView.layoutManager), [lastWordStart], "before the edit")
         XCTAssertEqual(container.lineWidthLimits.keys.sorted(), [lastWordStart], "before the edit")
 
         textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: Self.unbreakableCharacter)
@@ -390,7 +443,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         XCTAssertEqual(textView.textStorage.string, shifted.string.string)
         assertLiveEdgesAttachedWithoutOverflow(shifted, in: textView)
         let shiftedLineStart = lastWordStart + (Self.unbreakableCharacter as NSString).length
-        XCTAssertEqual(narrowedLineStarts(in: textView.layoutManager), [shiftedLineStart], "after moving the wrap point")
+        XCTAssertEqual(Self.narrowedLineStarts(in: textView.layoutManager), [shiftedLineStart], "after moving the wrap point")
         XCTAssertEqual(container.lineWidthLimits.keys.sorted(), [shiftedLineStart], "after moving the wrap point")
 
         textView.textStorage.replaceCharacters(in: NSRange(location: NSMaxRange(shifted.text) - 1, length: 1), with: "")
@@ -404,7 +457,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         )
         XCTAssertEqual(textView.textStorage.string, shortened.string.string)
         assertLiveEdgesAttachedWithoutOverflow(shortened, in: textView)
-        XCTAssertEqual(narrowedLineStarts(in: textView.layoutManager), [], "after the end edge fits again")
+        XCTAssertEqual(Self.narrowedLineStarts(in: textView.layoutManager), [], "after the end edge fits again")
         XCTAssertTrue(container.lineWidthLimits.isEmpty, "after the end edge fits again: \(container.lineWidthLimits)")
         XCTAssertTrue(container.isSimpleRectangularTextContainer)
     }
@@ -416,7 +469,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         let textView = liveEditor(showing: chip.string, textWidth: width)
         let container = try XCTUnwrap(textView.textContainer as? EditorInlineNodeEdgeTextContainer)
         let lastLineStart = NSMaxRange(chip.text) - Self.unbreakableCharactersPerLine
-        XCTAssertEqual(narrowedLineStarts(in: textView.layoutManager), [lastLineStart], "before the split")
+        XCTAssertEqual(Self.narrowedLineStarts(in: textView.layoutManager), [lastLineStart], "before the split")
         XCTAssertEqual(container.lineWidthLimits.keys.sorted(), [lastLineStart], "before the split")
 
         let breakLocation = chip.text.location + Self.hardBreakOffsetInNodeText
@@ -440,7 +493,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
             "The split must move the line that was narrowed, or this test proves nothing. \(context)"
         )
         assertLiveEdgesAttachedWithoutOverflow(split, in: textView)
-        XCTAssertEqual(narrowedLineStarts(in: textView.layoutManager), [], context)
+        XCTAssertEqual(Self.narrowedLineStarts(in: textView.layoutManager), [], context)
         XCTAssertTrue(container.lineWidthLimits.isEmpty, "A limit outlived the line it narrowed: \(container.lineWidthLimits). \(context)")
         XCTAssertTrue(container.isSimpleRectangularTextContainer, context)
     }
@@ -465,7 +518,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
                 "The resized editor must break lines like a fresh layout. \(context)"
             )
             assertLiveEdgesAttachedWithoutOverflow(chip, in: textView)
-            XCTAssertEqual(narrowedLineStarts(in: textView.layoutManager), step.narrowed, context)
+            XCTAssertEqual(Self.narrowedLineStarts(in: textView.layoutManager), step.narrowed, context)
             XCTAssertEqual(container.lineWidthLimits.keys.sorted(), step.narrowed, context)
             XCTAssertEqual(container.isSimpleRectangularTextContainer, step.narrowed.isEmpty, context)
         }
@@ -481,13 +534,140 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
             XCTAssertTrue(container.lineWidthLimits.isEmpty, context)
             XCTAssertTrue(container.separatedLineStarts.isEmpty, context)
             XCTAssertTrue(container.isSimpleRectangularTextContainer, context)
-            XCTAssertEqual(narrowedLineStarts(in: textView.layoutManager), [], context)
+            XCTAssertEqual(Self.narrowedLineStarts(in: textView.layoutManager), [], context)
         }
         assertNeverLimited("after the first layout")
         textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: Self.unbreakableCharacter)
         assertNeverLimited("after an edit")
         setTextWidth(Self.wrappingWindowWidths[1], of: textView)
         assertNeverLimited("after a width change")
+    }
+
+    func testLiveEditorKeepsBothEdgesOnANodeGluedToPunctuation() {
+        for window in Self.gluedWindows {
+            let chip = self.chip(window.fixture, stack: .textKit)
+            for width in window.widths {
+                let textView = liveEditor(showing: chip.string, textWidth: width)
+                assertLiveEdgesAttachedWithoutOverflow(chip, in: textView)
+                XCTAssertEqual(
+                    lineRanges(in: textView.layoutManager),
+                    textKitLines(chip.string, width: width),
+                    "The editor's line fragment padding must not change where the lines break. \(window.fixture.name) at text width \(width)"
+                )
+            }
+        }
+    }
+
+    func testTwoSeparatedNodesInOneParagraphKeepOneLimitPerNarrowedLine() throws {
+        let first = chip(before: "", text: Self.lastNodeWord, after: Self.wordJoiner, edgeWidth: Self.edgeWidth, stack: .textKit)
+        let second = chip(before: "", text: Self.joinedSecondNodeText, after: Self.trailingText, edgeWidth: Self.edgeWidth, stack: .textKit)
+        let text = NSMutableAttributedString(attributedString: first.string)
+        text.append(second.string)
+        let nodes = [chip(first, movedBy: 0, in: text), chip(second, movedBy: first.string.length, in: text)]
+        let width = paragraphStartWindowWidth
+
+        let separated = textKitLayout(text, width: width, ensuringLayout: false)
+        let secondSeparatedLineStart = try withExtendedLifetime(separated.storage) { () throws -> Int in
+            let lines = lineRanges(in: separated.manager)
+            for node in nodes {
+                XCTAssertEqual(
+                    separatedEdges(of: node, in: lines),
+                    [Self.endEdgeName],
+                    "Both nodes must separate before reattaching, or this test proves nothing. \(describe(lines, in: node, stack: .textKit, width: width))"
+                )
+            }
+            return try XCTUnwrap(lines.first { NSMaxRange($0) == nodes[1].endEdge.location }).location
+        }
+
+        let layout = textKitLayout(text, width: width)
+        try withExtendedLifetime(layout.storage) {
+            let container = try XCTUnwrap(layout.manager.textContainers.first as? EditorInlineNodeEdgeTextContainer)
+            let lines = lineRanges(in: layout.manager)
+            let context = describe(lines, in: nodes[1], stack: .textKit, width: width)
+            for node in nodes {
+                XCTAssertEqual(separatedEdges(of: node, in: lines), [], context)
+            }
+            XCTAssertFalse(
+                lines.contains { $0.location == secondSeparatedLineStart },
+                "Reattaching the first node must move the second node's lines, or this test proves nothing. \(context)"
+            )
+            XCTAssertEqual(
+                container.lineWidthLimits.keys.sorted(),
+                Self.narrowedLineStarts(in: layout.manager),
+                "A limit is left where no line starts. \(context)"
+            )
+            XCTAssertTrue(container.separatedLineStarts.isEmpty)
+        }
+    }
+
+    func testLineMovedByAnEarlierReattachmentKeepsNoLimit() throws {
+        let justified = NSMutableParagraphStyle()
+        justified.alignment = .justified
+        let chip = self.chip(
+            before: Self.doubleGluedLeadingText,
+            text: Self.gluedTwoLineNodeText,
+            after: "",
+            edgeWidth: Self.edgeWidth,
+            stack: .textKit,
+            paragraphStyle: justified
+        )
+        let width = Self.gluedWindowWidths[0]
+        let lastLineStart = NSMaxRange(chip.text) - (Self.gluedTwoLineNodeText as NSString).length / 2
+
+        let separated = textKitLayout(chip.string, width: width, ensuringLayout: false)
+        withExtendedLifetime(separated.storage) {
+            let lines = lineRanges(in: separated.manager)
+            XCTAssertEqual(
+                separatedEdges(of: chip, in: lines),
+                [Self.startEdgeName, Self.endEdgeName],
+                "Both edges must separate before reattaching, or this test proves nothing. \(describe(lines, in: chip, stack: .textKit, width: width))"
+            )
+            XCTAssertTrue(
+                lines.contains { $0.location == lastLineStart },
+                "The end edge must separate from a line that the start edge's reattachment moves. \(describe(lines, in: chip, stack: .textKit, width: width))"
+            )
+        }
+
+        let layout = textKitLayout(chip.string, width: width)
+        try withExtendedLifetime(layout.storage) {
+            let container = try XCTUnwrap(layout.manager.textContainers.first as? EditorInlineNodeEdgeTextContainer)
+            let lines = lineRanges(in: layout.manager)
+            let context = describe(lines, in: chip, stack: .textKit, width: width)
+            XCTAssertEqual(separatedEdges(of: chip, in: lines), [], context)
+            XCTAssertFalse(lines.contains { $0.location == lastLineStart }, "Reattaching the start edge must move the later lines. \(context)")
+            XCTAssertEqual(
+                container.lineWidthLimits.keys.sorted(),
+                Self.narrowedLineStarts(in: layout.manager),
+                "A limit outlived the line it narrowed. \(context)"
+            )
+        }
+    }
+
+    func testLayoutManagerTracksWhetherTheTextHoldsEdges() {
+        let plain = NSAttributedString(string: Self.leadingText + Self.wrappingNodeText + Self.trailingText, attributes: [.font: font])
+        let chip = self.chip(Self.wrappingFixture, stack: .textKit)
+        let textView = liveEditor(showing: plain, textWidth: Self.wrappingWindowWidths[0])
+        let manager = textView.editorLayoutManager
+        XCTAssertFalse(manager.holdsInlineNodeEdges, "text without edges")
+
+        textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: Self.unbreakableCharacter)
+        XCTAssertFalse(manager.holdsInlineNodeEdges, "an edit without edges")
+
+        textView.textStorage.insert(chip.string, at: textView.textStorage.length)
+        XCTAssertTrue(manager.holdsInlineNodeEdges, "an edit that inserts a node")
+
+        let insertedNode = NSRange(location: textView.textStorage.length - chip.string.length, length: chip.string.length)
+        textView.textStorage.deleteCharacters(in: insertedNode)
+        XCTAssertTrue(manager.holdsInlineNodeEdges, "the flag stays set after the node is deleted")
+
+        textView.textStorage.setAttributedString(plain)
+        XCTAssertFalse(manager.holdsInlineNodeEdges, "replacing the whole text without edges")
+
+        textView.textStorage.setAttributedString(chip.string)
+        XCTAssertTrue(manager.holdsInlineNodeEdges, "replacing the whole text with a node")
+
+        let attached = textKitLayout(chip.string, width: Self.wrappingWindowWidths[0], ensuringLayout: false)
+        XCTAssertTrue(attached.manager.holdsInlineNodeEdges, "a layout manager added to text that already holds a node")
     }
 
     func testDrawingReattachesLinesLaidOutOnDemand() {
@@ -546,7 +726,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
             XCTAssertEqual(separatedParagraphs(shifted), [])
             XCTAssertTrue(container.separatedLineStarts.isEmpty)
             XCTAssertEqual(container.lineWidthLimits.keys.sorted(), shifted.map(\.startEdge.location))
-            XCTAssertEqual(narrowedLineStarts(in: layout.manager), shifted.map(\.startEdge.location))
+            XCTAssertEqual(Self.narrowedLineStarts(in: layout.manager), shifted.map(\.startEdge.location))
         }
     }
 
@@ -593,68 +773,6 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         }
     }
 
-    func testTypingLatencyWithoutNodesMatchesTheStockContainer() throws {
-        for scenario in TypingScenario.allCases {
-            var stock: [Double] = []
-            var edge: [Double] = []
-            for round in 0..<Self.latencyRounds {
-                let edgeRunsFirst = !round.isMultiple(of: 2)
-                if edgeRunsFirst { edge += try typingDurations(scenario, container: nil) }
-                stock += try typingDurations(scenario, container: stockTextContainer())
-                if !edgeRunsFirst { edge += try typingDurations(scenario, container: nil) }
-            }
-            let stockSummary = summary(of: stock)
-            let edgeSummary = summary(of: edge)
-            print("[InlineNodeEdgeWrapTests] typing latency, \(scenario.rawValue): stock container median \(Self.milliseconds(stockSummary.median)) ms p95 \(Self.milliseconds(stockSummary.p95)) ms; edge container median \(Self.milliseconds(edgeSummary.median)) ms p95 \(Self.milliseconds(edgeSummary.p95)) ms; \(stock.count) insertions each")
-            guard scenario == .engineWithoutNodes else { continue }
-            XCTAssertLessThanOrEqual(
-                edgeSummary.median,
-                stockSummary.median * (1 + Self.latencyMedianTolerance),
-                "\(scenario.rawValue) regressed: edge container median \(Self.milliseconds(edgeSummary.median)) ms against stock \(Self.milliseconds(stockSummary.median)) ms"
-            )
-        }
-    }
-
-    func testLayoutWithoutNodesCostsWhatTheStockContainerCosts() {
-        let text = NSAttributedString(
-            string: latencyDocumentParagraphs().joined(separator: Self.paragraphSeparator),
-            attributes: [.font: font]
-        )
-        let width = measuredWidth(String(repeating: Self.unbreakableCharacter, count: Self.latencyNodeCharacterCount))
-        func layOutWholeDocument(in container: NSTextContainer) -> (seconds: Double, lineCount: Int) {
-            let storage = NSTextStorage(attributedString: text)
-            let manager = EditorLayoutManager()
-            manager.addTextContainer(container)
-            let started = CACurrentMediaTime()
-            storage.addLayoutManager(manager)
-            manager.ensureLayout(for: container)
-            let seconds = CACurrentMediaTime() - started
-            return withExtendedLifetime(storage) { (seconds, lineRanges(in: manager).count) }
-        }
-        let size = CGSize(width: width, height: Self.unboundedExtent)
-        var stock: [Double] = []
-        var edge: [Double] = []
-        var lineCount = 0
-        for sample in 0..<(Self.layoutCostWarmUpCount + Self.layoutCostSampleCount) {
-            let stockLayout = layOutWholeDocument(in: NSTextContainer(size: size))
-            let edgeLayout = layOutWholeDocument(in: EditorInlineNodeEdgeTextContainer(size: size))
-            XCTAssertEqual(edgeLayout.lineCount, stockLayout.lineCount, "Text without nodes must break the same in both containers.")
-            guard sample >= Self.layoutCostWarmUpCount else { continue }
-            stock.append(stockLayout.seconds)
-            edge.append(edgeLayout.seconds)
-            lineCount = edgeLayout.lineCount
-        }
-        let stockMedian = summary(of: stock).median
-        let edgeMedian = summary(of: edge).median
-        let nanosecondsPerLine = (edgeMedian - stockMedian) / Double(lineCount) * Self.nanosecondsPerSecond
-        print("[InlineNodeEdgeWrapTests] full layout without nodes, \(lineCount) lines: stock container median \(Self.milliseconds(stockMedian)) ms; edge container median \(Self.milliseconds(edgeMedian)) ms; difference \(String(format: "%.0f", nanosecondsPerLine)) ns per line")
-        XCTAssertLessThanOrEqual(
-            edgeMedian,
-            stockMedian * (1 + Self.layoutCostMedianTolerance),
-            "Laying out text without nodes regressed: edge container median \(Self.milliseconds(edgeMedian)) ms against stock \(Self.milliseconds(stockMedian)) ms"
-        )
-    }
-
     private var font: UIFont {
         UIFont.systemFont(ofSize: Self.fontSize)
     }
@@ -675,16 +793,28 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         stack: Stack,
         paragraphStyle: NSParagraphStyle? = nil
     ) -> Chip {
+        Self.chip(before: before, text: text, after: after, edgeWidth: edgeWidth, stack: stack, font: font, paragraphStyle: paragraphStyle)
+    }
+
+    static func chip(
+        before: String,
+        text: String,
+        after: String,
+        edgeWidth: CGFloat,
+        stack: Stack,
+        font: UIFont,
+        paragraphStyle: NSParagraphStyle? = nil
+    ) -> Chip {
         var attributes: [NSAttributedString.Key: Any] = [.font: font]
         attributes[.paragraphStyle] = paragraphStyle
         let string = NSMutableAttributedString(
-            string: before + Self.startEdge + text + Self.endEdge + after,
+            string: before + startEdge + text + endEdge + after,
             attributes: attributes
         )
-        let startEdge = NSRange(location: (before as NSString).length, length: (Self.startEdge as NSString).length)
-        let textRange = NSRange(location: NSMaxRange(startEdge), length: (text as NSString).length)
-        let endEdge = NSRange(location: NSMaxRange(textRange), length: (Self.endEdge as NSString).length)
-        let edges: [(EditorInlineNodeEdge.Side, NSRange)] = [(.start, startEdge), (.end, endEdge)]
+        let startEdgeRange = NSRange(location: (before as NSString).length, length: (startEdge as NSString).length)
+        let textRange = NSRange(location: NSMaxRange(startEdgeRange), length: (text as NSString).length)
+        let endEdgeRange = NSRange(location: NSMaxRange(textRange), length: (endEdge as NSString).length)
+        let edges: [(EditorInlineNodeEdge.Side, NSRange)] = [(.start, startEdgeRange), (.end, endEdgeRange)]
         for (side, range) in edges {
             let edge = EditorInlineNodeEdge(side: side, width: edgeWidth)
             switch stack {
@@ -694,7 +824,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
                 EditorInlineNodeEdgeTypesetting.applyCoreTextAttributes(for: edge, to: string, in: range)
             }
         }
-        return Chip(string: string, startEdge: startEdge, text: textRange, endEdge: endEdge)
+        return Chip(string: string, startEdge: startEdgeRange, text: textRange, endEdge: endEdgeRange)
     }
 
     private func lines(_ chip: Chip, width: CGFloat, stack: Stack) -> [NSRange] {
@@ -753,9 +883,13 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
     }
 
     private func setTextWidth(_ width: CGFloat, of textView: EditorTextView) {
+        Self.setTextWidth(width, of: textView, height: Self.liveEditorHeight)
+    }
+
+    static func setTextWidth(_ width: CGFloat, of textView: EditorTextView, height: CGFloat) {
         let horizontalInset = textView.textContainerInset.left + textView.textContainerInset.right
             + 2 * textView.textContainer.lineFragmentPadding
-        textView.frame = CGRect(x: 0, y: 0, width: width + horizontalInset, height: Self.liveEditorHeight)
+        textView.frame = CGRect(x: 0, y: 0, width: width + horizontalInset, height: height)
         textView.layoutIfNeeded()
     }
 
@@ -764,7 +898,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         textView.layoutManager.ensureLayout(for: textView.textContainer)
     }
 
-    private func narrowedLineStarts(in manager: NSLayoutManager) -> [Int] {
+    static func narrowedLineStarts(in manager: NSLayoutManager) -> [Int] {
         guard let fullWidth = manager.textContainers.first?.size.width else { return [] }
         var lineStarts: [Int] = []
         manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) { rect, _, _, glyphRange, _ in
@@ -800,95 +934,6 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
 
     private func paragraphRange(of chip: Chip) -> NSRange {
         (chip.string.string as NSString).paragraphRange(for: NSUnionRange(chip.startEdge, chip.endEdge))
-    }
-
-    private static func milliseconds(_ seconds: Double) -> String {
-        String(format: "%.3f", seconds * millisecondsPerSecond)
-    }
-
-    private func latencyDocumentParagraphs() -> [String] {
-        (0..<Self.latencyParagraphCount).map { paragraph in
-            (0..<Self.latencyWordsPerParagraph).map { word in
-                Self.latencyWords[(paragraph + word) % Self.latencyWords.count]
-            }.joined(separator: Self.wordSeparator)
-        }
-    }
-
-    private func stockTextContainer() -> NSTextContainer {
-        NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
-    }
-
-    private func summary(of durations: [Double]) -> LatencySummary {
-        let sorted = durations.sorted()
-        return LatencySummary(median: sorted[sorted.count / 2], p95: sorted[sorted.count * 95 / 100])
-    }
-
-    private func typingDurations(_ scenario: TypingScenario, container: NSTextContainer?) throws -> [Double] {
-        let textView = EditorTextView(frame: .zero, textContainer: container)
-        let nodeText = String(repeating: Self.unbreakableCharacter, count: Self.latencyNodeCharacterCount)
-        setTextWidth(Self.edgeWidth + measuredWidth(nodeText) + Self.edgeWidth / 2, of: textView)
-        textView.frame.size.height = Self.latencyViewportHeight
-        let window = makeTestWindow(frame: textView.frame)
-        window.addSubview(textView)
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-
-        let paragraphs = latencyDocumentParagraphs()
-        var editorId: UInt64 = 0
-        defer { if editorId != 0 { destroyV2Editor(id: editorId) } }
-        var insertionOffset = (paragraphs[0] as NSString).length
-        switch scenario {
-        case .engineWithoutNodes:
-            let document: [String: Any] = [
-                "type": "doc",
-                "content": paragraphs.map { ["type": "paragraph", "content": [NativePerformanceFixtureFactory.textNode($0)]] }
-            ]
-            let json = try XCTUnwrap(String(data: JSONSerialization.data(withJSONObject: document), encoding: .utf8))
-            editorId = makeV2Editor()
-            _ = EditorV2Shadow.setJson(id: editorId, json: json)
-            textView.bindEditor(id: editorId)
-        case .textStorageWithoutNodes, .textStorageWithNodeInWindow:
-            let text = NSMutableAttributedString(string: paragraphs[0], attributes: [.font: font])
-            if scenario.hasNode {
-                text.setAttributedString(
-                    chip(before: "", text: nodeText, after: Self.trailingText, edgeWidth: Self.edgeWidth, stack: .textKit).string
-                )
-                insertionOffset = text.length
-            }
-            for paragraph in paragraphs.dropFirst() {
-                text.append(NSAttributedString(string: Self.paragraphSeparator + paragraph, attributes: [.font: font]))
-            }
-            textView.attributedText = text
-        }
-        setSelection(in: textView, utf16Range: NSRange(location: insertionOffset, length: 0))
-        textView.layoutIfNeeded()
-        CATransaction.flush()
-
-        let lengthBeforeTyping = textView.textStorage.length
-        let typed = Array(Self.latencyTypedText)
-        var durations: [Double] = []
-        for index in 0..<Self.latencyInsertionCount {
-            let character = String(typed[index % typed.count])
-            let started = CACurrentMediaTime()
-            if scenario == .engineWithoutNodes {
-                textView.insertText(character)
-            } else {
-                textView.textStorage.replaceCharacters(in: NSRange(location: insertionOffset, length: 0), with: character)
-                insertionOffset += (character as NSString).length
-            }
-            textView.layoutIfNeeded()
-            CATransaction.flush()
-            durations.append(CACurrentMediaTime() - started)
-        }
-        XCTAssertEqual(
-            textView.textStorage.length,
-            lengthBeforeTyping + Self.latencyInsertionCount,
-            "Every insertion must reach the text storage. \(scenario.rawValue)"
-        )
-        if scenario.hasNode, container == nil {
-            XCTAssertFalse(narrowedLineStarts(in: textView.layoutManager).isEmpty, "The node must stay inside its separation window while typing.")
-        }
-        return durations
     }
 
     private func assertLiveEdgesAttachedWithoutOverflow(
@@ -968,7 +1013,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
             let count = EditorInlineNodeEdgeTypesetting.lineLength(
                 max(1, CTTypesetterSuggestLineBreak(typesetter, location, Double(width))),
                 from: location,
-                keepingEndEdgesAttachedIn: text
+                keepingEdgesAttachedIn: text
             )
             lines.append(NSRange(location: location, length: count))
             location += count

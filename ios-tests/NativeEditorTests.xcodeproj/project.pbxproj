@@ -179,6 +179,7 @@
 		ABCDB7659F4A264929E5A916 /* PreparedProseLayoutTests+MeasurementAdmission.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63C66ACEC0194639E02B6F7 /* PreparedProseLayoutTests+MeasurementAdmission.swift */; };
 		AC4EC346C4C73FCADFCEB1F4 /* PreparedProseLayoutCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCF83BC143D0A11E95F2C7A2 /* PreparedProseLayoutCache.swift */; };
 		ACC8FCDE2648109755A23C63 /* NativePerformanceTests+CollectionHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802F920B07B30D2066FF980C /* NativePerformanceTests+CollectionHarness.swift */; };
+		AD42C61F2BF1E2F303939468 /* NativePerformanceTests+InlineNodeEdgeMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23D1F953D4C39A63454FC36 /* NativePerformanceTests+InlineNodeEdgeMeasurements.swift */; };
 		AF767D66F3B881A46FB4E247 /* RenderBridgeTests+ThemeAndAtoms.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF66AC6AFC3C658534E4CFE3 /* RenderBridgeTests+ThemeAndAtoms.swift */; };
 		B006A68EE115A21674C7B973 /* EditorV2Adapter+Selection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76268D57638F0BFF366EE73D /* EditorV2Adapter+Selection.swift */; };
 		B18CFFCE693C2C3693ED416C /* EditorV2AdapterTests+Transactions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E006E76CEA2FF2AB42289315 /* EditorV2AdapterTests+Transactions.swift */; };
@@ -443,6 +444,7 @@
 		9DA77794C6641D6191B1C0DC /* RenderBridgeTests+ImageOwnership.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RenderBridgeTests+ImageOwnership.swift"; sourceTree = "<group>"; };
 		A1094ECB81EF49A39F539F1F /* ToolbarImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarImageLoader.swift; sourceTree = "<group>"; };
 		A183A542FD912C410D3A2B03 /* PreparedProseMeasurementsManager.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = PreparedProseMeasurementsManager.mm; sourceTree = "<group>"; };
+		A23D1F953D4C39A63454FC36 /* NativePerformanceTests+InlineNodeEdgeMeasurements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NativePerformanceTests+InlineNodeEdgeMeasurements.swift"; sourceTree = "<group>"; };
 		A2B3AA5CD097719622F9BC2F /* NativeCodeHighlighting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCodeHighlighting.swift; sourceTree = "<group>"; };
 		A2F15949DA52A5BDF149402B /* EditorTextView+Images.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EditorTextView+Images.swift"; sourceTree = "<group>"; };
 		A53704CA28DC4C181778706D /* RichTextEditorViewTests+MentionsImagesTests+SuggestionPreflight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RichTextEditorViewTests+MentionsImagesTests+SuggestionPreflight.swift"; sourceTree = "<group>"; };
@@ -875,6 +877,7 @@
 				802F920B07B30D2066FF980C /* NativePerformanceTests+CollectionHarness.swift */,
 				83930D0587BD5B049762E2C8 /* NativePerformanceTests+EditorMeasurements.swift */,
 				136DEB5C6BBC93C2C07778BE /* NativePerformanceTests+Fixtures.swift */,
+				A23D1F953D4C39A63454FC36 /* NativePerformanceTests+InlineNodeEdgeMeasurements.swift */,
 				1FD26FC7BE428583A93E93F8 /* NativePerformanceTests+PreparedProseMeasurements.swift */,
 				45F15AFE005F23CA6452674D /* PositionBridgeTests.swift */,
 				2F0C0DD9A4FFD0F40B6F3EE2 /* PositionBridgeTests+VirtualListMarkerLookup.swift */,
@@ -1428,6 +1431,7 @@
 				ACC8FCDE2648109755A23C63 /* NativePerformanceTests+CollectionHarness.swift in Sources */,
 				0AE4DCC647E91FBB32FA3E72 /* NativePerformanceTests+EditorMeasurements.swift in Sources */,
 				75AC4E85ACF4B7A1002653E4 /* NativePerformanceTests+Fixtures.swift in Sources */,
+				AD42C61F2BF1E2F303939468 /* NativePerformanceTests+InlineNodeEdgeMeasurements.swift in Sources */,
 				9849DAC254A5D851A00ADF65 /* NativePerformanceTests+PreparedProseMeasurements.swift in Sources */,
 				3BC1ECCE070C6FE94BBFD2E7 /* NativePerformanceTests.swift in Sources */,
 				6A85D6A43C79B0CF920CA070 /* NativeSVGImageDecoder.mm in Sources */,

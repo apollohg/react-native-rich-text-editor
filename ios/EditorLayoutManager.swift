@@ -9,6 +9,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     private weak var cachedStyledBoxStorage: NSTextStorage?
     private var cachedStyledBoxDrawGroups: [StyledBoxDrawGroup]?
     private var styledBoxEditGeneration: UInt64 = 0
+    private(set) var holdsInlineNodeEdges = false
 
     override func processEditing(
         for textStorage: NSTextStorage,
@@ -20,9 +21,23 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         styledBoxEditGeneration &+= 1
         cachedStyledBoxStorage = nil
         cachedStyledBoxDrawGroups = nil
-        removeInlineNodeEdgeLineLimits(editedIn: textStorage, range: newCharRange, changeInLength: delta)
+        if holdsInlineNodeEdges {
+            removeInlineNodeEdgeLineLimits(editedIn: textStorage, range: newCharRange, changeInLength: delta)
+        }
+        let replacesWholeStorage = newCharRange.location == 0 && newCharRange.length == textStorage.length
+        if replacesWholeStorage || !holdsInlineNodeEdges {
+            holdsInlineNodeEdges = EditorInlineNodeEdgeTypesetting.containsEdge(textStorage, in: newCharRange)
+        }
         super.processEditing(for: textStorage, edited: editMask, range: newCharRange,
             changeInLength: delta, invalidatedRange: invalidatedCharRange)
+    }
+
+    override var textStorage: NSTextStorage? {
+        willSet {
+            holdsInlineNodeEdges = newValue.map {
+                EditorInlineNodeEdgeTypesetting.containsEdge($0, in: NSRange(location: 0, length: $0.length))
+            } ?? false
+        }
     }
 
     override func textContainerChangedGeometry(_ container: NSTextContainer) {
@@ -32,7 +47,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
 
     override func ensureLayout(for container: NSTextContainer) {
         super.ensureLayout(for: container)
-        let reattached = reattachInlineNodeEndEdges(
+        let reattached = reattachInlineNodeEdges(
             in: characterRange(forGlyphRange: glyphRange(for: container), actualGlyphRange: nil)
         )
         if reattached { super.ensureLayout(for: container) }
@@ -40,12 +55,12 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
 
     override func ensureLayout(forCharacterRange charRange: NSRange) {
         super.ensureLayout(forCharacterRange: charRange)
-        if reattachInlineNodeEndEdges(in: charRange) { super.ensureLayout(forCharacterRange: charRange) }
+        if reattachInlineNodeEdges(in: charRange) { super.ensureLayout(forCharacterRange: charRange) }
     }
 
     override func ensureLayout(forBoundingRect bounds: CGRect, in container: NSTextContainer) {
         super.ensureLayout(forBoundingRect: bounds, in: container)
-        let reattached = reattachInlineNodeEndEdges(
+        let reattached = reattachInlineNodeEdges(
             in: characterRange(
                 forGlyphRange: glyphRange(forBoundingRectWithoutAdditionalLayout: bounds, in: container),
                 actualGlyphRange: nil
@@ -55,7 +70,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
-        reattachInlineNodeEndEdges(in: characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil))
+        reattachInlineNodeEdges(in: characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil))
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
     }
 
@@ -112,7 +127,8 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     private func inlineNodeEdge(at charIndex: Int, in storage: NSTextStorage) -> EditorInlineNodeEdge? {
-        storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeEdge
+        guard holdsInlineNodeEdges else { return nil }
+        return storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeEdge
     }
 
     private func singleGlyphRunRange(at charIndex: Int, in storage: NSTextStorage) -> NSRange? {
@@ -132,7 +148,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<CGRect>, lineFragmentUsedRect: UnsafeMutablePointer<CGRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
         guard let storage = textStorage, storage.length > 0 else { return false }
         let characters = characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
-        limitLineSeparatedFromEndEdge(characters, fragmentWidth: lineFragmentRect.pointee.width, in: textContainer)
+        if holdsInlineNodeEdges { markLineSeparatedFromInlineNodeEdge(characters, in: textContainer) }
         let repairsEmptyLine = lineFragmentUsedRect.pointee.isEmpty
             && (storage.string as NSString).substring(with: characters).trimmingCharacters(in: .newlines)
                 == String(EditorTextView.emptyBlockPlaceholderScalar)
