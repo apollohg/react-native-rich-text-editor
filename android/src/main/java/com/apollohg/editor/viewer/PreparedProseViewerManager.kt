@@ -259,6 +259,10 @@ internal class PreparedProseViewerManager(
         view.mentionInteractionsEnabled = value
     }
 
+    override fun setInlineNodeInteractionsEnabled(view: PreparedProseDrawingView, value: Boolean) {
+        view.inlineNodeInteractionsEnabled = value
+    }
+
     override fun setFontEnvironmentRevision(view: PreparedProseDrawingView, value: Int) =
         update(view) { fontEnvironmentRevision = value.coerceAtLeast(0).toLong() }
 

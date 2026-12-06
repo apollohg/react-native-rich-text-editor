@@ -254,6 +254,7 @@ internal class PreparedProseDrawingView @JvmOverloads constructor(
             invalidateTableAccessibility()
             announceAccessibilitySubtreeChanged()
         }
+    var inlineNodeInteractionsEnabled: Boolean = false
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var pendingTap: PendingTap? = null
