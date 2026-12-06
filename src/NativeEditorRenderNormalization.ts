@@ -107,6 +107,25 @@ function validLeafRenderElement(value: unknown): value is RenderElement {
                 nativeEditorV2U32(value.docPos) != null &&
                 (value.attrs === undefined || isPlainRecord(value.attrs))
             );
+        case 'inlineNodeStart':
+            return (
+                hasOnlyOwnKeys(value, [
+                    'type',
+                    'nodeType',
+                    'docPos',
+                    'attrs',
+                    'text',
+                ]) &&
+                typeof value.nodeType === 'string' &&
+                nativeEditorV2U32(value.docPos) != null &&
+                (value.attrs === undefined || isPlainRecord(value.attrs)) &&
+                typeof value.text === 'string'
+            );
+        case 'inlineNodeEnd':
+            return (
+                hasExactOwnKeys(value, ['type', 'text']) &&
+                typeof value.text === 'string'
+            );
         case 'voidBlock':
             return (
                 hasOnlyOwnKeys(value, [

@@ -415,6 +415,8 @@ export const RENDER_ELEMENT_TYPES = new Set<RenderElement['type']>([
     'voidBlock',
     'opaqueInlineAtom',
     'opaqueBlockAtom',
+    'inlineNodeStart',
+    'inlineNodeEnd',
 ]);
 
 export function hasExactOwnKeys(
