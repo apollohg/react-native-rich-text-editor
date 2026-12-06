@@ -281,7 +281,7 @@ validate_archive_architectures() {
   local extracted_objects_dir
   local load_commands
   local architecture_nm_output architecture_nm_errors architecture_nm_status unexpected_nm_lines
-  local uniffi_symbol_pattern foreign_symbol
+  local uniffi_symbol_pattern foreign_symbol shared_personality
   uniffi_symbol_pattern="^_($(IFS='|'; printf '%s' "${UNIFFI_SYMBOL_PREFIXES[*]}"))"
 
   [[ -s "$archive_path" ]] || fail "$label archive is missing or empty"
@@ -360,8 +360,10 @@ validate_archive_architectures() {
       [[ -z "$unexpected_nm_lines" ]] || fail "$label $architecture archive symbols cannot be read: $unexpected_nm_lines"
     fi
     validate_symbol_text "$label $architecture archive" "$architecture_nm_output"
-    foreign_symbol="$(printf '%s\n' "$architecture_nm_output" | awk 'NF == 3 { print $3 }' | grep -Ev "$uniffi_symbol_pattern" | head -n 1 || true)"
+    foreign_symbol="$(printf '%s\n' "$architecture_nm_output" | awk 'NF == 3 { print $3 }' | grep -Ev "$uniffi_symbol_pattern" | grep -Fxv "_$RUST_PERSONALITY_SYMBOL" | head -n 1 || true)"
     [[ -z "$foreign_symbol" ]] || fail "$label $architecture archive exports a symbol outside the UniFFI ABI: $foreign_symbol"
+    shared_personality="$(nm -gUm "$thin_archive" 2>/dev/null | grep -E "weak external _$RUST_PERSONALITY_SYMBOL\$" || true)"
+    [[ -n "$shared_personality" ]] || fail "$label $architecture archive must export _$RUST_PERSONALITY_SYMBOL as a weak definition, so an app that links another Rust library keeps a single Rust personality routine"
   done
 }
 

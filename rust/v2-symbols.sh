@@ -58,3 +58,5 @@ UNIFFI_SYMBOL_PREFIXES=(
     uniffi_editor_core_
     ffi_editor_core_
 )
+
+RUST_PERSONALITY_SYMBOL=rust_eh_personality

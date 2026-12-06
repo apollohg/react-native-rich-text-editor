@@ -5,6 +5,7 @@ set -euo pipefail
 repo_root="$(
   cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P
 )"
+source "$repo_root/rust/v2-symbols.sh"
 validator="$repo_root/scripts/validate-packed-package.sh"
 fixture_root="$(mktemp -d "${TMPDIR:-/tmp}/native-editor-xcframework fixtures.XXXXXX")"
 trap 'rm -rf "$fixture_root"' EXIT
@@ -177,6 +178,17 @@ cp -R "$repo_root/ios/EditorCore.xcframework" "$foreign_export_fixture"
 cp "$fixture_root/unrelated.o" "$fixture_root/foreign-exported-symbol.o"
 ar -qS "$foreign_export_fixture/ios-arm64/libeditor_core.a" "$fixture_root/foreign-exported-symbol.o"
 assert_rejected "$foreign_export_fixture" "an archive exporting a symbol outside the UniFFI ABI"
+
+private_personality_fixture="$fixture_root/private personality.xcframework"
+cp -R "$repo_root/ios/EditorCore.xcframework" "$private_personality_fixture"
+mkdir "$fixture_root/private-personality-objects"
+(cd "$fixture_root/private-personality-objects" && ar -x "$private_personality_fixture/ios-arm64/libeditor_core.a")
+printf '_%s\n' "$RUST_PERSONALITY_SYMBOL" > "$fixture_root/private-symbols.txt"
+nmedit -R "$fixture_root/private-symbols.txt" \
+  -o "$fixture_root/private-personality-editor-core.o" "$fixture_root/private-personality-objects/editor_core.o"
+rm "$private_personality_fixture/ios-arm64/libeditor_core.a"
+ar -qcS "$private_personality_fixture/ios-arm64/libeditor_core.a" "$fixture_root/private-personality-editor-core.o"
+assert_rejected "$private_personality_fixture" "an archive that keeps its Rust personality routine private"
 
 mixed_symbol_fixture="$fixture_root/mixed per-architecture symbols.xcframework"
 cp -R "$repo_root/ios/EditorCore.xcframework" "$mixed_symbol_fixture"
