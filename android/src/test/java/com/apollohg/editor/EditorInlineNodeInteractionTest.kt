@@ -60,6 +60,10 @@ private const val HANDLE_UP_MS = 100L
 private const val HANDLE_HOTSPOT_DIVISOR = 4f
 private const val HALF = 2f
 private const val TEXT_BEFORE_CURSOR_LENGTH = 100
+private const val PINNED_PRESS_ACTION_LIMIT = 32
+private const val MANY_NODES_LABEL_PREFIX = "n"
+private const val DIGIT_INPUT_FILTER = "[0-9]"
+private const val ALLOWED_DIGIT = "1"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -580,11 +584,17 @@ internal class EditorInlineNodeInteractionTest {
             idle()
 
             val context = "${describe(editText)} document=${fixture.adapter.documentJson()} " +
-                "trace=${editText.imeTraceSnapshotForTesting()}"
+                "engine=${engineSelection(fixture)} trace=${editText.imeTraceSnapshotForTesting()}"
             assertEquals(context, documentBefore, fixture.adapter.documentJson())
             assertEquals(context, renderedText, editText.text.toString())
             assertEquals(context, editText.authorizedTextForTesting(), editText.text.toString())
             assertEquals(context, nodeStart..nodeEnd - 1, nodeRange(editText))
+            assertEquals(context, 0 to 0, editText.selectionStart to editText.selectionEnd)
+            assertEquals(
+                context,
+                FIRST_TEXT_POSITION to FIRST_TEXT_POSITION,
+                engineSelection(fixture)
+            )
         }
     }
 
@@ -727,6 +737,55 @@ internal class EditorInlineNodeInteractionTest {
             assertEquals(context, documentBefore, fixture.adapter.documentJson())
             assertEquals(context, renderedText, active.text.toString())
             assertEquals(context, nodeStart..nodeEnd - 1, nodeRange(active))
+        }
+    }
+
+    @Test
+    fun `select all over more nodes than the action pool offers the first nodes in order`() {
+        val nodeLabels = (0..PINNED_PRESS_ACTION_LIMIT).map { "$MANY_NODES_LABEL_PREFIX$it" }
+        withFixture(documentJson = manyNodesDocument(nodeLabels)) { fixture ->
+            val editText = fixture.editText
+            fixture.view.setInlineNodePressEnabled(true)
+            assertEquals(PINNED_PRESS_ACTION_LIMIT, INLINE_NODE_PRESS_ACTION_LIMIT)
+            editText.setSelection(0, editText.text.length)
+
+            val actions = accessibilityNodeInfo(editText).actionList
+                .filter { it.label?.toString() in nodeLabels }
+            val context = "actions=${actions.map { it.id to it.label }} ${describe(editText)}"
+            assertEquals(
+                context,
+                nodeLabels.take(PINNED_PRESS_ACTION_LIMIT),
+                actions.map { it.label.toString() }
+            )
+            assertEquals(context, actions.size, actions.map { it.id }.toSet().size)
+
+            assertTrue(context, editText.performAccessibilityAction(actions.last().id, null))
+            idle()
+
+            assertEquals(context, 1, fixture.presses.size)
+            assertEquals(
+                context,
+                nodeLabels[PINNED_PRESS_ACTION_LIMIT - 1],
+                fixture.presses.single()["text"]
+            )
+        }
+    }
+
+    @Test
+    fun `adapter drops a not applicable replacement but returns a filtered no-op`() {
+        withFixture(configJson = filteredTagConfig()) { fixture ->
+            val adapter = fixture.adapter
+            val documentBefore = adapter.documentJson()
+
+            val filteredNoOp = adapter.replaceTextRange(0, 1, REPLACEMENT_TEXT)
+            val noOpContext = "update=$filteredNoOp document=${adapter.documentJson()}"
+            assertNotNull(noOpContext, filteredNoOp)
+            assertEquals(noOpContext, documentBefore, adapter.documentJson())
+
+            val cutsNode = adapter.replaceTextRange(1, nodeTextStart, ALLOWED_DIGIT)
+            val cutContext = "update=$cutsNode document=${adapter.documentJson()}"
+            assertNull(cutContext, cutsNode)
+            assertEquals(cutContext, documentBefore, adapter.documentJson())
         }
     }
 
@@ -982,6 +1041,29 @@ internal class EditorInlineNodeInteractionTest {
                 .put("marks", JSONArray().put(JSONObject().put("name", "bold")))
         )
         .toString()
+
+    private fun filteredTagConfig(): String = JSONObject(tagConfig())
+        .put("policy", JSONObject().put("inputFilter", DIGIT_INPUT_FILTER))
+        .toString()
+
+    private fun manyNodesDocument(nodeLabels: List<String>): String {
+        val content = JSONArray()
+        nodeLabels.forEach { label ->
+            content.put(textNode(TEXT_BEFORE_NODE)).put(
+                JSONObject()
+                    .put("type", TAG_NODE_TYPE)
+                    .put("attrs", JSONObject().put("id", TAG_ID))
+                    .put("content", JSONArray().put(textNode(label)))
+            )
+        }
+        return JSONObject()
+            .put("type", "doc")
+            .put(
+                "content",
+                JSONArray().put(JSONObject().put("type", "paragraph").put("content", content))
+            )
+            .toString()
+    }
 
     private fun tableConfig(): String = JSONObject(MOUNTED_TABLE_EDITOR_CONFIG).also { config ->
         config.getJSONObject("schema").getJSONArray("nodes").put(tagNode())
