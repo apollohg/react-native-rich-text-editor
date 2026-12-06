@@ -789,6 +789,7 @@ fn existing_text_admission_certificate_matches_legacy_compiler_and_commit() {
         &current.rendered_text,
         &current.position_map,
         &current.document,
+        crate::position::InlineNodeExit::Nearest,
     )
     .unwrap();
     let validated = proof

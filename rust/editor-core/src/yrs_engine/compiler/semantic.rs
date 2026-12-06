@@ -158,6 +158,7 @@ pub(super) fn compile_transaction_impl(
                 rendered_text,
                 base_position_map,
                 context.document,
+                crate::position::InlineNodeExit::Nearest,
             )
             .map(|position| (position, head.affinity))
         }

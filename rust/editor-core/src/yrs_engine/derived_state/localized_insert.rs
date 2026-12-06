@@ -63,17 +63,24 @@ impl DerivedStateCache {
             }
             _ => return None,
         };
-        let resolve = |point: yrs_engine::RevisionedPosition| {
+        let resolve = |point: yrs_engine::RevisionedPosition, exit| {
             yrs_engine::editor_offset_to_doc_pos(
                 point.offset,
                 point.kind,
                 &self.rendered_text,
                 &self.position_map,
                 &self.document,
+                exit,
             )
         };
-        let from = resolve(at)?;
-        let to = resolve(end)?;
+        let (from_exit, to_exit) = yrs_engine::position::inline_node_exits(
+            at,
+            end,
+            &self.rendered_text,
+            &self.position_map,
+        );
+        let from = resolve(at, from_exit)?;
+        let to = resolve(end, to_exit)?;
         if from > to {
             return None;
         }

@@ -1,6 +1,6 @@
 use crate::model::{Document, Node};
 use crate::position::update::UpdateMode;
-use crate::position::PositionMap;
+use crate::position::{InlineNodeExit, PositionMap};
 use crate::schema::Schema;
 use crate::selection::Selection;
 use crate::tables::admission::ProjectionFailure;
@@ -12,7 +12,9 @@ use crate::tables::selection::{
 };
 use crate::transform::StepMap;
 use crate::yrs_engine;
-use crate::yrs_engine::compiler::positions::{map_position, resolve_position};
+use crate::yrs_engine::compiler::positions::{
+    map_position, resolve_position, resolve_position_exiting,
+};
 use crate::yrs_engine::compiler::{
     base_position_map, base_rendered_text, CachedCompilationView, CompilationContext, SelectionPlan,
 };
@@ -43,29 +45,33 @@ pub(super) fn planned_relative_selection<T: yrs::ReadTxn>(
         owned_map = base_position_map(context.document, context.schema);
         (owned_rendered.as_str(), &owned_map, None)
     };
-    let relative_point = |field: &'static str, point: yrs_engine::RevisionedPosition| {
-        yrs_engine::revisioned_position_to_relative_point(
-            txn,
-            fragment,
-            point,
-            rendered,
-            map,
-            context.document,
-            context.schema,
-            block_branch_index,
-        )
-        .ok_or_else(|| {
-            OperationError::selection_position_invalid(
-                transaction.request_id,
-                field,
-                "selection cannot be represented with the requested Yrs affinity",
+    let relative_point =
+        |field: &'static str, point: yrs_engine::RevisionedPosition, exit: InlineNodeExit| {
+            yrs_engine::revisioned_position_to_relative_point(
+                txn,
+                fragment,
+                point,
+                rendered,
+                map,
+                context.document,
+                context.schema,
+                block_branch_index,
+                exit,
             )
-        })
-    };
+            .ok_or_else(|| {
+                OperationError::selection_position_invalid(
+                    transaction.request_id,
+                    field,
+                    "selection cannot be represented with the requested Yrs affinity",
+                )
+            })
+        };
     let text = |anchor, head| {
+        let (anchor_exit, head_exit) =
+            yrs_engine::position::inline_node_exits(anchor, head, rendered, map);
         Ok(yrs_engine::RelativeSelection::Text {
-            anchor: relative_point("selection.anchor", anchor)?,
-            head: relative_point("selection.head", head)?,
+            anchor: relative_point("selection.anchor", anchor, anchor_exit)?,
+            head: relative_point("selection.head", head, head_exit)?,
         })
     };
     let relative = match selection {
@@ -154,6 +160,7 @@ pub(crate) fn resolve_cell_opening(
                 rendered_text,
                 position_map,
                 document,
+                InlineNodeExit::Nearest,
             )
             .ok_or_else(|| {
                 OperationError::selection_position_invalid(
@@ -255,34 +262,44 @@ pub(super) fn selection_plan(
             .map(|selection| selection.normalized(preview, preview_map)),
         SelectionIntent::Set(input) => Some(
             match input {
-                yrs_engine::SelectionInput::Text { anchor, head } => Selection::text(
-                    map_position(
-                        composed_map,
-                        resolve_position(
-                            request_id,
-                            None,
-                            "selection.anchor",
-                            *anchor,
-                            rendered_text,
-                            base_position_map,
-                            context.document,
-                        )?,
-                        anchor.affinity,
-                    ),
-                    map_position(
-                        composed_map,
-                        resolve_position(
-                            request_id,
-                            None,
-                            "selection.head",
-                            *head,
-                            rendered_text,
-                            base_position_map,
-                            context.document,
-                        )?,
-                        head.affinity,
-                    ),
-                ),
+                yrs_engine::SelectionInput::Text { anchor, head } => {
+                    let (anchor_exit, head_exit) = yrs_engine::position::inline_node_exits(
+                        *anchor,
+                        *head,
+                        rendered_text,
+                        base_position_map,
+                    );
+                    Selection::text(
+                        map_position(
+                            composed_map,
+                            resolve_position_exiting(
+                                request_id,
+                                None,
+                                "selection.anchor",
+                                *anchor,
+                                rendered_text,
+                                base_position_map,
+                                context.document,
+                                anchor_exit,
+                            )?,
+                            anchor.affinity,
+                        ),
+                        map_position(
+                            composed_map,
+                            resolve_position_exiting(
+                                request_id,
+                                None,
+                                "selection.head",
+                                *head,
+                                rendered_text,
+                                base_position_map,
+                                context.document,
+                                head_exit,
+                            )?,
+                            head.affinity,
+                        ),
+                    )
+                }
                 yrs_engine::SelectionInput::Node { at } => Selection::node(map_position(
                     composed_map,
                     resolve_node_opening(

@@ -341,10 +341,12 @@ fn render_element_doc_pos(element: &RenderElement) -> Option<u32> {
         RenderElement::VoidInline { doc_pos, .. }
         | RenderElement::VoidBlock { doc_pos, .. }
         | RenderElement::OpaqueInlineAtom { doc_pos, .. }
-        | RenderElement::OpaqueBlockAtom { doc_pos, .. } => Some(*doc_pos),
+        | RenderElement::OpaqueBlockAtom { doc_pos, .. }
+        | RenderElement::InlineNodeStart { doc_pos, .. } => Some(*doc_pos),
         RenderElement::TextRun { .. }
         | RenderElement::BlockStart { .. }
-        | RenderElement::BlockEnd => None,
+        | RenderElement::BlockEnd
+        | RenderElement::InlineNodeEnd => None,
     }
 }
 
@@ -365,13 +367,17 @@ fn set_render_element_doc_pos(element: &mut RenderElement, doc_pos: u32) -> bool
         }
         | RenderElement::OpaqueBlockAtom {
             doc_pos: current, ..
+        }
+        | RenderElement::InlineNodeStart {
+            doc_pos: current, ..
         } => {
             *current = doc_pos;
             true
         }
         RenderElement::TextRun { .. }
         | RenderElement::BlockStart { .. }
-        | RenderElement::BlockEnd => false,
+        | RenderElement::BlockEnd
+        | RenderElement::InlineNodeEnd => false,
     }
 }
 

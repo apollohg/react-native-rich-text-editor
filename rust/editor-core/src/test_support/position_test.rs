@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::model::{Document, Fragment, Node};
 use crate::position::build::BLOCK_BREAK_SCALARS;
 use crate::position::update::UpdateMode;
-use crate::position::PositionMap;
+use crate::position::{InlineNodeExit, PositionMap};
 use crate::render::{list_marker_string, task_list_marker_string, RenderElement};
 use crate::schema::presets::tiptap_schema;
 use crate::schema::Schema;

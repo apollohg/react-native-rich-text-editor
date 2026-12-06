@@ -211,8 +211,10 @@ fn map_scalar_selection(
     scalar_anchor: u32,
     scalar_head: u32,
 ) -> Selection {
-    let doc_anchor = position_map.scalar_to_doc(scalar_anchor, document);
-    let doc_head = position_map.scalar_to_doc(scalar_head, document);
+    let (anchor_exit, head_exit) =
+        crate::position::InlineNodeExit::for_endpoints(scalar_anchor, scalar_head);
+    let doc_anchor = position_map.scalar_to_doc_exiting(scalar_anchor, document, anchor_exit);
+    let doc_head = position_map.scalar_to_doc_exiting(scalar_head, document, head_exit);
     if doc_anchor == doc_head {
         Selection::cursor(doc_anchor)
     } else {
@@ -720,17 +722,7 @@ fn serialize_render_element(
                 "docPos": *doc_pos,
             });
             if !attrs.is_empty() {
-                obj["attrs"] = serde_json::Value::Object(
-                    attrs
-                        .iter()
-                        .map(|(key, value)| {
-                            (
-                                key.clone(),
-                                crate::boundary::clone_json_value_stack_safe(value),
-                            )
-                        })
-                        .collect(),
-                );
+                obj["attrs"] = render_attrs_json(attrs);
             }
             obj
         }
@@ -745,17 +737,7 @@ fn serialize_render_element(
                 "docPos": *doc_pos,
             });
             if !attrs.is_empty() {
-                obj["attrs"] = serde_json::Value::Object(
-                    attrs
-                        .iter()
-                        .map(|(key, value)| {
-                            (
-                                key.clone(),
-                                crate::boundary::clone_json_value_stack_safe(value),
-                            )
-                        })
-                        .collect(),
-                );
+                obj["attrs"] = render_attrs_json(attrs);
             }
             if let Some(atom_id) = source_ids.atom_id(*doc_pos) {
                 obj["atomId"] = Value::String(atom_id.to_owned());
@@ -776,30 +758,10 @@ fn serialize_render_element(
                 "docPos": *doc_pos,
             });
             if !attrs.is_empty() {
-                obj["attrs"] = serde_json::Value::Object(
-                    attrs
-                        .iter()
-                        .map(|(key, value)| {
-                            (
-                                key.clone(),
-                                crate::boundary::clone_json_value_stack_safe(value),
-                            )
-                        })
-                        .collect(),
-                );
+                obj["attrs"] = render_attrs_json(attrs);
             }
             if let Some(mention_theme) = mention_theme {
-                obj["mentionTheme"] = serde_json::Value::Object(
-                    mention_theme
-                        .iter()
-                        .map(|(key, value)| {
-                            (
-                                key.clone(),
-                                crate::boundary::clone_json_value_stack_safe(value),
-                            )
-                        })
-                        .collect(),
-                );
+                obj["mentionTheme"] = render_attrs_json(mention_theme);
             }
             obj
         }
@@ -816,17 +778,7 @@ fn serialize_render_element(
                 "docPos": *doc_pos,
             });
             if !attrs.is_empty() {
-                obj["attrs"] = serde_json::Value::Object(
-                    attrs
-                        .iter()
-                        .map(|(key, value)| {
-                            (
-                                key.clone(),
-                                crate::boundary::clone_json_value_stack_safe(value),
-                            )
-                        })
-                        .collect(),
-                );
+                obj["attrs"] = render_attrs_json(attrs);
             }
             obj
         }
@@ -873,7 +825,43 @@ fn serialize_render_element(
         crate::render::RenderElement::BlockEnd => {
             serde_json::json!({"type": "blockEnd"})
         }
+        crate::render::RenderElement::InlineNodeStart {
+            node_type,
+            doc_pos,
+            attrs,
+        } => {
+            let mut obj = serde_json::json!({
+                "type": "inlineNodeStart",
+                "nodeType": node_type,
+                "docPos": *doc_pos,
+                "text": crate::render::INLINE_NODE_START_EDGE,
+            });
+            if !attrs.is_empty() {
+                obj["attrs"] = render_attrs_json(attrs);
+            }
+            obj
+        }
+        crate::render::RenderElement::InlineNodeEnd => {
+            serde_json::json!({
+                "type": "inlineNodeEnd",
+                "text": crate::render::INLINE_NODE_END_EDGE,
+            })
+        }
     })
+}
+
+fn render_attrs_json(attrs: &std::collections::HashMap<String, Value>) -> Value {
+    Value::Object(
+        attrs
+            .iter()
+            .map(|(key, value)| {
+                (
+                    key.clone(),
+                    crate::boundary::clone_json_value_stack_safe(value),
+                )
+            })
+            .collect(),
+    )
 }
 
 fn serialize_render_mark(mark: &crate::render::RenderMark) -> serde_json::Value {

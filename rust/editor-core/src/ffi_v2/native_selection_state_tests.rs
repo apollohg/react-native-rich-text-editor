@@ -605,6 +605,7 @@ fn selection_points_planned_through_the_block_index_match_the_fragment_walk() {
                                     model,
                                     engine.schema(),
                                     index,
+                                    crate::position::InlineNodeExit::Nearest,
                                 )
                             };
                             let walked = resolve(None);

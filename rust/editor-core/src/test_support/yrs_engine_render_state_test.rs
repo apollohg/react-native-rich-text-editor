@@ -114,6 +114,10 @@ fn rendered_text(document: &Document, schema: &Schema) -> String {
                 ));
             }
             RenderElement::BlockEnd => {}
+            RenderElement::InlineNodeStart { .. } => {
+                text.push_str(crate::render::INLINE_NODE_START_EDGE)
+            }
+            RenderElement::InlineNodeEnd => text.push_str(crate::render::INLINE_NODE_END_EDGE),
         }
     }
     text

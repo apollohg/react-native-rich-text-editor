@@ -20,7 +20,15 @@ fn edit(
     slot: usize,
     text: &str,
 ) -> (LocalizedTextblockEditAdmission, Vec<u32>, DerivedStateCache) {
-    let schema = tiptap_schema();
+    edit_in_schema(state, slot, text, &tiptap_schema())
+}
+
+fn edit_in_schema(
+    state: &DerivedStateCache,
+    slot: usize,
+    text: &str,
+    schema: &Schema,
+) -> (LocalizedTextblockEditAdmission, Vec<u32>, DerivedStateCache) {
     let leaf = state
         .localized_text_index
         .as_ref()
@@ -32,7 +40,7 @@ fn edit(
             leaf.doc_end,
             text,
             &[],
-            &schema,
+            schema,
             &ResourceLimits::default(),
             None,
             0,
@@ -51,7 +59,7 @@ fn edit(
             text: text.into(),
             marks: Vec::new(),
         },
-        &schema,
+        schema,
     )
     .unwrap();
     let artifact = state
@@ -59,7 +67,7 @@ fn edit(
         .schema_context()
         .derive(&preview)
         .unwrap();
-    let next = initialize_test_document(&schema, artifact.to_json_value()).unwrap();
+    let next = initialize_test_document(schema, artifact.to_json_value()).unwrap();
     (admission, path.to_vec(), next)
 }
 
@@ -291,5 +299,28 @@ fn reused_overlay_rejects_cumulative_suffix_overflow_without_mutating_source() {
             "second delta overflows at {field}"
         );
         assert_eq!(next.localized_text_index, original);
+    }
+}
+
+#[test]
+fn carried_leaves_beside_an_inline_content_node_match_a_fresh_index() {
+    use crate::test_support::inline_node_schema::{inline_tag_schema, tag_doc_json};
+
+    let schema = inline_tag_schema();
+    let state = initialize_test_document(&schema, tag_doc_json()).unwrap();
+    let index = state
+        .localized_text_index
+        .as_ref()
+        .expect("a document holding an inline content node keeps its text leaf index");
+    let budget = index.promotion_transient_budget_for_test().unwrap();
+    for slot in 0..index.leaf_count() {
+        let (admission, path, next) = edit_in_schema(&state, slot, "z", &schema);
+        let promoted = carry(&state, &admission, &path, &next, budget)
+            .unwrap_or_else(|| panic!("leaf {slot} beside the node must carry"));
+        assert_eq!(
+            promoted.leaves(),
+            next.localized_text_index.as_ref().unwrap().leaves(),
+            "carried leaf {slot} must equal the fresh index"
+        );
     }
 }

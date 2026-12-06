@@ -141,7 +141,9 @@ fn is_image_atom(element: &RenderElement) -> bool {
         RenderElement::Table { .. }
         | RenderElement::TextRun { .. }
         | RenderElement::BlockStart { .. }
-        | RenderElement::BlockEnd => return false,
+        | RenderElement::BlockEnd
+        | RenderElement::InlineNodeStart { .. }
+        | RenderElement::InlineNodeEnd => return false,
     };
 
     is_image_node_identity(node_type, attrs)
@@ -320,6 +322,14 @@ pub(crate) fn viewer_leaf_element(
             is_container,
         },
         RenderElement::BlockEnd => FfiViewerElement::BlockEnd,
+        RenderElement::InlineNodeStart { .. } => FfiViewerElement::TextRun {
+            text: crate::render::INLINE_NODE_START_EDGE.to_owned(),
+            marks: Vec::new(),
+        },
+        RenderElement::InlineNodeEnd => FfiViewerElement::TextRun {
+            text: crate::render::INLINE_NODE_END_EDGE.to_owned(),
+            marks: Vec::new(),
+        },
     }
 }
 

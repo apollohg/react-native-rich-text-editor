@@ -4,6 +4,9 @@ use crate::model::{Document, Fragment, Node};
 use crate::position::PositionMap;
 use crate::schema::presets::tiptap_schema;
 use crate::selection::Selection;
+use crate::test_support::inline_node_schema::{
+    inline_tag_document, inline_tag_schema, tag_doc_json,
+};
 use crate::transform::{Step, StepMap, Transaction};
 
 // Helper builders (matching conventions from other test files)
@@ -636,4 +639,29 @@ fn test_selection_clone() {
     let sel = Selection::text(2, 8);
     let cloned = sel.clone();
     assert_eq!(sel, cloned, "cloned selection should equal the original");
+}
+
+#[test]
+fn document_selection_inside_an_inline_content_node_moves_out_by_direction() {
+    let schema = inline_tag_schema();
+    let document = inline_tag_document(&tag_doc_json(), &schema);
+    let map = PositionMap::build(&document, &schema);
+    for (selection, expected) in [
+        (Selection::text(4, 5), Selection::text(3, 7)),
+        (Selection::text(5, 4), Selection::text(7, 3)),
+        (Selection::text(2, 5), Selection::text(2, 7)),
+        (Selection::text(6, 8), Selection::text(3, 8)),
+        (Selection::cursor(4), Selection::cursor(3)),
+        (Selection::cursor(5), Selection::cursor(7)),
+        (Selection::cursor(6), Selection::cursor(7)),
+        (Selection::text(3, 7), Selection::text(3, 7)),
+        (Selection::cursor(3), Selection::cursor(3)),
+        (Selection::cursor(7), Selection::cursor(7)),
+    ] {
+        assert_eq!(
+            selection.clone().normalized(&document, &map),
+            expected,
+            "normalizing {selection:?}"
+        );
+    }
 }

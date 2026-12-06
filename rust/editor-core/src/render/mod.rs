@@ -9,6 +9,11 @@ use generate::GenerateError;
 
 pub const DEFAULT_ORDERED_LIST_START: u32 = 1;
 
+pub(crate) const INLINE_NODE_START_EDGE: &str = "\u{FFFC}\u{2060}";
+pub(crate) const INLINE_NODE_END_EDGE: &str = "\u{2060}\u{FFFC}";
+const HARD_BREAK_SCALAR_LEN: u32 = 1;
+pub(crate) const INLINE_NODE_TOKEN_SIZE: u32 = 1;
+
 pub(crate) fn ordered_list_start(node: &Node) -> Result<u32, GenerateError> {
     match node.attrs().get("start") {
         None | Some(serde_json::Value::Null) => Ok(DEFAULT_ORDERED_LIST_START),
@@ -115,6 +120,12 @@ pub enum RenderElement {
     },
     /// End of a block-level container.
     BlockEnd,
+    InlineNodeStart {
+        node_type: String,
+        doc_pos: u32,
+        attrs: Box<std::collections::HashMap<String, serde_json::Value>>,
+    },
+    InlineNodeEnd,
 }
 
 impl Clone for RenderElement {
@@ -188,6 +199,16 @@ impl Clone for RenderElement {
                 is_container: *is_container,
             },
             Self::BlockEnd => Self::BlockEnd,
+            Self::InlineNodeStart {
+                node_type,
+                doc_pos,
+                attrs,
+            } => Self::InlineNodeStart {
+                node_type: node_type.clone(),
+                doc_pos: *doc_pos,
+                attrs: Box::new(crate::boundary::clone_json_object_stack_safe(attrs)),
+            },
+            Self::InlineNodeEnd => Self::InlineNodeEnd,
         }
     }
 }
@@ -198,7 +219,9 @@ impl RenderElement {
             // The final cell owner drains its payloads on the guarded drop stack.
             Self::Table { .. } => {}
             Self::TextRun { marks, .. } => marks.clear(),
-            Self::VoidInline { attrs, .. } | Self::VoidBlock { attrs, .. } => {
+            Self::VoidInline { attrs, .. }
+            | Self::VoidBlock { attrs, .. }
+            | Self::InlineNodeStart { attrs, .. } => {
                 crate::boundary::drop_json_object_values_stack_safe(attrs);
             }
             Self::OpaqueInlineAtom {
@@ -214,7 +237,7 @@ impl RenderElement {
             Self::OpaqueBlockAtom { attrs, .. } => {
                 crate::boundary::drop_json_object_values_stack_safe(attrs)
             }
-            Self::BlockStart { .. } | Self::BlockEnd => {}
+            Self::BlockStart { .. } | Self::BlockEnd | Self::InlineNodeEnd => {}
         }
     }
 }
@@ -315,6 +338,8 @@ impl RenderedTextBuilder {
                     .push_str(&opaque_atom_visible_string(node_type, label));
             }
             RenderElement::BlockEnd => {}
+            RenderElement::InlineNodeStart { .. } => self.text.push_str(INLINE_NODE_START_EDGE),
+            RenderElement::InlineNodeEnd => self.text.push_str(INLINE_NODE_END_EDGE),
         }
     }
 
@@ -531,6 +556,124 @@ pub fn inline_node_visible_scalar_len(
             .chars()
             .count() as u32
     }
+}
+
+pub(crate) trait InlineNodeRoles {
+    fn is_hard_break(&self, node_type: &str) -> bool;
+    fn is_inline_content_node(&self, node_type: &str) -> bool;
+}
+
+impl InlineNodeRoles for Schema {
+    fn is_hard_break(&self, node_type: &str) -> bool {
+        self.node(node_type)
+            .is_some_and(|spec| matches!(spec.role, NodeRole::HardBreak))
+    }
+
+    fn is_inline_content_node(&self, node_type: &str) -> bool {
+        Schema::is_inline_content_node(self, node_type)
+    }
+}
+
+pub(crate) enum FlattenedInlineKind {
+    Text,
+    HardBreak,
+    Void,
+}
+
+pub(crate) struct FlattenedInline<'a> {
+    pub(crate) node: &'a Node,
+    pub(crate) kind: FlattenedInlineKind,
+    pub(crate) content_offset: u32,
+}
+
+impl FlattenedInline<'_> {
+    pub(crate) fn void_text(&self) -> String {
+        opaque_atom_visible_string(
+            self.node.node_type(),
+            &inline_atom_label(self.node.node_type(), self.node.attrs()),
+        )
+    }
+
+    pub(crate) fn scalar_len(&self) -> u32 {
+        match self.kind {
+            FlattenedInlineKind::Text => self.node.node_size(),
+            FlattenedInlineKind::HardBreak => HARD_BREAK_SCALAR_LEN,
+            FlattenedInlineKind::Void => self.void_text().chars().count() as u32,
+        }
+    }
+}
+
+const FLATTENED_INLINE_NESTING_INLINE_CAPACITY: usize = 4;
+
+pub(crate) struct FlattenedInlineContent<'a, R> {
+    roles: &'a R,
+    open: smallvec::SmallVec<[(&'a Node, usize); FLATTENED_INLINE_NESTING_INLINE_CAPACITY]>,
+    content_offset: u32,
+}
+
+pub(crate) fn flattened_inline_content<'a, R: InlineNodeRoles>(
+    node: &'a Node,
+    roles: &'a R,
+) -> FlattenedInlineContent<'a, R> {
+    FlattenedInlineContent {
+        roles,
+        open: smallvec::smallvec![(node, 0)],
+        content_offset: 0,
+    }
+}
+
+impl<'a, R: InlineNodeRoles> Iterator for FlattenedInlineContent<'a, R> {
+    type Item = FlattenedInline<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let &mut (parent, ref mut next_child) = self.open.last_mut()?;
+            let Some(child) = parent.child(*next_child) else {
+                self.open.pop();
+                if !self.open.is_empty() {
+                    self.content_offset += INLINE_NODE_TOKEN_SIZE;
+                }
+                continue;
+            };
+            *next_child += 1;
+            let content_offset = self.content_offset;
+            let kind = if child.is_text() {
+                FlattenedInlineKind::Text
+            } else if child.is_void() {
+                if self.roles.is_hard_break(child.node_type()) {
+                    FlattenedInlineKind::HardBreak
+                } else {
+                    FlattenedInlineKind::Void
+                }
+            } else {
+                if self.roles.is_inline_content_node(child.node_type()) {
+                    self.content_offset += INLINE_NODE_TOKEN_SIZE;
+                    self.open.push((child, 0));
+                } else {
+                    self.content_offset += child.node_size();
+                }
+                continue;
+            };
+            self.content_offset += child.node_size();
+            return Some(FlattenedInline {
+                node: child,
+                kind,
+                content_offset,
+            });
+        }
+    }
+}
+
+pub(crate) fn inline_node_edge_scalar_len(edge: &str) -> u32 {
+    edge.chars().count() as u32
+}
+
+pub(crate) fn inline_content_node_scalar_len(node: &Node, roles: &impl InlineNodeRoles) -> u32 {
+    inline_node_edge_scalar_len(INLINE_NODE_START_EDGE)
+        + flattened_inline_content(node, roles)
+            .map(|inline| inline.scalar_len())
+            .sum::<u32>()
+        + inline_node_edge_scalar_len(INLINE_NODE_END_EDGE)
 }
 
 /// Number of visible scalars for a block-level void node in rendered text.

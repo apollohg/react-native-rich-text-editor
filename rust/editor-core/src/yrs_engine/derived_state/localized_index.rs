@@ -1208,6 +1208,8 @@ pub(super) fn collect_localized_text_leaves_streamed(
         } else if child.is_void() {
             child_scalar_start =
                 child_scalar_start.checked_add(position_map.inline_void_scalar_len(child)?)?;
+        } else if let Some(node_scalars) = position_map.inline_content_node_scalar_len(child) {
+            child_scalar_start = child_scalar_start.checked_add(node_scalars)?;
         }
         child_start = child_start.checked_add(child.node_size())?;
     }
