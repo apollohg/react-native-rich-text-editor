@@ -83,7 +83,7 @@ internal fun RenderBridge.appendElements(
                     theme,
                     density,
                     inlineNodeText = state.openInlineNode?.span?.style?.text,
-                    verticalInsetPx = state.openInlineNode?.verticalInsetPx ?: 0
+                    verticalInset = state.openInlineNode?.verticalInset ?: EditorVerticalInset.NONE
                 )
             }
 

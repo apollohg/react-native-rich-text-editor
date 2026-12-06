@@ -72,9 +72,9 @@ object CaretGeometry {
         val end = if (lineEnd > start && text[lineEnd - 1] == LINE_FEED) lineEnd - 1 else lineEnd
         if (text.getSpans(start, end, EditorInlineNodeSpan::class.java).isEmpty()) return 0
         val paint = TextPaint(layout.paint)
-        val inset = text.editorLineExtent(start, end, paint) { it.lineHeightPx }
-        val styled = text.editorLineExtent(start, end, paint) { it.styledLineHeightPx }
-        return inset.extraPx / 2 - styled.extraPx / 2
+        val inset = text.editorLineExtent(start, end, paint, includeInlineNodeInsets = true)
+        val plain = text.editorLineExtent(start, end, paint, includeInlineNodeInsets = false)
+        return (plain.ascent - plain.extraPx / 2) - (inset.ascent - inset.extraPx / 2)
     }
 
     private fun resolvedPaintAtOffset(

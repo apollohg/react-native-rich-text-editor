@@ -310,12 +310,16 @@ internal class RenderBridgeInlineNodeTest {
         val nodeText = padded.nodeTextStyle(nodeTextOffset)
         val metrics = TextPaint().also(nodeText::updateMeasureState).fontMetricsInt
 
-        assertEquals(insetPx, nodeText.verticalInsetPx)
+        assertEquals(
+            "top and bottom insets are carried separately",
+            EditorVerticalInset(px(PADDING_TOP + BORDER_WIDTH), px(PADDING_BOTTOM + BORDER_WIDTH)),
+            nodeText.verticalInset
+        )
         assertEquals(metrics.descent - metrics.ascent + insetPx, nodeText.lineHeightPx)
         assertEquals(
             "text outside the node keeps its line height",
             0,
-            padded.nodeTextStyle(0).verticalInsetPx
+            padded.nodeTextStyle(0).verticalInset.totalPx
         )
         assertNull(
             "text outside the node keeps its line height",
@@ -324,7 +328,7 @@ internal class RenderBridgeInlineNodeTest {
         assertEquals(
             "no vertical padding or border leaves the line height alone",
             0,
-            unpadded.nodeTextStyle(nodeTextOffset).verticalInsetPx
+            unpadded.nodeTextStyle(nodeTextOffset).verticalInset.totalPx
         )
         assertNull(unpadded.nodeTextStyle(nodeTextOffset).lineHeightPx)
         for (path in InlineNodeLayoutPath.EDITOR_PATHS) {
@@ -515,7 +519,12 @@ internal class RenderBridgeInlineNodeTest {
 
         assertTrue(rendered.sortedSpans<EditorInlineNodeSpan>().isEmpty())
         assertTrue(rendered.sortedSpans<EditorInlineNodeEdgeSpan>().isEmpty())
-        assertTrue(rendered.sortedSpans<EditorResolvedTextSpan>().all { it.verticalInsetPx == 0 })
+        assertTrue(
+            rendered.sortedSpans<EditorResolvedTextSpan>().all {
+                it.verticalInset.totalPx ==
+                    0
+            }
+        )
     }
 
     @Test
@@ -540,7 +549,7 @@ internal class RenderBridgeInlineNodeTest {
             assertTrue(
                 "$name: typed text carries no node typography or line growth: ${typed.describe()}",
                 typed.spansCovering<EditorResolvedTextSpan>(offset).none {
-                    it.verticalInsetPx != 0 || it.style.color == parseColor(NODE_TEXT_COLOR)
+                    it.verticalInset.totalPx != 0 || it.style.color == parseColor(NODE_TEXT_COLOR)
                 }
             )
             val node = typed.sortedSpans<EditorInlineNodeSpan>().single()
@@ -654,7 +663,7 @@ internal class RenderBridgeInlineNodeTest {
             text.spansCovering<EditorInlineNodeEdgeSpan>(offset) +
                 text.spansCovering<EditorInlineNodeSpan>(offset).map { it to it.docPos } +
                 text.spansCovering<EditorResolvedTextSpan>(offset).map {
-                    Triple(it.style, it.density, it.verticalInsetPx)
+                    Triple(it.style, it.density, it.verticalInset)
                 }
 
         assertEquals(root.toString(), cell.toString())

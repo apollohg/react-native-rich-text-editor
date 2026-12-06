@@ -16,7 +16,7 @@ internal class OpenInlineNode(
     val span: EditorInlineNodeSpan,
     val start: Int,
     val endEdge: EditorInlineNodeEdgeSpan,
-    val verticalInsetPx: Int
+    val verticalInset: EditorVerticalInset
 )
 
 internal fun RenderBridge.appendInlineNodeStart(
@@ -52,7 +52,7 @@ internal fun RenderBridge.appendInlineNodeStart(
             leftEdgeWidthPx,
             rightEdgeWidthPx
         ),
-        (inset.top + inset.bottom).roundToInt()
+        style.box.inlineNodeVerticalInset(density)
     )
     state.openInlineNode = node
     appendInlineNodeEdge(
@@ -63,7 +63,7 @@ internal fun RenderBridge.appendInlineNodeStart(
             leftEdgeWidthPx,
             rightEdgeWidthPx
         ),
-        node.verticalInsetPx,
+        node.verticalInset,
         baseFontSize,
         textColor,
         theme,
@@ -85,7 +85,7 @@ internal fun RenderBridge.appendInlineNodeEnd(
         state,
         element.optString(INLINE_NODE_EDGE_TEXT_FIELD),
         node?.endEdge,
-        node?.verticalInsetPx ?: 0,
+        node?.verticalInset ?: EditorVerticalInset.NONE,
         baseFontSize,
         textColor,
         theme,
@@ -105,7 +105,7 @@ private fun RenderBridge.appendInlineNodeEdge(
     state: RenderBuildState,
     text: String,
     edge: EditorInlineNodeEdgeSpan?,
-    verticalInsetPx: Int,
+    verticalInset: EditorVerticalInset,
     baseFontSize: Float,
     textColor: Int,
     theme: EditorTheme?,
@@ -122,7 +122,7 @@ private fun RenderBridge.appendInlineNodeEdge(
         state.pendingLeadingMargins,
         theme,
         density,
-        verticalInsetPx = verticalInsetPx
+        verticalInset = verticalInset
     )
     edge?.let { state.result.applyInlineNodeEdge(it, start, state.result.length) }
 }

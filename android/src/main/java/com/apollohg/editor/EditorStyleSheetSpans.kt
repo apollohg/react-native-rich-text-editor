@@ -12,10 +12,19 @@ import android.text.style.LeadingMarginSpan
 import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 
+internal data class EditorVerticalInset(val topPx: Int, val bottomPx: Int) {
+    val totalPx: Int
+        get() = topPx + bottomPx
+
+    companion object {
+        val NONE = EditorVerticalInset(0, 0)
+    }
+}
+
 internal open class EditorResolvedTextSpan(
     val style: EditorTextStyle,
     internal val density: Float,
-    val verticalInsetPx: Int = 0
+    val verticalInset: EditorVerticalInset = EditorVerticalInset.NONE
 ) : MetricAffectingSpan() {
     private var insetLineHeightPx: Int? = null
 
@@ -24,12 +33,12 @@ internal open class EditorResolvedTextSpan(
 
     val lineHeightPx: Int?
         get() {
-            if (verticalInsetPx == 0) return styledLineHeightPx
+            if (verticalInset.totalPx == 0) return styledLineHeightPx
             insetLineHeightPx?.let { return it }
             val metrics = TextPaint().also(::updateMeasureState).fontMetricsInt
             return (
                 maxOf(styledLineHeightPx ?: 0, metrics.descent - metrics.ascent) +
-                    verticalInsetPx
+                    verticalInset.totalPx
                 ).also { insetLineHeightPx = it }
         }
 
@@ -157,7 +166,7 @@ internal class EditorStyledLineMetricsSpan : LineHeightSpan.WithDensity {
         paint: TextPaint
     ) {
         val content = text as? Spanned ?: return
-        val extent = content.editorLineExtent(start, end, paint) { it.lineHeightPx }
+        val extent = content.editorLineExtent(start, end, paint, includeInlineNodeInsets = true)
         if (extent.ascent == 0 && extent.descent == 0) return
         val extra = extent.extraPx
         fm.ascent = extent.ascent - extra / 2
@@ -179,7 +188,7 @@ internal fun Spanned.editorLineExtent(
     start: Int,
     end: Int,
     paint: TextPaint,
-    targetHeightPx: (EditorResolvedTextSpan) -> Int? = { null }
+    includeInlineNodeInsets: Boolean
 ): EditorLineExtent {
     var cursor = start
     var ascent = 0
@@ -198,10 +207,15 @@ internal fun Spanned.editorLineExtent(
             runEnd,
             metrics
         )
-        ascent = minOf(ascent, metrics.ascent)
-        descent = maxOf(descent, metrics.descent)
-        spans.filterIsInstance<EditorResolvedTextSpan>().forEach {
-            targetHeight = maxOf(targetHeight, targetHeightPx(it) ?: 0)
+        val resolved = spans.filterIsInstance<EditorResolvedTextSpan>()
+        val inset = if (includeInlineNodeInsets) resolved else emptyList()
+        val insetTopPx = inset.maxOfOrNull { it.verticalInset.topPx } ?: 0
+        val insetBottomPx = inset.maxOfOrNull { it.verticalInset.bottomPx } ?: 0
+        ascent = minOf(ascent, metrics.ascent - insetTopPx)
+        descent = maxOf(descent, metrics.descent + insetBottomPx)
+        resolved.forEach {
+            val target = if (includeInlineNodeInsets) it.lineHeightPx else it.styledLineHeightPx
+            targetHeight = maxOf(targetHeight, target ?: 0)
         }
         cursor = runEnd
     }

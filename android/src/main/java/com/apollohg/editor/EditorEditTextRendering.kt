@@ -388,7 +388,7 @@ internal fun renderedTextMatches(left: CharSequence?, right: CharSequence): Bool
                     }
                 }
 
-                is EditorResolvedTextSpan -> Triple(span.style, span.density, span.verticalInsetPx)
+                is EditorResolvedTextSpan -> Triple(span.style, span.density, span.verticalInset)
 
                 is EditorInlineNodeEdgeSpan -> span
 

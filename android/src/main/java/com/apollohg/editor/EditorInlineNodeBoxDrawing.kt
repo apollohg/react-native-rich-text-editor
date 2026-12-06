@@ -24,7 +24,7 @@ internal object EditorInlineNodeBoxDrawing {
     ): List<EditorInlineNodeBoxPiece> {
         val text = layout.text as? Spanned ?: return emptyList()
         if (start >= end) return emptyList()
-        val inset = box.inset.scaled(density)
+        val inset = box.inlineNodeVerticalInset(density)
         val paint = TextPaint(layout.paint)
         val lines = (layout.getLineForOffset(start)..layout.getLineForOffset(end - 1))
             .mapNotNull { line ->
@@ -33,13 +33,13 @@ internal object EditorInlineNodeBoxDrawing {
                 if (from >= to) return@mapNotNull null
                 val rects = selectionRectsForLine(layout, from, to, line, layout.width)
                 if (rects.isEmpty()) return@mapNotNull null
-                val extent = text.editorLineExtent(from, to, paint)
+                val extent = text.editorLineExtent(from, to, paint, includeInlineNodeInsets = false)
                 val baseline = layout.getLineBaseline(line).toFloat()
                 RectF(
                     rects.minOf { it.left },
-                    baseline + extent.ascent - inset.top,
+                    baseline + extent.ascent - inset.topPx,
                     rects.maxOf { it.right },
-                    baseline + extent.descent + inset.bottom
+                    baseline + extent.descent + inset.bottomPx
                 ) to (layout.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT)
             }
         return lines.mapIndexed { index, (bounds, isRightToLeft) ->
@@ -47,11 +47,11 @@ internal object EditorInlineNodeBoxDrawing {
         }
     }
 
-    fun draw(canvas: Canvas, piece: EditorInlineNodeBoxPiece, box: EditorBoxStyle, density: Float) =
+    fun draw(canvas: Canvas, piece: EditorInlineNodeBoxPiece, box: EditorBoxStyle) =
         EditorBoxDrawing.drawSliced(
             canvas,
             piece.bounds,
-            box.scaled(density),
+            box,
             piece.hasStartCap,
             piece.hasEndCap,
             piece.isRightToLeft

@@ -64,6 +64,11 @@ internal class EditorInlineNodeBoxDrawingTest {
         const val SECOND_NODE_DOC_POS = 7
         const val HARD_BREAK_DOC_POS = 18
         const val VERTICAL_PADDING_DP = 6f
+        const val BOTTOM_ONLY_PADDING_DP = 8f
+        const val UNEVEN_TOP_PADDING_DP = 3f
+        const val UNEVEN_BOTTOM_PADDING_DP = 5f
+        const val HIGH_DENSITY_QUALIFIER = "xxhdpi"
+        const val HARD_BREAK_IN_NODE_DOC_POS = 6
         const val START_PADDING_DP = 5f
         const val END_PADDING_DP = 7f
         const val WIDE_EDGE_PADDING_DP = 8f
@@ -83,8 +88,23 @@ internal class EditorInlineNodeBoxDrawingTest {
         const val SLICE_BORDER_COLOR = Color.BLUE
         const val SLICE_FILL_COLOR = Color.RED
         const val RTL_SWEEP_STEP_PX = 1
+        val VERTICAL_PADDINGS = listOf(
+            VerticalPadding(VERTICAL_PADDING_DP, VERTICAL_PADDING_DP),
+            VerticalPadding(0f, BOTTOM_ONLY_PADDING_DP),
+            VerticalPadding(UNEVEN_TOP_PADDING_DP, UNEVEN_BOTTOM_PADDING_DP)
+        )
         val DOCUMENT_LAYOUT_PATHS =
             listOf(InlineNodeLayoutPath.ROOT_EDITOR, InlineNodeLayoutPath.ACTIVE_TABLE_CELL)
+    }
+
+    private class VerticalPadding(val topDp: Float, val bottomDp: Float) {
+        fun style(): JSONObject =
+            JSONObject().put("paddingTop", topDp).put("paddingBottom", bottomDp)
+
+        fun growthPx(): Int =
+            (topDp * testDensity()).roundToInt() + (bottomDp * testDensity()).roundToInt()
+
+        override fun toString(): String = "padding top $topDp bottom $bottomDp"
     }
 
     private class NodeLayout(
@@ -142,10 +162,6 @@ internal class EditorInlineNodeBoxDrawingTest {
         .put("backgroundColor", BOX_COLOR)
         .put("paddingLeft", WIDE_EDGE_PADDING_DP)
         .put("paddingRight", WIDE_EDGE_PADDING_DP)
-
-    private fun verticallyPadded(): JSONObject = JSONObject()
-        .put("paddingTop", VERTICAL_PADDING_DP)
-        .put("paddingBottom", VERTICAL_PADDING_DP)
 
     private fun draw(
         layout: EditorDocumentLayout,
@@ -406,45 +422,46 @@ internal class EditorInlineNodeBoxDrawingTest {
     }
 
     @Test
-    fun `vertical padding grows every line the node occupies`() {
-        val growth = (2 * px(VERTICAL_PADDING_DP)).roundToInt()
-        for (path in InlineNodeLayoutPath.EDITOR_PATHS) {
-            val width = threeLineWidth(path)
-            val padded = nodeLayout(path, threeLineNodeText(tagTheme(verticallyPadded())), width)
-            val plain = nodeLayout(path, threeLineNodeText(), width)
-            val context = "padded ${padded.describe()} plain ${plain.describe()}"
-            val nodeLines = padded.line(padded.start)..padded.line(padded.end - 1)
+    @Config(qualifiers = HIGH_DENSITY_QUALIFIER)
+    fun `vertical padding grows every line the node occupies and keeps the box inside it`() {
+        for (padding in VERTICAL_PADDINGS) {
+            for (path in InlineNodeLayoutPath.EDITOR_PATHS) {
+                val width = threeLineWidth(path)
+                val padded = nodeLayout(path, threeLineNodeText(tagTheme(padding.style())), width)
+                val plain = nodeLayout(path, threeLineNodeText(), width)
+                val context = "$padding padded ${padded.describe()} plain ${plain.describe()}"
+                val nodeLines = padded.line(padded.start)..padded.line(padded.end - 1)
 
-            assertEquals(context, plain.layout.lineCount, padded.layout.lineCount)
-            assertEquals("the node occupies three lines. $context", 3, nodeLines.count())
-            for (line in nodeLines) {
+                assertEquals(context, plain.layout.lineCount, padded.layout.lineCount)
+                assertEquals("the node occupies three lines. $context", 3, nodeLines.count())
+                assertEquals(context, 3, padded.pieces.size)
+                nodeLines.zip(padded.pieces).forEach { (line, piece) ->
+                    assertEquals(
+                        "line $line grows by the vertical padding. $context",
+                        plain.layout.lineHeight(line) + padding.growthPx(),
+                        padded.layout.lineHeight(line)
+                    )
+                    assertTrue(
+                        "line $line holds its piece $piece. $context",
+                        piece.bounds.top >= padded.layout.getLineTop(line) &&
+                            piece.bounds.bottom <= padded.layout.getLineBottom(line)
+                    )
+                }
+                val laterLine = padded.layout.lineCount - 1
+                assertTrue(context, laterLine > nodeLines.last)
                 assertEquals(
-                    "line $line grows by the vertical padding. $context",
-                    plain.layout.lineHeight(line) + growth,
-                    padded.layout.lineHeight(line)
+                    "a later line without the node is unchanged. $context",
+                    plain.layout.lineHeight(laterLine),
+                    padded.layout.lineHeight(laterLine)
                 )
-            }
-            val laterLine = padded.layout.lineCount - 1
-            assertTrue(context, laterLine > nodeLines.last)
-            assertEquals(
-                "a later line without the node is unchanged. $context",
-                plain.layout.lineHeight(laterLine),
-                padded.layout.lineHeight(laterLine)
-            )
-            assertEquals(context, 3, padded.pieces.size)
-            padded.pieces.zip(plain.pieces).forEachIndexed { index, (grown, unpadded) ->
-                assertEquals(
-                    "piece $index grows by the vertical padding. $context",
-                    unpadded.bounds.height() + growth,
-                    grown.bounds.height(),
-                    GEOMETRY_TOLERANCE_PX
-                )
-            }
-            for ((above, below) in padded.pieces.zipWithNext()) {
-                assertTrue(
-                    "stacked pieces do not overlap. $context",
-                    above.bounds.bottom <= below.bounds.top
-                )
+                padded.pieces.zip(plain.pieces).forEachIndexed { index, (grown, unpadded) ->
+                    assertEquals(
+                        "piece $index grows by the vertical padding. $context",
+                        unpadded.bounds.height() + padding.growthPx(),
+                        grown.bounds.height(),
+                        GEOMETRY_TOLERANCE_PX
+                    )
+                }
             }
         }
     }
@@ -672,8 +689,15 @@ internal class EditorInlineNodeBoxDrawingTest {
     }
 
     @Test
+    @Config(qualifiers = HIGH_DENSITY_QUALIFIER)
     fun `caret beside a padded node keeps font height`() {
-        val theme = tagTheme(verticallyPadded())
+        for (padding in VERTICAL_PADDINGS) {
+            assertCaretKeepsFontHeight(padding)
+        }
+    }
+
+    private fun assertCaretKeepsFontHeight(padding: VerticalPadding) {
+        val theme = tagTheme(padding.style())
         val withNode = render(tagBlock(), theme)
         val withoutNode = render(
             paragraph(textRun(TEXT_BEFORE_NODE + TEXT_AFTER_NODE)),
@@ -685,7 +709,7 @@ internal class EditorInlineNodeBoxDrawingTest {
             val caret = CaretGeometry.verticalBounds(node.layout, node.end, node.layout.paint)
             val plainCaret =
                 CaretGeometry.verticalBounds(plain, TEXT_BEFORE_NODE.length, plain.paint)
-            val context = "caret $caret plain $plainCaret ${node.describe()}"
+            val context = "$padding caret $caret plain $plainCaret ${node.describe()}"
 
             assertTrue(
                 "the padded node grows its line. $context",
@@ -702,6 +726,57 @@ internal class EditorInlineNodeBoxDrawingTest {
                 plainCaret.bottom - plain.getLineBaseline(0),
                 caret.bottom - node.layout.getLineBaseline(0),
                 CARET_TOLERANCE_PX
+            )
+        }
+    }
+
+    @Test
+    fun `pieces drawn per paragraph match the pieces of the node's full range`() {
+        val hardBreakInNode = render(
+            paragraph(
+                textRun(LEADING_TEXT),
+                *inlineNode(
+                    textRun(FIRST_WORD),
+                    hardBreak(HARD_BREAK_IN_NODE_DOC_POS),
+                    textRun(SECOND_WORD)
+                ),
+                textRun(TRAILING_TEXT)
+            ),
+            tagTheme(VERTICAL_PADDINGS.last().style())
+        )
+        for (path in DOCUMENT_LAYOUT_PATHS) {
+            val cases = listOf(
+                nodeLayout(path, hardBreakInNode, LAYOUT_WIDTH_PX),
+                nodeLayout(path, threeLineNodeText(), threeLineWidth(path)),
+                twoLineNodeText().let { text ->
+                    val wrapAt = text.nodeTextStart() + FIRST_WORD.length + WORD_SEPARATOR.length
+                    nodeLayout(path, text, wrapWidth(path, text, wrapAt, WRAP_ALLOWANCE))
+                }
+            )
+            for (node in cases) {
+                val drawn = (node.layout as EditorDocumentLayout).drawnInlineNodePiecesForTesting
+                val context = "drawn $drawn ${node.describe()}"
+
+                assertEquals(
+                    context,
+                    node.pieces.map { Triple(it.hasStartCap, it.hasEndCap, it.isRightToLeft) },
+                    drawn.map { Triple(it.hasStartCap, it.hasEndCap, it.isRightToLeft) }
+                )
+                node.pieces.zip(drawn).forEach { (expected, actual) ->
+                    listOf(
+                        expected.bounds.left to actual.bounds.left,
+                        expected.bounds.top to actual.bounds.top,
+                        expected.bounds.right to actual.bounds.right,
+                        expected.bounds.bottom to actual.bounds.bottom
+                    ).forEach { (want, got) ->
+                        assertEquals(context, want, got, GEOMETRY_TOLERANCE_PX)
+                    }
+                }
+            }
+            assertEquals(
+                "the hard break splits the node into a start piece and an end piece",
+                listOf(true to false, false to true),
+                cases.first().pieces.map { it.hasStartCap to it.hasEndCap }
             )
         }
     }

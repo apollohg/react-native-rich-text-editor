@@ -43,7 +43,7 @@ internal fun RenderBridge.appendStyledText(
     density: Float,
     applyBlockSpans: Boolean = true,
     inlineNodeText: EditorTextStyle? = null,
-    verticalInsetPx: Int = 0
+    verticalInset: EditorVerticalInset = EditorVerticalInset.NONE
 ) {
     val start = builder.length
     builder.append(text)
@@ -81,7 +81,7 @@ internal fun RenderBridge.appendStyledText(
                     )
                 ),
                 theme.fontDensity(density),
-                verticalInsetPx
+                verticalInset
             ),
             start,
             end,
