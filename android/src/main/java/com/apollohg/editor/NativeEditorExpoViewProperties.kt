@@ -170,6 +170,10 @@ internal fun NativeEditorExpoView.setPasteModeImpl(rawPasteMode: String?) {
     forEachTextInput { it.pasteMode = mode }
 }
 
+internal fun NativeEditorExpoView.setInlineNodePressEnabledImpl(enabled: Boolean) {
+    forEachTextInput { it.inlineNodePressEnabled = enabled }
+}
+
 internal fun NativeEditorExpoView.setAccessibilityLabelImpl(label: String?) {
     forEachTextInput { it.contentDescription = label }
 }

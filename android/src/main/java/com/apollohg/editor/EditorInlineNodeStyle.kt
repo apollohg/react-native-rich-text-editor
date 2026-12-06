@@ -38,7 +38,9 @@ internal data class EditorInlineNodeSpan(
     val density: Float,
     val nodeType: String,
     val attrsJson: String,
-    val ordinal: Int
+    val ordinal: Int,
+    val startEdgeLength: Int,
+    val endEdgeLength: Int
 ) {
     var docPos: Long = 0L
 }

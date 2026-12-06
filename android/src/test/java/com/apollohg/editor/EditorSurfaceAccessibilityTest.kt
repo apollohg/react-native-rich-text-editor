@@ -15,6 +15,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+private const val TYPED_TEXT = "z"
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class EditorSurfaceAccessibilityTest {
@@ -75,6 +77,53 @@ class EditorSurfaceAccessibilityTest {
         editor.applyRenderJSON(render("unchanged"))
 
         assertTrue(parent.events.none { it.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED })
+    }
+
+    @Test
+    fun `inline node render announces text and selection without edge characters`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        shadowOf(activity.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
+        val parent = EventParent(activity)
+        val editor = EditorEditText(activity)
+        parent.addView(editor)
+        activity.setContentView(parent)
+        editor.applyRenderJSON(render("before"))
+        editor.requestFocus()
+        parent.events.clear()
+        val spoken = InlineNodeRenderFixture.TEXT_BEFORE_NODE + InlineNodeRenderFixture.NODE_TEXT +
+            InlineNodeRenderFixture.TEXT_AFTER_NODE
+        val nodeEnd = InlineNodeRenderFixture.TEXT_BEFORE_NODE.length + START_EDGE.length +
+            InlineNodeRenderFixture.NODE_TEXT.length + END_EDGE.length
+        val spokenNodeEnd =
+            InlineNodeRenderFixture.TEXT_BEFORE_NODE.length +
+                InlineNodeRenderFixture.NODE_TEXT.length
+
+        editor.applyRenderJSON(InlineNodeRenderFixture.tagBlock().toString())
+        val render = parent.events.single {
+            it.eventType ==
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        }
+        assertEquals(listOf(spoken), render.text.map { it.toString() })
+        assertEquals(spoken.length, render.addedCount)
+
+        parent.events.clear()
+        editor.setSelection(nodeEnd)
+        val selection = parent.events.last {
+            it.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+        }
+        assertEquals(spokenNodeEnd, selection.fromIndex)
+        assertEquals(spokenNodeEnd, selection.toIndex)
+        assertEquals(spoken.length, selection.itemCount)
+
+        parent.events.clear()
+        editor.text.insert(nodeEnd, TYPED_TEXT)
+        val typed = parent.events.single {
+            it.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        }
+        assertEquals(spoken, typed.beforeText.toString())
+        assertEquals(spokenNodeEnd, typed.fromIndex)
+        assertEquals(0, typed.removedCount)
+        assertEquals(TYPED_TEXT.length, typed.addedCount)
     }
 
     private fun render(text: String) = """

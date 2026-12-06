@@ -160,16 +160,17 @@ internal fun EditorEditText.compositionContentRangeForEditorImpl(
     val content = text as? Spanned ?: return null
     var contentStart = minOf(start, end).coerceIn(0, content.length)
     var contentEnd = maxOf(start, end).coerceIn(0, content.length)
-    val generatedSpans = content
+    val excludedRanges = content
         .getSpans(0, content.length, Annotation::class.java)
         .filter(::isGeneratedStructureAnnotation)
+        .map { content.getSpanStart(it) to content.getSpanEnd(it) } +
+        content.getSpans(0, content.length, EditorInlineNodeSpan::class.java)
+            .map { content.getSpanStart(it) to content.getSpanEnd(it) }
 
     var changed: Boolean
     do {
         changed = false
-        generatedSpans.forEach { annotation ->
-            val spanStart = content.getSpanStart(annotation)
-            val spanEnd = content.getSpanEnd(annotation)
+        excludedRanges.forEach { (spanStart, spanEnd) ->
             if (spanStart <= contentStart && spanEnd > contentStart && spanEnd <= contentEnd) {
                 contentStart = spanEnd
                 changed = true
@@ -181,9 +182,8 @@ internal fun EditorEditText.compositionContentRangeForEditorImpl(
         }
     } while (changed)
 
-    val containsInteriorStructure = generatedSpans.any { annotation ->
-        content.getSpanStart(annotation) < contentEnd &&
-            content.getSpanEnd(annotation) > contentStart
+    val containsInteriorStructure = excludedRanges.any { (spanStart, spanEnd) ->
+        spanStart < contentEnd && spanEnd > contentStart
     }
     if (containsInteriorStructure) return null
     return contentStart to contentEnd

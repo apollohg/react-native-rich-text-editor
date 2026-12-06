@@ -14,7 +14,7 @@ import androidx.annotation.RequiresApi
 internal data class PublishedRawInputState(
     val text: String,
     val selection: List<Int>,
-    val generatedMarkers: List<IntRange>,
+    val hiddenRanges: List<IntRange>,
     val contentVersion: Long?
 )
 
@@ -119,15 +119,15 @@ internal fun EditorInputConnection.publishInputStateIfNeeded() {
             composingRange?.first ?: -1,
             composingRange?.second ?: -1
         ),
-        generatedMarkers = unchangedContent?.generatedMarkers
-            ?: ImeTextCoordinateMapper.generatedMarkerRanges(editable),
+        hiddenRanges = unchangedContent?.hiddenRanges
+            ?: ImeTextCoordinateMapper.hiddenRanges(editable),
         contentVersion = contentVersion
     )
     if (extractedTextRequest == null && rawState == lastPublishedRawInputState) return
     val selection = if (extractedTextRequest == null) {
         val projection = lastImeSelectionProjection?.takeIf {
-            it.text === rawState.text && it.generatedMarkers === rawState.generatedMarkers
-        } ?: ImeSelectionProjection(rawState.text, rawState.generatedMarkers)
+            it.text === rawState.text && it.hiddenRanges === rawState.hiddenRanges
+        } ?: ImeSelectionProjection(rawState.text, rawState.hiddenRanges)
         lastImeSelectionProjection = projection
         projection.project(rawState.selection)
     } else {

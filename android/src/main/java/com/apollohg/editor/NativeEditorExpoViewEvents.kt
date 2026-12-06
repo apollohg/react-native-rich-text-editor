@@ -13,6 +13,13 @@ import com.apollohg.editor.NativeEditorExpoView.PreflightUpdateEvent
 import com.apollohg.editor.tables.TableSelectionGeometry
 import com.apollohg.editor.tables.TableSelectionObstructions
 
+private const val INLINE_NODE_PRESS_NODE_TYPE = "nodeType"
+private const val INLINE_NODE_PRESS_DOC_POS = "docPos"
+private const val INLINE_NODE_PRESS_ATTRS_JSON = "attrsJson"
+private const val INLINE_NODE_PRESS_TEXT = "text"
+private const val INLINE_NODE_PRESS_DOCUMENT_REVISION = "documentRevision"
+private const val INLINE_NODE_PRESS_EDITOR_ID = "editorId"
+
 internal class TableSelectionGeometryPublisher(
     private val frameHost: View,
     private val resolve: () -> TableSelectionGeometry?,
@@ -100,6 +107,19 @@ internal fun NativeEditorExpoView.tableSelectionObstructions(): TableSelectionOb
 
 internal fun NativeEditorExpoView.dispatchTableSelectionGeometry(payload: Map<String, Any>) {
     onTableSelectionGeometryForTesting?.invoke(payload) ?: onTableSelectionGeometry(payload)
+}
+
+internal fun NativeEditorExpoView.dispatchInlineNodePress(hit: EditorInlineNodeHit) {
+    val adapter = richTextView.editorEditText.v2Driver as? EditorV2Adapter ?: return
+    val payload = mapOf<String, Any>(
+        INLINE_NODE_PRESS_NODE_TYPE to hit.nodeType,
+        INLINE_NODE_PRESS_DOC_POS to hit.docPos.toDouble(),
+        INLINE_NODE_PRESS_ATTRS_JSON to hit.attrsJson,
+        INLINE_NODE_PRESS_TEXT to hit.text,
+        INLINE_NODE_PRESS_DOCUMENT_REVISION to adapter.baseDocumentRevision.toString(),
+        INLINE_NODE_PRESS_EDITOR_ID to eventEditorId(richTextView.editorId)
+    )
+    onInlineNodePressForTesting?.invoke(payload) ?: onInlineNodePress(payload)
 }
 
 internal fun NativeEditorExpoView.documentVersionFromUpdateJSON(updateJSON: String?): String? =

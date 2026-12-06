@@ -82,7 +82,7 @@ internal fun RenderBridge.appendElements(
                     state.pendingLeadingMargins,
                     theme,
                     density,
-                    inlineNodeText = state.openInlineNode?.span?.style?.text,
+                    inlineNodeText = state.openInlineNode?.style?.text,
                     verticalInset = state.openInlineNode?.verticalInset ?: EditorVerticalInset.NONE
                 )
             }

@@ -69,9 +69,15 @@ internal class EditorTextSurfaceInteraction(
             object : GestureDetector.SimpleOnGestureListener() {
                 override fun onDown(e: MotionEvent) = true
                 override fun onSingleTapUp(e: MotionEvent): Boolean {
-                    if (moved || draggingHandle != 0 || !view.onSurfaceGestureFocus()) return true
+                    if (moved || draggingHandle != 0) return true
+                    val editor = view as? EditorEditText
+                    if (editor?.pressInlineNode(e.x, e.y) == true) return true
+                    if (!view.onSurfaceGestureFocus()) return true
                     view.requestFocus()
-                    view.setSelection(view.getOffsetForPosition(e.x, e.y))
+                    val offset = view.getOffsetForPosition(e.x, e.y)
+                    view.setSelection(
+                        editor?.caretOffsetOutsideInlineNode(offset, e.x, e.y) ?: offset
+                    )
                     endSelectionActionMode()
                     showKeyboard()
                     view.performClick()
@@ -198,6 +204,11 @@ internal class EditorTextSurfaceInteraction(
 
     private fun selectWord(x: Float, y: Float) {
         view.requestFocus()
+        if ((view as? EditorEditText)?.selectInlineNode(x, y) == true) {
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            startSelectionActionMode()
+            return
+        }
         val text = view.text.toString()
         if (text.isEmpty()) {
             view.setSelection(0)
@@ -577,12 +588,16 @@ internal class EditorTextSurfaceInteraction(
 
     fun initializeAccessibility(info: AccessibilityNodeInfo) {
         info.className = "android.widget.EditText"
-        info.text = view.text
+        val accessible = EditorAccessibleText.of(view.text)
+        info.text = accessible.text
         info.isEditable = (view as? EditorEditText)?.isEditable != false
         info.isMultiLine = true
         info.isClickable = view.isClickable
         if (view.isEnabled) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
-        info.setTextSelection(view.selectionStart, view.selectionEnd)
+        info.setTextSelection(
+            accessible.accessibleOffset(view.selectionStart),
+            accessible.accessibleOffset(view.selectionEnd)
+        )
         info.movementGranularities =
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER or
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD or
@@ -622,8 +637,11 @@ internal class EditorTextSurfaceInteraction(
                 val end =
                     arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, -1)
                         ?: -1
-                if (start !in 0..view.text.length || end !in 0..view.text.length) return false
-                view.setSelection(start, end)
+                val accessible = EditorAccessibleText.of(view.text)
+                if (start !in 0..accessible.text.length || end !in 0..accessible.text.length) {
+                    return false
+                }
+                view.setSelection(accessible.rawOffset(start), accessible.rawOffset(end))
                 return true
             }
 
@@ -651,8 +669,9 @@ internal class EditorTextSurfaceInteraction(
             AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY,
             AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY -> {
                 val forward = action == AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY
-                val text = view.text.toString()
-                val offset = view.selectionEnd.coerceAtLeast(0)
+                val accessible = EditorAccessibleText.of(view.text)
+                val text = accessible.text.toString()
+                val offset = accessible.accessibleOffset(view.selectionEnd.coerceAtLeast(0))
                 val granularity =
                     arguments?.getInt(
                         AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT
@@ -695,11 +714,12 @@ internal class EditorTextSurfaceInteraction(
                     }
 
                     AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE -> {
-                        val line = view.layout.getLineForOffset(offset) + if (forward) 1 else -1
+                        val line = view.layout.getLineForOffset(accessible.rawOffset(offset)) +
+                            if (forward) 1 else -1
                         if (line in
                             0 until view.layout.lineCount
                         ) {
-                            view.layout.getLineStart(line)
+                            accessible.accessibleOffset(view.layout.getLineStart(line))
                         } else {
                             BreakIterator.DONE
                         }
@@ -723,15 +743,16 @@ internal class EditorTextSurfaceInteraction(
                     else -> return false
                 }
                 if (next == BreakIterator.DONE || next == offset) return false
+                val rawNext = accessible.rawOffset(next)
                 if (arguments.getBoolean(
                         AccessibilityNodeInfo.ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN
                     )
                 ) {
-                    view.extendSelection(next)
+                    view.extendSelection(rawNext)
                 } else {
-                    view.setSelection(next)
+                    view.setSelection(rawNext)
                 }
-                view.bringPointIntoView(next)
+                view.bringPointIntoView(rawNext)
                 // Event constructors require API 30; keep API 24 support.
                 @Suppress("DEPRECATION")
                 val event = AccessibilityEvent.obtain(

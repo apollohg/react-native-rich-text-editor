@@ -138,6 +138,8 @@ class EditorEditText @JvmOverloads constructor(
         }
 
     internal var pasteMode: EditorPasteMode = EditorPasteMode.RICH
+    internal var inlineNodePressEnabled = false
+    internal var onInlineNodePress: ((EditorInlineNodeHit) -> Unit)? = null
 
     /**
      * Guard flag to prevent re-entrant input interception while we're
@@ -394,6 +396,7 @@ class EditorEditText @JvmOverloads constructor(
         super.onInitializeAccessibilityNodeInfo(info)
         AccessibilityNodeInfoCompat.wrap(info).tooltipText = editorAccessibilityHint
         tableCellAccessibility?.populate(this, info)
+        addInlineNodePressActions(info)
     }
 
     internal fun nativeCursorDrawRect(): RectF? = nativeCursorDrawRectImpl()
@@ -933,6 +936,7 @@ class EditorEditText @JvmOverloads constructor(
      */
     override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
         if (tableCellAccessibility?.perform(action) == true) return true
+        if (performInlineNodePressAction(action)) return true
         if (isTableCellInput && (
                 action == android.view.accessibility.AccessibilityNodeInfo.ACTION_PASTE ||
                     action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CUT
@@ -968,6 +972,12 @@ class EditorEditText @JvmOverloads constructor(
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         updateImageSelectionHighlightAppearance(selStart, selEnd)
+        if (!isApplyingRustState) {
+            selectionOutsideInlineNodes(selStart, selEnd)?.let { (start, end) ->
+                setSelection(start, end)
+                return
+            }
+        }
         if (restoreSelectionFromAtomBoundaryIfNeeded(selStart, selEnd)) return
         canonicalListCaretOffset(selStart, selEnd)?.let { canonicalOffset ->
             setSelection(canonicalOffset)

@@ -167,6 +167,7 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
     internal val onAtomLayout by EventDispatcher<Map<String, Any>>()
     internal val onEditorReady by EventDispatcher<Map<String, Any>>()
     internal val onTableSelectionGeometry by EventDispatcher<Map<String, Any>>()
+    internal val onInlineNodePress by EventDispatcher<Map<String, Any>>()
 
     @Suppress("unused")
     internal val onToolbarAction by EventDispatcher<Map<String, Any>>()
@@ -189,6 +190,7 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
     internal var onExternalTextCompositionEndForTesting: ((Map<String, Any>) -> Unit)? = null
     internal var onEditorReadyForTesting: ((Map<String, Any>) -> Unit)? = null
     internal var onTableSelectionGeometryForTesting: ((Map<String, Any>) -> Unit)? = null
+    internal var onInlineNodePressForTesting: ((Map<String, Any>) -> Unit)? = null
     internal var rootWindowInsetsForTesting: WindowInsetsCompat? = null
     internal val tableSelectionGeometryPublisher = TableSelectionGeometryPublisher(
         this,
@@ -316,6 +318,7 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
         richTextView.onTableSelectionGeometryMayChange =
             tableSelectionGeometryPublisher::scheduleFlush
         richTextView.editorEditText.editorListener = this
+        richTextView.editorEditText.onInlineNodePress = { dispatchInlineNodePress(it) }
         richTextView.editorEditText.rootTableNativeOwnerAuthority =
             ::hasTableRootNativeOwnerAuthority
         richTextView.onTableCellInputCreated = { input ->
@@ -327,6 +330,8 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
             input.setKeyboardType(root.nativeKeyboardType)
             input.setPrivateImeOptionsForEditor(root.privateImeOptions)
             input.pasteMode = root.pasteMode
+            input.inlineNodePressEnabled = root.inlineNodePressEnabled
+            input.onInlineNodePress = { dispatchInlineNodePress(it) }
             input.contentDescription = root.contentDescription
             input.setEditorAccessibilityHint(root.editorAccessibilityHint?.toString())
             input.setOnFocusChangeListener { _, hasFocus ->
@@ -452,6 +457,8 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
     fun setEditable(editable: Boolean) = setEditableImpl(editable)
 
     fun setPasteMode(rawPasteMode: String?) = setPasteModeImpl(rawPasteMode)
+
+    fun setInlineNodePressEnabled(enabled: Boolean) = setInlineNodePressEnabledImpl(enabled)
 
     fun beginExternalTextComposition(sessionId: String): String =
         beginExternalTextCompositionImpl(sessionId)

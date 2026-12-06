@@ -88,7 +88,11 @@ internal class EditorDocumentLayout(
         val emptyExtra: Int,
         val inlineNodeBoxes: FragmentInlineNodeBoxes?
     )
-    private class InlineNodeBox(val box: EditorBoxStyle, val pieces: List<EditorInlineNodeBoxPiece>)
+    private class InlineNodeBox(
+        val start: Int,
+        val box: EditorBoxStyle,
+        val pieces: List<EditorInlineNodeBoxPiece>
+    )
     private class FragmentInlineNodeBoxes(private val layout: StaticLayout) {
         val boxes: List<InlineNodeBox> by lazy {
             val text = layout.text as Spanned
@@ -99,6 +103,7 @@ internal class EditorDocumentLayout(
                 val startsHere = edges.any { it.side == EditorInlineNodeEdgeSpan.Side.START }
                 val endsHere = edges.any { it.side == EditorInlineNodeEdgeSpan.Side.END }
                 InlineNodeBox(
+                    start,
                     node.style.box.scaled(node.density),
                     EditorInlineNodeBoxDrawing.pieces(
                         layout,
@@ -512,6 +517,14 @@ internal class EditorDocumentLayout(
             } else {
                 0
             }
+    }
+    internal fun inlineNodeOffsetAt(x: Float, y: Float): Int? {
+        val fragment = lines[getLineForVertical(y.toInt())].fragment
+        val nodes = fragment.inlineNodeBoxes?.boxes ?: return null
+        val localX = x - fragment.x
+        val localY = y - fragment.y
+        return nodes.firstOrNull { node -> node.pieces.any { it.bounds.contains(localX, localY) } }
+            ?.let { fragment.start + it.start }
     }
     internal fun boxBounds(span: EditorBlockBoxSpan): RectF? =
         boxes.firstOrNull { it.span === span }?.bounds?.let(::RectF)

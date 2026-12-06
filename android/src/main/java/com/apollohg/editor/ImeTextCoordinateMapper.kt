@@ -8,7 +8,8 @@ import android.text.Spanned
 internal class ImeTextCoordinateMapper private constructor(
     val visibleText: CharSequence,
     val generation: Long,
-    private val hiddenRawOffsets: IntArray
+    private val hiddenRawOffsets: IntArray,
+    private val inlineNodes: InlineNodeRawRanges
 ) {
     enum class Affinity {
         BEFORE,
@@ -19,19 +20,29 @@ internal class ImeTextCoordinateMapper private constructor(
 
     fun rawToIme(offset: Int): Int = hiddenRawOffsets.visibleOffsetOf(offset.coerceIn(0, rawLength))
 
-    fun imeToRaw(offset: Int, affinity: Affinity): Int =
+    fun imeToRaw(offset: Int, affinity: Affinity): Int = inlineNodes.endOfNodeHolding(
         hiddenRawOffsets.rawOffsetOf(offset.coerceIn(0, visibleText.length), affinity)
+    )
 
     companion object {
-        internal fun generatedMarkerRanges(raw: CharSequence): List<IntRange> =
-            (raw as? Spanned)?.let { content ->
+        internal fun hiddenRanges(raw: CharSequence): List<IntRange> =
+            hiddenRanges(raw, InlineNodeRawRanges.of(raw))
+
+        private fun hiddenRanges(
+            raw: CharSequence,
+            inlineNodes: InlineNodeRawRanges
+        ): List<IntRange> {
+            val listMarkers = (raw as? Spanned)?.let { content ->
                 content.getSpans(0, content.length, Annotation::class.java)
                     .filter { it.key == RenderBridge.NATIVE_LIST_MARKER_ANNOTATION }
                     .map { content.getSpanStart(it) until content.getSpanEnd(it) }
             }.orEmpty()
+            return if (inlineNodes.isEmpty) listMarkers else listMarkers + inlineNodes.interiors()
+        }
 
         fun build(raw: CharSequence, generation: Long): ImeTextCoordinateMapper {
-            val hiddenRawOffsets = HiddenImeOffsets(raw, generatedMarkerRanges(raw)).scanAll()
+            val inlineNodes = InlineNodeRawRanges.of(raw)
+            val hiddenRawOffsets = HiddenImeOffsets(raw, hiddenRanges(raw, inlineNodes)).scanAll()
             val visibleText = if (raw is Spanned) {
                 FrozenRenderedSpans(
                     ImeVisibleText(
@@ -42,12 +53,43 @@ internal class ImeTextCoordinateMapper private constructor(
             } else {
                 ImeVisibleText(raw, hiddenRawOffsets).toString()
             }
-            return ImeTextCoordinateMapper(visibleText, generation, hiddenRawOffsets)
+            return ImeTextCoordinateMapper(visibleText, generation, hiddenRawOffsets, inlineNodes)
         }
     }
 }
 
-private fun IntArray.visibleOffsetOf(rawOffset: Int): Int = rawOffset - countBelow(rawOffset, size)
+internal class InlineNodeRawRanges private constructor(
+    private val starts: IntArray,
+    private val ends: IntArray
+) {
+    val isEmpty: Boolean get() = starts.isEmpty()
+
+    fun interiors(): List<IntRange> = starts.indices.map { starts[it] + 1 until ends[it] }
+
+    fun endOfNodeHolding(rawOffset: Int): Int {
+        val index = starts.partitionPoint { starts[it] < rawOffset } - 1
+        return if (index >= 0 && rawOffset < ends[index]) ends[index] else rawOffset
+    }
+
+    companion object {
+        private val NONE = InlineNodeRawRanges(IntArray(0), IntArray(0))
+
+        fun of(raw: CharSequence): InlineNodeRawRanges {
+            val content = raw as? Spanned ?: return NONE
+            val nodes = content.getSpans(0, content.length, EditorInlineNodeSpan::class.java)
+            if (nodes.isEmpty()) return NONE
+            val ranges = nodes.map { content.getSpanStart(it) to content.getSpanEnd(it) }
+                .filter { (start, end) -> start in 0 until end }
+                .sortedBy { it.first }
+            return InlineNodeRawRanges(
+                IntArray(ranges.size) { ranges[it].first },
+                IntArray(ranges.size) { ranges[it].second }
+            )
+        }
+    }
+}
+
+internal fun IntArray.visibleOffsetOf(rawOffset: Int): Int = rawOffset - countBelow(rawOffset, size)
 
 private fun IntArray.countBelow(value: Int, size: Int): Int =
     partitionPoint(size) { this[it] < value }
@@ -55,7 +97,7 @@ private fun IntArray.countBelow(value: Int, size: Int): Int =
 private fun IntArray.hiddenBeforeVisible(imeOffset: Int): Int =
     partitionPoint { this[it] - it <= imeOffset }
 
-private fun IntArray.rawOffsetOf(imeOffset: Int, affinity: ImeTextCoordinateMapper.Affinity): Int =
+internal fun IntArray.rawOffsetOf(imeOffset: Int, affinity: ImeTextCoordinateMapper.Affinity): Int =
     when (affinity) {
         ImeTextCoordinateMapper.Affinity.BEFORE -> if (imeOffset == 0) {
             0
@@ -66,7 +108,7 @@ private fun IntArray.rawOffsetOf(imeOffset: Int, affinity: ImeTextCoordinateMapp
         ImeTextCoordinateMapper.Affinity.AFTER -> imeOffset + hiddenBeforeVisible(imeOffset)
     }
 
-private class ImeVisibleText(
+internal class ImeVisibleText(
     private val raw: CharSequence,
     private val hiddenRawOffsets: IntArray
 ) : Spanned,
@@ -194,11 +236,8 @@ private class HiddenImeOffsets(private val text: CharSequence, markerRanges: Lis
     }
 }
 
-internal class ImeSelectionProjection(
-    val text: CharSequence,
-    val generatedMarkers: List<IntRange>
-) {
-    private val hidden = HiddenImeOffsets(text, generatedMarkers)
+internal class ImeSelectionProjection(val text: CharSequence, val hiddenRanges: List<IntRange>) {
+    private val hidden = HiddenImeOffsets(text, hiddenRanges)
 
     fun project(selection: List<Int>): List<Int> = selection.map { offset ->
         if (offset < 0) -1 else offset.coerceAtMost(text.length).let { it - hidden.countBefore(it) }
