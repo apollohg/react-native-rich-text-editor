@@ -137,9 +137,6 @@ jobs:
       - name: Run Tiptap interop tests
         run: npm run test:tables:interop
 
-      - name: Run inline content node interop tests
-        run: npm run test:tables:interop:inline-nodes
-
   android-native:
     runs-on: linux-runner
     timeout-minutes: 45

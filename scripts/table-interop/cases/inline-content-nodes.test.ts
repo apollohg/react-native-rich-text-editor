@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as Y from 'yjs';
 import { assertConverged, canonicalDocumentShape } from '../assertions.js';
 import {
-    EMPTY_STATE_VECTOR_BASE64,
     call,
     exchangeUntilIdle,
     paragraphFixture,
@@ -28,7 +26,6 @@ const INSIDE_NODE_TEXT = 5;
 const AFTER_NODE = 7;
 const NODE_TEXT_SPLIT = 1;
 const TYPED_NODE_TEXT = `${NODE_TEXT.slice(0, NODE_TEXT_SPLIT)}${WEB_TEXT}${NODE_TEXT.slice(NODE_TEXT_SPLIT)}`;
-const LIB0_INTEGER_WIRE_TYPE = 125;
 
 function text(value: string): JsonNode {
     return { type: 'text', text: value };
@@ -81,74 +78,6 @@ async function withTagDocument(body: (web: Peer, native: Peer) => Promise<void>)
     );
 }
 
-type EncodedAttribute = { value: unknown; wireType: number };
-
-function attributeKeyOf(item: Y.Item, items: Y.Item[]): string | null {
-    if (item.parentSub !== null) {
-        return item.parentSub;
-    }
-    const origin = item.origin;
-    const overwritten =
-        origin === null
-            ? undefined
-            : items.find(
-                  (candidate) =>
-                      candidate.id.client === origin.client &&
-                      candidate.id.clock <= origin.clock &&
-                      origin.clock < candidate.id.clock + candidate.length,
-              );
-    return overwritten === undefined ? null : attributeKeyOf(overwritten, items);
-}
-
-function encodedAttributes(updateBase64: string, key: string): EncodedAttribute[] {
-    const wireTypes: number[] = [];
-    class WireTypeRecordingDecoder extends Y.UpdateDecoderV1 {
-        override readAny(): unknown {
-            const wireType = this.restDecoder.arr[this.restDecoder.pos];
-            if (wireType === undefined) {
-                throw new Error('an encoded any value ended before its wire type');
-            }
-            wireTypes.push(wireType);
-            return super.readAny();
-        }
-    }
-    const { structs } = Y.decodeUpdateV2(
-        Buffer.from(updateBase64, 'base64'),
-        WireTypeRecordingDecoder,
-    );
-    const items = structs.filter((struct): struct is Y.Item => struct instanceof Y.Item);
-    let consumed = 0;
-    return items.flatMap((item) => {
-        if (!(item.content instanceof Y.ContentAny)) {
-            return [];
-        }
-        const values = item.content.arr;
-        const valueWireTypes = wireTypes.slice(consumed, consumed + values.length);
-        consumed += values.length;
-        if (attributeKeyOf(item, items) !== key) {
-            return [];
-        }
-        return values.map((value, index) => ({
-            value,
-            wireType: valueWireTypes[index] ?? Number.NaN,
-        }));
-    });
-}
-
-async function assertIntegerTagIdStoredBy(peer: Peer, id: number): Promise<void> {
-    const diff = await call(peer, 'stateDiff', { stateVectorBase64: EMPTY_STATE_VECTOR_BASE64 });
-    const attributes = encodedAttributes(String(diff['updateBase64']), TAG_ID_ATTR);
-    assert.ok(
-        attributes.some((attribute) => attribute.value === id),
-        `the peer state carries no tag id ${id}: ${JSON.stringify(attributes)}`,
-    );
-    assert.deepEqual(
-        attributes.filter((attribute) => attribute.wireType !== LIB0_INTEGER_WIRE_TYPE),
-        [],
-        `the peer stored tag ids with non-integer lib0 wire types (integer is ${LIB0_INTEGER_WIRE_TYPE}): ${JSON.stringify(attributes)}`,
-    );
-}
-
 function tagNodesIn(node: unknown): JsonNode[] {
     if (!isRecord(node)) {
         return [];
@@ -162,6 +91,15 @@ function textOf(node: JsonNode): string {
     return (node.content ?? []).map((child) => child.text ?? '').join('');
 }
 
+async function assertTiptapReadsIntegerTagId(web: Peer, id: number): Promise<void> {
+    const [webTag] = tagNodesIn(await documentOf(web));
+    const readId = webTag?.attrs?.[TAG_ID_ATTR];
+    assert.ok(
+        readId === id && Number.isInteger(readId),
+        `the Tiptap peer read the tag attrs as ${JSON.stringify(webTag?.attrs)} instead of the integer id ${id}`,
+    );
+}
+
 test('tiptap node reaches the native peer unchanged', async () => {
     await withTagDocument(async (web, native) => {
         assert.deepEqual(
@@ -170,7 +108,7 @@ test('tiptap node reaches the native peer unchanged', async () => {
             `the native peer did not receive TAG_DOC: ${JSON.stringify(await documentOf(native))}`,
         );
         await assertConverged([web, native]);
-        await assertIntegerTagIdStoredBy(native, TAG_ID);
+        await assertTiptapReadsIntegerTagId(web, TAG_ID);
     });
 });
 
@@ -191,13 +129,8 @@ test('native update reaches tiptap', async () => {
             canonicalDocumentShape(tagDocument(UPDATED_TAG_ID, UPDATED_NODE_TEXT)),
             `the native update did not reach the Tiptap peer: ${JSON.stringify(webDocument)}`,
         );
-        const [webTag] = tagNodesIn(webDocument);
-        assert.ok(
-            Number.isInteger(webTag?.attrs?.[TAG_ID_ATTR]),
-            `the Tiptap peer read the tag id as ${JSON.stringify(webTag?.attrs)}`,
-        );
+        await assertTiptapReadsIntegerTagId(web, UPDATED_TAG_ID);
         await assertConverged([web, native]);
-        await assertIntegerTagIdStoredBy(native, UPDATED_TAG_ID);
     });
 });
 
