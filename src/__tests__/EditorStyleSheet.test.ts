@@ -182,6 +182,75 @@ describe('EditorStyleSheet', () => {
         }
     });
 
+    it('serializes inlineNodes entries with the mention style fields', () => {
+        const theme = EditorStyleSheet.create({
+            inlineNodes: {
+                tag: [
+                    {
+                        backgroundColor: '#ffeeaa',
+                        borderRadius: 8,
+                    },
+                    {
+                        paddingHorizontal: 6,
+                        color: '#112233',
+                    },
+                ],
+            },
+        });
+
+        expect(JSON.parse(serializeEditorTheme(theme)!)).toEqual({
+            version: 1,
+            inlineNodes: {
+                tag: {
+                    backgroundColor: '#ffeeaaff',
+                    borderTopLeftRadius: 8,
+                    borderTopRightRadius: 8,
+                    borderBottomRightRadius: 8,
+                    borderBottomLeftRadius: 8,
+                    paddingRight: 6,
+                    paddingLeft: 6,
+                    color: '#112233ff',
+                },
+            },
+        });
+    });
+
+    it('keeps inlineNodes beside styles and omits empty entries', () => {
+        expect(
+            JSON.parse(
+                serializeEditorTheme({
+                    paragraph: { marginBottom: 8 },
+                    inlineNodes: {
+                        tag: { color: 'red' },
+                        chip: {},
+                    },
+                })!
+            )
+        ).toEqual({
+            version: 1,
+            styles: { paragraph: { marginBottom: 8 } },
+            inlineNodes: { tag: { color: '#ff0000ff' } },
+        });
+    });
+
+    it('drops inlineNodes when every entry is empty', () => {
+        expect(serializeEditorTheme({ inlineNodes: { tag: {} } })).toBeUndefined();
+        expect(serializeEditorTheme({ inlineNodes: {} })).toBeUndefined();
+    });
+
+    it('rejects an invalid inlineNodes style value', () => {
+        expect(() => serializeEditorTheme({ inlineNodes: { tag: { borderRadius: -1 } } })).toThrow(
+            'inlineNodes.tag.borderRadius: expected a nonnegative number'
+        );
+    });
+
+    it.each([
+        [ { inlineNodes: [] }, 'inlineNodes' ],
+        [ { inlineNodes: { tag: { margin: 4 } } }, 'inlineNodes.tag.margin' ],
+    ])('rejects malformed inlineNodes at its path', (theme, path) => {
+        expect(() => serializeEditorTheme(theme as never)).toThrow(path);
+    });
+
     it('resolves side and corner overrides after composing styles', () => {
         expect(
             styles({

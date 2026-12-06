@@ -70,6 +70,10 @@ EditorStyleSheet.create({ mention: { padding: true } });
 // @ts-expect-error Mention margins are unsupported.
 EditorStyleSheet.create({ mention: { margin: 4 } });
 
+EditorStyleSheet.create({ inlineNodes: { tag: { paddingHorizontal: 4 } } });
+// @ts-expect-error Inline node margins are unsupported.
+EditorStyleSheet.create({ inlineNodes: { tag: { margin: 4 } } });
+
 // @ts-expect-error Unknown element.
 EditorStyleSheet.create({ paragraphs: { color: 'red' } });
 // @ts-expect-error Inline links have no box margins.

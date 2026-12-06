@@ -139,6 +139,7 @@ export type {
     EditorTaskCheckboxStyle,
     EditorHorizontalRuleStyle,
     EditorMentionStyle,
+    EditorInlineNodeStyle,
 } from './EditorStyleSheetTypes';
 
 export {

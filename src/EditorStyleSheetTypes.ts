@@ -115,6 +115,8 @@ export interface EditorHorizontalRuleStyle extends EditorBorderStyle, EditorMarg
 
 export interface EditorMentionStyle extends EditorInlineStyle, EditorBorderStyle, EditorPaddingStyle {}
 
+export type EditorInlineNodeStyle = EditorMentionStyle;
+
 export interface EditorTableTheme extends EditorMarginStyle {
     minColumnWidth?: number;
     cellPadding?: number;
@@ -170,6 +172,7 @@ export type EditorTheme = {
     rules?: readonly EditorStyleRule[];
     toolbar?: EditorToolbarTheme;
     table?: EditorTableTheme;
+    inlineNodes?: Readonly<Record<string, EditorStyleProp<EditorInlineNodeStyle>>>;
 };
 
 export type EditorLinkTheme = EditorInlineStyle;
@@ -191,6 +194,7 @@ export interface NormalizedEditorTheme {
     }[];
     toolbar?: EditorToolbarTheme;
     table?: Required<Omit<EditorTableTheme, keyof EditorMarginStyle>>;
+    inlineNodes?: Readonly<Record<string, NormalizedEditorStyle>>;
 }
 
 type ExactStyle<T, Shape> = T extends false | null | undefined
@@ -236,6 +240,10 @@ type ExactEditorStyleRules<T> = T extends undefined
         ? { [K in keyof T]: ExactEditorStyleRule<T[K]> }
         : never;
 
+type ExactInlineNodes<T> = T extends undefined
+    ? T
+    : { [K in keyof T]: ExactStyle<T[K], EditorInlineNodeStyle> };
+
 export type ExactEditorTheme<T> = {
     [K in keyof T]: K extends 'rules'
         ? ExactEditorStyleRules<T[K]>
@@ -245,5 +253,7 @@ export type ExactEditorTheme<T> = {
                 ? EditorToolbarTheme
                 : K extends 'table'
                     ? EditorTableTheme
-                : never;
+                    : K extends 'inlineNodes'
+                        ? ExactInlineNodes<T[K]>
+                        : never;
 };
