@@ -23,6 +23,8 @@ import android.text.style.MetricAffectingSpan
  * ([BlockquoteSpan.resolvedStripeBottom]).
  */
 object CaretGeometry {
+    private const val LINE_FEED = '\n'
+
     data class VerticalBounds(val top: Float, val bottom: Float)
 
     /**
@@ -51,7 +53,7 @@ object CaretGeometry {
         text: CharSequence
     ): VerticalBounds {
         val line = layout.getLineForOffset(offset.coerceIn(0, layout.text.length))
-        val top = layout.editorTextLineTop(line).toFloat()
+        val top = (layout.editorTextLineTop(line) + inlineNodeInsetAbove(layout, line)).toFloat()
         val resolvedPaint =
             (layout as? EditorDocumentLayout)?.emptyLinePaint(offset) ?: resolvedPaintAtOffset(
                 fallbackPaint,
@@ -61,6 +63,18 @@ object CaretGeometry {
             )
         val bottom = layout.getLineBaseline(line) + resolvedPaint.fontMetrics.descent
         return VerticalBounds(top, bottom)
+    }
+
+    private fun inlineNodeInsetAbove(layout: Layout, line: Int): Int {
+        val text = layout.text as? Spanned ?: return 0
+        val start = layout.getLineStart(line)
+        val lineEnd = layout.getLineEnd(line)
+        val end = if (lineEnd > start && text[lineEnd - 1] == LINE_FEED) lineEnd - 1 else lineEnd
+        if (text.getSpans(start, end, EditorInlineNodeSpan::class.java).isEmpty()) return 0
+        val paint = TextPaint(layout.paint)
+        val inset = text.editorLineExtent(start, end, paint) { it.lineHeightPx }
+        val styled = text.editorLineExtent(start, end, paint) { it.styledLineHeightPx }
+        return inset.extraPx / 2 - styled.extraPx / 2
     }
 
     private fun resolvedPaintAtOffset(

@@ -2,10 +2,7 @@ package com.apollohg.editor.viewer
 
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PathMeasure
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.SpannableString
@@ -2077,7 +2074,9 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                 // Clipping it to this line preserves discontiguous bidi pieces
                 // rather than collapsing a logical range to endpoint geometry.
                 mergeAdjacentSameLineSelectionFragments(
-                    selectionRectsForLine(layout, start, end, line, availableWidth)
+                    selectionRectsForLine(layout, start, end, line, availableWidth).map {
+                        Rect().apply(it::roundOut)
+                    }
                 ).forEach { rect ->
                     rect.offset(textX, textTop)
                     // This semantic target's touching contours share one visual
@@ -2345,38 +2344,6 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
             end + spacing,
             extraBytes
         )
-    }
-
-    private fun selectionRectsForLine(
-        layout: StaticLayout,
-        start: Int,
-        end: Int,
-        line: Int,
-        width: Int
-    ): List<Rect> {
-        val path = Path()
-        layout.getSelectionPath(start, end, path)
-        val lineClip = Rect(0, layout.getLineTop(line), width, layout.getLineBottom(line))
-        val measure = PathMeasure(path, false)
-        val result = mutableListOf<Rect>()
-        do {
-            if (measure.length == 0f) continue
-            val contour = Path()
-            measure.getSegment(0f, measure.length, contour, true)
-            val bounds = RectF()
-            contour.computeBounds(bounds, true)
-            val piece = Rect(
-                bounds.left.toInt(),
-                bounds.top.toInt(),
-                ceil(bounds.right).toInt(),
-                ceil(bounds.bottom).toInt()
-            )
-            if (piece.intersect(lineClip) && !piece.isEmpty) result += piece
-        } while (measure.nextContour())
-        if (result.isEmpty()) {
-            result += fallbackSelectionRectsForLine(layout, start, end, line, width)
-        }
-        return result.sortedWith(compareBy<Rect> { it.top }.thenBy { it.left })
     }
 
     private data class AttributedBlock(

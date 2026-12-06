@@ -15,7 +15,7 @@ private const val EMPTY_INLINE_NODE_ATTRS_JSON = "{}"
 internal class OpenInlineNode(
     val span: EditorInlineNodeSpan,
     val start: Int,
-    val endEdgeWidthPx: Int,
+    val endEdge: EditorInlineNodeEdgeSpan,
     val verticalInsetPx: Int
 )
 
@@ -35,23 +35,34 @@ internal fun RenderBridge.appendInlineNodeStart(
         nodeType
     )
     val inset = style.box.inset.scaled(density)
+    val leftEdgeWidthPx = inset.left.roundToInt()
+    val rightEdgeWidthPx = inset.right.roundToInt()
     val node = OpenInlineNode(
         EditorInlineNodeSpan(
             style,
+            density,
             nodeType,
             element.optJSONObject(INLINE_NODE_ATTRS_FIELD)?.toString()
                 ?: EMPTY_INLINE_NODE_ATTRS_JSON,
             state.inlineNodeOrdinal++
         ).also { it.docPos = docPos },
         state.result.length,
-        inset.right.roundToInt(),
+        EditorInlineNodeEdgeSpan(
+            EditorInlineNodeEdgeSpan.Side.END,
+            leftEdgeWidthPx,
+            rightEdgeWidthPx
+        ),
         (inset.top + inset.bottom).roundToInt()
     )
     state.openInlineNode = node
     appendInlineNodeEdge(
         state,
         element.optString(INLINE_NODE_EDGE_TEXT_FIELD),
-        EditorInlineNodeEdgeSpan(EditorInlineNodeEdgeSpan.Side.START, inset.left.roundToInt()),
+        EditorInlineNodeEdgeSpan(
+            EditorInlineNodeEdgeSpan.Side.START,
+            leftEdgeWidthPx,
+            rightEdgeWidthPx
+        ),
         node.verticalInsetPx,
         baseFontSize,
         textColor,
@@ -73,9 +84,7 @@ internal fun RenderBridge.appendInlineNodeEnd(
     appendInlineNodeEdge(
         state,
         element.optString(INLINE_NODE_EDGE_TEXT_FIELD),
-        node?.let {
-            EditorInlineNodeEdgeSpan(EditorInlineNodeEdgeSpan.Side.END, it.endEdgeWidthPx)
-        },
+        node?.endEdge,
         node?.verticalInsetPx ?: 0,
         baseFontSize,
         textColor,

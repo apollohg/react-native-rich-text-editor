@@ -3,6 +3,7 @@ package com.apollohg.editor
 import android.graphics.Color
 import android.text.Layout
 import android.text.SpannableString
+import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.SpannedString
 import android.text.StaticLayout
@@ -17,6 +18,8 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -41,9 +44,6 @@ private const val UNBREAKABLE_NODE_LENGTH = 60
 private const val UNBREAKABLE_CHARACTERS_PER_LINE = 20
 private const val START_EDGE_MARKER = "«"
 private const val END_EDGE_MARKER = "»"
-private const val SHORT_NODE_TEXT = "xy"
-private const val SHORT_LEADING_TEXT = "ab"
-private const val SHORT_TRAILING_TEXT = "cd"
 private const val WIDE_CHARACTER = "W"
 private const val OPENING_PARENTHESIS = "("
 private const val CLOSING_PARENTHESIS = ")"
@@ -60,6 +60,77 @@ private const val TEXT_ALIGN_CENTER = "center"
 private const val TEXT_ALIGN_RIGHT = "right"
 private const val TEXT_ALIGN_JUSTIFY = "justify"
 private const val LEADING_MARGIN_DP = 24f
+
+internal object InlineNodeRenderFixture {
+    const val TAG_NODE_TYPE = "tag"
+    const val TAG_ATTRS_JSON = """{"id":7}"""
+    const val TAG_DOC_POS = 3
+    const val TEXT_BEFORE_NODE = "ab"
+    const val NODE_TEXT = "xy"
+    const val TEXT_AFTER_NODE = "cd"
+    const val PARAGRAPH = "paragraph"
+    const val HARD_BREAK = "hardBreak"
+    const val BASE_FONT_SIZE_DP = FONT_SIZE_DP
+
+    fun textRun(text: String, marks: JSONArray = JSONArray()): JSONObject =
+        JSONObject().put("type", "textRun").put("text", text).put("marks", marks)
+
+    fun hardBreak(docPos: Int): JSONObject =
+        JSONObject().put("type", "voidInline").put("nodeType", HARD_BREAK).put("docPos", docPos)
+
+    fun blockStart(): JSONObject =
+        JSONObject().put("type", "blockStart").put("nodeType", PARAGRAPH).put("depth", 0)
+
+    fun blockEnd(): JSONObject = JSONObject().put("type", "blockEnd")
+
+    fun inlineNodeStart(docPos: Int = TAG_DOC_POS, edge: String = START_EDGE): JSONObject =
+        JSONObject()
+            .put("type", "inlineNodeStart")
+            .put("nodeType", TAG_NODE_TYPE)
+            .put("docPos", docPos)
+            .put("attrs", JSONObject(TAG_ATTRS_JSON))
+            .put("text", edge)
+
+    fun inlineNodeEnd(edge: String = END_EDGE): JSONObject =
+        JSONObject().put("type", "inlineNodeEnd").put("text", edge)
+
+    fun paragraph(vararg inline: JSONObject): JSONArray = JSONArray().apply {
+        put(blockStart())
+        inline.forEach { put(it) }
+        put(blockEnd())
+    }
+
+    fun inlineNode(
+        vararg content: JSONObject,
+        docPos: Int = TAG_DOC_POS,
+        startEdge: String = START_EDGE,
+        endEdge: String = END_EDGE
+    ): Array<JSONObject> =
+        arrayOf(inlineNodeStart(docPos, startEdge), *content, inlineNodeEnd(endEdge))
+
+    fun tagBlock(docPos: Int = TAG_DOC_POS): JSONArray = paragraph(
+        textRun(TEXT_BEFORE_NODE),
+        *inlineNode(textRun(NODE_TEXT), docPos = docPos),
+        textRun(TEXT_AFTER_NODE)
+    )
+
+    fun themeJson(inlineNodes: JSONObject?): EditorTheme {
+        val root = JSONObject().put("version", 1)
+        inlineNodes?.let { root.put("inlineNodes", it) }
+        return requireNotNull(EditorTheme.fromJson(root.toString())) { "theme $root" }
+    }
+
+    fun tagTheme(style: JSONObject): EditorTheme = themeJson(JSONObject().put(TAG_NODE_TYPE, style))
+
+    fun render(elements: JSONArray, theme: EditorTheme? = null): SpannableStringBuilder =
+        RenderBridge.buildSpannableFromArray(
+            elements,
+            BASE_FONT_SIZE_DP * testDensity(),
+            Color.BLACK,
+            theme,
+            testDensity()
+        )
+}
 
 internal enum class InlineNodeLayoutPath(val breakStrategy: Int) {
     ROOT_EDITOR(Layout.BREAK_STRATEGY_SIMPLE) {
@@ -135,7 +206,7 @@ private fun inlineNodeChip(
     )
     for ((side, range) in edges) {
         text.applyInlineNodeEdge(
-            EditorInlineNodeEdgeSpan(side, edgeWidthPx),
+            EditorInlineNodeEdgeSpan(side, edgeWidthPx, edgeWidthPx),
             range.first,
             range.last + 1
         )
@@ -339,9 +410,14 @@ private val UNBREAKABLE_FIXTURE = InlineNodeFixture(
     TRAILING_TEXT
 )
 private val SHORT_NODE_ALONE_FIXTURE =
-    InlineNodeFixture("xyAlone", EMPTY_TEXT, SHORT_NODE_TEXT, EMPTY_TEXT)
+    InlineNodeFixture("xyAlone", EMPTY_TEXT, InlineNodeRenderFixture.NODE_TEXT, EMPTY_TEXT)
 private val SHORT_NODE_IN_TEXT_FIXTURE =
-    InlineNodeFixture("abXYcd", SHORT_LEADING_TEXT, SHORT_NODE_TEXT, SHORT_TRAILING_TEXT)
+    InlineNodeFixture(
+        "abXYcd",
+        InlineNodeRenderFixture.TEXT_BEFORE_NODE,
+        InlineNodeRenderFixture.NODE_TEXT,
+        InlineNodeRenderFixture.TEXT_AFTER_NODE
+    )
 private val PARENTHESIZED_FIXTURE =
     InlineNodeFixture("parenthesized", OPENING_PARENTHESIS, WIDE_CHARACTER, CLOSING_PARENTHESIS)
 private val STRESS_FIXTURE = InlineNodeFixture(
@@ -393,7 +469,8 @@ private fun separationWindows(
         maxOf(lowerBound, ceil(boundSegmentWidth).toInt()) until
             ceil(boundSegmentWidth + edgeWidthPx).toInt()
     fun ends(range: IntRange): List<Int> = listOf(range.first, range.last).distinct()
-    val shortNodeWindow = window(edgeWidthPx + path.measuredWidth(SHORT_NODE_TEXT))
+    val shortNodeWindow =
+        window(edgeWidthPx + path.measuredWidth(InlineNodeRenderFixture.NODE_TEXT))
     val unbreakableWidth =
         path.measuredWidth(UNBREAKABLE_CHARACTER.repeat(UNBREAKABLE_NODE_LENGTH))
     return listOf(
@@ -610,15 +687,15 @@ internal fun assertParagraphWithLeadingMarginBreaksLikeOneWithTheSameTextWidths(
     assertTrue(failures.joinToString("\n"), failures.isEmpty())
 }
 
-private fun testDensity(): Float =
+internal fun testDensity(): Float =
     RuntimeEnvironment.getApplication().resources.displayMetrics.density
 
-private fun rootEditor(): EditorEditText =
+internal fun rootEditor(): EditorEditText =
     EditorEditText(RuntimeEnvironment.getApplication()).apply {
         setBaseStyle(FONT_SIZE_DP * testDensity(), Color.BLACK, Color.WHITE)
     }
 
-private fun activeTableCellInput(): EditorEditText {
+internal fun activeTableCellInput(): EditorEditText {
     val root = rootEditor()
     return EditorEditText(root.context).apply {
         isTableCellInput = true
@@ -674,8 +751,12 @@ private fun Spanned.withParagraphAlignment(textAlign: String?): Spanned = if (te
     SpannableString(this).apply { applyPhysicalTextAlignment(textAlign) }
 }
 
-private fun EditorEditText.measuredLayout(text: Spanned, widthPx: Int): Layout {
+internal fun EditorEditText.measuredLayout(text: Spanned, widthPx: Int): Layout {
     applyRenderedSpannable(text, usedPatch = false)
+    return measuredLayout(widthPx)
+}
+
+internal fun EditorEditText.measuredLayout(widthPx: Int): Layout {
     measure(
         View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
         View.MeasureSpec.makeMeasureSpec(UNBOUNDED_EXTENT_PX, View.MeasureSpec.AT_MOST)

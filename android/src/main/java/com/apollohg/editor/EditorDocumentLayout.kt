@@ -81,6 +81,10 @@ internal class EditorDocumentLayout(
         val emptyExtra: Int
     )
     private data class Line(val fragment: Fragment, val local: Int)
+    private class InlineNodeBox(
+        val span: EditorInlineNodeSpan,
+        val pieces: List<EditorInlineNodeBoxPiece>
+    )
 
     private val fragmentSpacingMultiplier = spacingMultiplier
     private val fragmentSpacingAdd = spacingAdd
@@ -111,6 +115,20 @@ internal class EditorDocumentLayout(
     internal val retainedParagraphCount: Int
     internal val fragmentLayoutBuildCount: Int
     internal val hasPostCaretDecoration: Boolean
+    private val inlineNodeBoxes: List<InlineNodeBox> by lazy {
+        content.getSpans(0, content.length, EditorInlineNodeSpan::class.java).map {
+            InlineNodeBox(
+                it,
+                EditorInlineNodeBoxDrawing.pieces(
+                    this,
+                    content.getSpanStart(it),
+                    content.getSpanEnd(it),
+                    it.style.box,
+                    it.density
+                )
+            )
+        }
+    }
 
     init {
         var postCaretDecoration = false
@@ -667,6 +685,11 @@ internal class EditorDocumentLayout(
         val to = maxOf(selectionStart, selectionEnd).coerceIn(from, content.length)
         val highlight = if (selectionPaint != null && from < to) Path() else null
         boxes.forEach { EditorBoxDrawing.draw(canvas, it.bounds, it.style) }
+        inlineNodeBoxes.forEach { node ->
+            node.pieces.forEach {
+                EditorInlineNodeBoxDrawing.draw(canvas, it, node.span.style.box, node.span.density)
+            }
+        }
         for (fragment in fragments) {
             if (fragment.y >= clip.bottom ||
                 fragment.y + fragment.layout.height <= clip.top

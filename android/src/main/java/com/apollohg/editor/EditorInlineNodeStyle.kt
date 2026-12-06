@@ -30,6 +30,7 @@ internal fun resolvedInlineNodeStyle(
 
 internal data class EditorInlineNodeSpan(
     val style: EditorElementStyle,
+    val density: Float,
     val nodeType: String,
     val attrsJson: String,
     val ordinal: Int

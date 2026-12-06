@@ -1,10 +1,28 @@
 package com.apollohg.editor
 
-import android.graphics.Color
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.BackgroundColorSpan
+import com.apollohg.editor.InlineNodeRenderFixture.NODE_TEXT
+import com.apollohg.editor.InlineNodeRenderFixture.PARAGRAPH
+import com.apollohg.editor.InlineNodeRenderFixture.TAG_ATTRS_JSON
+import com.apollohg.editor.InlineNodeRenderFixture.TAG_DOC_POS
+import com.apollohg.editor.InlineNodeRenderFixture.TAG_NODE_TYPE
+import com.apollohg.editor.InlineNodeRenderFixture.TEXT_AFTER_NODE
+import com.apollohg.editor.InlineNodeRenderFixture.TEXT_BEFORE_NODE
+import com.apollohg.editor.InlineNodeRenderFixture.blockEnd
+import com.apollohg.editor.InlineNodeRenderFixture.blockStart
+import com.apollohg.editor.InlineNodeRenderFixture.hardBreak
+import com.apollohg.editor.InlineNodeRenderFixture.inlineNode
+import com.apollohg.editor.InlineNodeRenderFixture.inlineNodeEnd
+import com.apollohg.editor.InlineNodeRenderFixture.inlineNodeStart
+import com.apollohg.editor.InlineNodeRenderFixture.paragraph
+import com.apollohg.editor.InlineNodeRenderFixture.render
+import com.apollohg.editor.InlineNodeRenderFixture.tagBlock
+import com.apollohg.editor.InlineNodeRenderFixture.tagTheme
+import com.apollohg.editor.InlineNodeRenderFixture.textRun
+import com.apollohg.editor.InlineNodeRenderFixture.themeJson
 import com.apollohg.editor.tables.inputElements
 import kotlin.math.roundToInt
 import org.json.JSONArray
@@ -27,13 +45,7 @@ import uniffi.editor_core.FfiViewerElement
 @Config(sdk = [34])
 internal class RenderBridgeInlineNodeTest {
     private companion object {
-        const val TAG_NODE_TYPE = "tag"
         const val OTHER_NODE_TYPE = "badge"
-        const val TAG_ATTRS_JSON = """{"id":7}"""
-        const val TAG_DOC_POS = 3
-        const val TEXT_BEFORE_NODE = "ab"
-        const val NODE_TEXT = "xy"
-        const val TEXT_AFTER_NODE = "cd"
         const val NODE_TEXT_COLOR = "#112233ff"
         const val NODE_BACKGROUND_COLOR = "#dcefffff"
         const val MARK_COLOR = "#00ff00ff"
@@ -56,12 +68,9 @@ internal class RenderBridgeInlineNodeTest {
         const val HARD_BREAK_DOC_POS = 5
         const val NO_BREAK_SPACE = " "
         const val TYPED_TEXT = "Z"
-        const val BASE_FONT_SIZE_DP = 17f
         const val LAYOUT_WIDTH_PX = 2_000
         const val BOLD_MARK = "bold"
         const val TEXT_STYLE_MARK_TYPE = "textStyle"
-        const val HARD_BREAK = "hardBreak"
-        const val PARAGRAPH = "paragraph"
         const val CORNER_COUNT = 4
     }
 
@@ -72,68 +81,11 @@ internal class RenderBridgeInlineNodeTest {
     private val endEdgeOffset = nodeTextOffset + NODE_TEXT.length
     private val nodeLength = START_EDGE.length + NODE_TEXT.length + END_EDGE.length
 
-    private fun textRun(text: String, marks: JSONArray = JSONArray()): JSONObject =
-        JSONObject().put("type", "textRun").put("text", text).put("marks", marks)
-
-    private fun blockStart(): JSONObject =
-        JSONObject().put("type", "blockStart").put("nodeType", PARAGRAPH).put("depth", 0)
-
-    private fun blockEnd(): JSONObject = JSONObject().put("type", "blockEnd")
-
-    private fun inlineNodeStart(docPos: Int = TAG_DOC_POS, edge: String = START_EDGE): JSONObject =
-        JSONObject()
-            .put("type", "inlineNodeStart")
-            .put("nodeType", TAG_NODE_TYPE)
-            .put("docPos", docPos)
-            .put("attrs", JSONObject(TAG_ATTRS_JSON))
-            .put("text", edge)
-
-    private fun inlineNodeEnd(edge: String = END_EDGE): JSONObject =
-        JSONObject().put("type", "inlineNodeEnd").put("text", edge)
-
-    private fun paragraph(vararg inline: JSONObject): JSONArray = JSONArray().apply {
-        put(blockStart())
-        inline.forEach { put(it) }
-        put(blockEnd())
-    }
-
-    private fun inlineNode(
-        vararg content: JSONObject,
-        docPos: Int = TAG_DOC_POS,
-        startEdge: String = START_EDGE,
-        endEdge: String = END_EDGE
-    ): Array<JSONObject> =
-        arrayOf(inlineNodeStart(docPos, startEdge), *content, inlineNodeEnd(endEdge))
-
-    private fun tagBlock(docPos: Int = TAG_DOC_POS): JSONArray = paragraph(
-        textRun(TEXT_BEFORE_NODE),
-        *inlineNode(textRun(NODE_TEXT), docPos = docPos),
-        textRun(TEXT_AFTER_NODE)
-    )
-
     private fun borders(width: Float): JSONObject = JSONObject()
         .put("borderTopWidth", width)
         .put("borderRightWidth", width)
         .put("borderBottomWidth", width)
         .put("borderLeftWidth", width)
-
-    private fun themeJson(inlineNodes: JSONObject?): EditorTheme {
-        val root = JSONObject().put("version", 1)
-        inlineNodes?.let { root.put("inlineNodes", it) }
-        return requireNotNull(EditorTheme.fromJson(root.toString())) { "theme $root" }
-    }
-
-    private fun tagTheme(style: JSONObject): EditorTheme =
-        themeJson(JSONObject().put(TAG_NODE_TYPE, style))
-
-    private fun render(elements: JSONArray, theme: EditorTheme? = null): SpannableStringBuilder =
-        RenderBridge.buildSpannableFromArray(
-            elements,
-            BASE_FONT_SIZE_DP * density,
-            Color.BLACK,
-            theme,
-            density
-        )
 
     private fun px(dp: Float): Int = (dp * density).roundToInt()
 
@@ -180,14 +132,22 @@ internal class RenderBridgeInlineNodeTest {
 
         assertEquals(rendered.describe(), 2, edges.size)
         assertEquals(EditorInlineNodeEdgeSpan.Side.START, edges[0].side)
-        assertEquals(px(START_PADDING + BORDER_WIDTH), edges[0].widthPx)
+        assertEquals(
+            "left-to-right start and end edges reserve the left and right insets",
+            listOf(px(START_PADDING + BORDER_WIDTH), px(END_PADDING + BORDER_WIDTH)),
+            edges.map { it.widthPx(isRightToLeft = false) }
+        )
+        assertEquals(
+            "right-to-left start and end edges reserve the right and left insets",
+            listOf(px(END_PADDING + BORDER_WIDTH), px(START_PADDING + BORDER_WIDTH)),
+            edges.map { it.widthPx(isRightToLeft = true) }
+        )
         assertTrue(
             "start edge span lies in the start edge: ${rendered.describe()}",
             rendered.range(edges[0]).first >= TEXT_BEFORE_NODE.length &&
                 rendered.range(edges[0]).last < nodeTextOffset
         )
         assertEquals(EditorInlineNodeEdgeSpan.Side.END, edges[1].side)
-        assertEquals(px(END_PADDING + BORDER_WIDTH), edges[1].widthPx)
         assertTrue(
             "end edge span lies in the end edge: ${rendered.describe()}",
             rendered.range(edges[1]).first >= endEdgeOffset &&
@@ -240,7 +200,7 @@ internal class RenderBridgeInlineNodeTest {
                 List(BORDER_SIDES) {
                     px(DEFAULT_NODE_EDGE_WIDTH)
                 },
-                edges.map { it.widthPx }
+                edges.map { it.widthPx(isRightToLeft = false) }
             )
             assertEquals(name, 0f, node.style.box.padding.top)
             assertEquals(name, 0f, node.style.box.padding.bottom)
@@ -273,7 +233,9 @@ internal class RenderBridgeInlineNodeTest {
         assertEquals(DEFAULT_NODE_BACKGROUND, node.style.box.backgroundColor)
         assertEquals(
             List(BORDER_SIDES) { px(DEFAULT_NODE_EDGE_WIDTH) },
-            rendered.sortedSpans<EditorInlineNodeEdgeSpan>().map { it.widthPx }
+            rendered.sortedSpans<EditorInlineNodeEdgeSpan>().map {
+                it.widthPx(isRightToLeft = false)
+            }
         )
     }
 
@@ -496,10 +458,7 @@ internal class RenderBridgeInlineNodeTest {
                 textRun(TEXT_BEFORE_NODE),
                 *inlineNode(
                     textRun("x"),
-                    JSONObject().put(
-                        "type",
-                        "voidInline"
-                    ).put("nodeType", HARD_BREAK).put("docPos", HARD_BREAK_DOC_POS),
+                    hardBreak(HARD_BREAK_DOC_POS),
                     textRun("y")
                 )
             )

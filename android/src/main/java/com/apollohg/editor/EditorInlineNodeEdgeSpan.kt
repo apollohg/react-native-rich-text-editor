@@ -9,14 +9,25 @@ import android.text.Layout
 import android.text.Spannable
 import android.text.Spanned
 import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.text.TextUtils
 import android.text.style.LeadingMarginSpan
 import android.text.style.ReplacementSpan
 import java.util.Objects
 import kotlin.math.ceil
 
-internal class EditorInlineNodeEdgeSpan(val side: Side, val widthPx: Int) : ReplacementSpan() {
+private const val LINE_FEED = '\n'
+
+internal class EditorInlineNodeEdgeSpan(
+    val side: Side,
+    val leftWidthPx: Int,
+    val rightWidthPx: Int
+) : ReplacementSpan() {
     enum class Side { START, END }
+
+    fun widthPx(isRightToLeft: Boolean): Int =
+        if ((side == Side.START) != isRightToLeft) leftWidthPx else rightWidthPx
 
     override fun getSize(
         paint: Paint,
@@ -24,7 +35,11 @@ internal class EditorInlineNodeEdgeSpan(val side: Side, val widthPx: Int) : Repl
         start: Int,
         end: Int,
         fm: Paint.FontMetricsInt?
-    ): Int = widthPx
+    ): Int = if (leftWidthPx == rightWidthPx || text == null) {
+        leftWidthPx
+    } else {
+        widthPx(text.isRightToLeftParagraphAt(start))
+    }
 
     override fun draw(
         canvas: Canvas,
@@ -39,9 +54,20 @@ internal class EditorInlineNodeEdgeSpan(val side: Side, val widthPx: Int) : Repl
     ) = Unit
 
     override fun equals(other: Any?): Boolean =
-        other is EditorInlineNodeEdgeSpan && side == other.side && widthPx == other.widthPx
+        other is EditorInlineNodeEdgeSpan && side == other.side &&
+            leftWidthPx == other.leftWidthPx && rightWidthPx == other.rightWidthPx
 
-    override fun hashCode(): Int = Objects.hash(side, widthPx)
+    override fun hashCode(): Int = Objects.hash(side, leftWidthPx, rightWidthPx)
+}
+
+private fun CharSequence.isRightToLeftParagraphAt(offset: Int): Boolean {
+    val paragraphStart = TextUtils.lastIndexOf(this, LINE_FEED, offset - 1) + 1
+    val paragraphEnd = TextUtils.indexOf(this, LINE_FEED, offset).takeIf { it >= 0 } ?: length
+    return TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(
+        this,
+        paragraphStart,
+        paragraphEnd - paragraphStart
+    )
 }
 
 internal fun Spannable.applyInlineNodeEdge(edge: EditorInlineNodeEdgeSpan, start: Int, end: Int) {
@@ -66,7 +92,6 @@ internal object EditorInlineNodeEdgeAttachment {
     private const val MIN_INDENT_GROWTH_PX = 1
     private const val UNINDENTED_TAIL_LINES = 1
     private const val CENTRED_INDENT_SIDES = 2
-    private const val LINE_FEED = '\n'
 
     fun build(
         text: CharSequence,
