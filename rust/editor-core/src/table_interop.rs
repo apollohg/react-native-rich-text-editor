@@ -19,6 +19,7 @@ use crate::native_transaction_bridge::{
 };
 use crate::schema::presets::{
     prosemirror_schema, prosemirror_table_schema, tiptap_schema, tiptap_table_schema,
+    with_inline_tag_node,
 };
 use crate::schema::Schema;
 use crate::serialize::json_in::{from_prosemirror_json_with_limits, UnknownTypeMode};
@@ -484,8 +485,8 @@ impl RustPeer {
             payload.schema.unwrap_or(SchemaPreset::Tiptap),
             payload.tables,
         ) {
-            (SchemaPreset::Tiptap, false) => tiptap_schema(),
-            (SchemaPreset::Tiptap, true) => tiptap_table_schema(),
+            (SchemaPreset::Tiptap, false) => with_inline_tag_node(tiptap_schema()),
+            (SchemaPreset::Tiptap, true) => with_inline_tag_node(tiptap_table_schema()),
             (SchemaPreset::Prosemirror, false) => prosemirror_schema(),
             (SchemaPreset::Prosemirror, true) => prosemirror_table_schema(),
         };

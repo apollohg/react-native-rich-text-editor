@@ -249,6 +249,15 @@ const TaskItem = TiptapNode.create({
     parseHTML: () => [{ tag: 'li' }],
     renderHTML: ({ HTMLAttributes }) => ['li', HTMLAttributes, 0],
 });
+const Tag = TiptapNode.create({
+    name: 'tag',
+    group: 'inline',
+    inline: true,
+    content: 'text*',
+    addAttributes: () => ({ id: { default: null } }),
+    parseHTML: () => [{ tag: 'span[data-type="tag"]' }],
+    renderHTML: ({ HTMLAttributes }) => ['span', { ...HTMLAttributes, 'data-type': 'tag' }, 0],
+});
 
 function mountTiptap(
     sharedDocument: Y.Doc,
@@ -270,6 +279,7 @@ function mountTiptap(
             Text,
             TextStyle,
             Color,
+            Tag,
             ...(tables ? [Table, TableRow, TableHeader, TableCell, TaskList, TaskItem] : []),
             Collaboration.configure({ document: sharedDocument, field: fragmentName }),
             instrumentation,

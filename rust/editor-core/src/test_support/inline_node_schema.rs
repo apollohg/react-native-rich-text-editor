@@ -4,13 +4,12 @@ use super::ffi_v2_test::tiptap_schema_json;
 use super::mention_schema::{mention_node_spec_json, MENTION_NODE};
 use crate::model::Document;
 use crate::render::INLINE_NODE_START_EDGE;
-use crate::schema::presets::tiptap_table_schema;
+use crate::schema::presets::{tiptap_table_schema, with_inline_tag_node};
+pub(crate) use crate::schema::presets::{INLINE_TAG_NODE, TAG_ID_ATTR};
 use crate::schema::Schema;
 use crate::serialize::{from_prosemirror_json, UnknownTypeMode};
 
-pub(crate) const INLINE_TAG_NODE: &str = "tag";
 pub(crate) const MENTION_LABEL: &str = "Ada";
-pub(crate) const TAG_ID_ATTR: &str = "id";
 pub(crate) const TAG_DOC_TAG_ID: u64 = 7;
 pub(crate) const TAG_DOC_TEXT_BEFORE_NODE: &str = "ab";
 pub(crate) const TAG_DOC_NODE_TEXT: &str = "xy";
@@ -45,16 +44,7 @@ pub(crate) fn inline_tag_schema() -> Schema {
 }
 
 pub(crate) fn inline_tag_table_schema() -> Schema {
-    let base = tiptap_table_schema();
-    let inline_tag = inline_tag_schema();
-    let tag_spec = inline_tag
-        .node(INLINE_TAG_NODE)
-        .cloned()
-        .expect("the inline tag schema declares the tag node");
-    Schema::new(
-        base.all_nodes().cloned().chain([tag_spec]).collect(),
-        base.all_marks().cloned().collect(),
-    )
+    with_inline_tag_node(tiptap_table_schema())
 }
 
 pub(crate) fn inline_tag_document(json: &Value, schema: &Schema) -> Document {
