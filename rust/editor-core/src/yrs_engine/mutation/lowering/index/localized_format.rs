@@ -353,9 +353,9 @@ fn localized_existing_textblock_targets<T: ReadTxn>(
             (content.child_count() == 0 && !creates_text)
                 || content.iter().any(|child| {
                     !child.is_text()
-                        && !schema.is_inline_content_node(child.node_type())
                         && !(matches!(locator, LocalizedTextblockLocator::Insert(_))
                             && child.is_void())
+                        && !schema.is_inline_content_node(child.node_type())
                 })
         })
     {

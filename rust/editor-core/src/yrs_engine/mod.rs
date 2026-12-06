@@ -96,5 +96,6 @@ mod block_branch_index_tests;
 #[cfg(test)]
 pub(crate) use mutation::{
     force_eager_mutation_lowering_for_test, reset_import_lookup_event_count_for_test,
-    take_import_lookup_event_count_for_test,
+    reset_range_format_lowering_counts_for_test, take_import_lookup_event_count_for_test,
+    take_range_format_lowering_counts_for_test,
 };

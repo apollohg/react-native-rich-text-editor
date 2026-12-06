@@ -17,7 +17,14 @@ use crate::yrs_engine::observability::{
     reset_full_pass_counts_for_test, take_full_pass_counts_for_test, FullPassCounts,
 };
 use crate::yrs_engine::take_localized_leaf_text_hashes_for_test;
-use crate::yrs_engine::{EditingLimits, ResolvedSelection};
+use crate::yrs_engine::{
+    reset_range_format_lowering_counts_for_test, take_range_format_lowering_counts_for_test,
+};
+use crate::yrs_engine::{
+    Affinity, EditingLimits, EditorOffsetKind, HistoryPolicy, InitializationMode,
+    ResolvedSelection, RevisionedPosition, SelectionInput, SelectionIntent, TransactionOrigin,
+    TypedCommand, TypedTransaction, YrsDocumentEngine, YrsEngineConfig,
+};
 
 const OWNER_ID: u64 = 9;
 const INSERT_REQUEST_ID: u64 = 5;
@@ -58,6 +65,8 @@ const NODE_FREE_CONTENT_END: u32 = 7;
 const TRAILING_PARAGRAPHS: usize = 64;
 const TRAILING_PARAGRAPH_TEXT: &str = "trailing prose";
 const REPLICA_REQUEST_ID: u64 = 30;
+const BOLD_RANGE_SELECTION_REQUEST_ID: u64 = 31;
+const LOCALIZED_FORMAT_HITS_PER_TOGGLE: usize = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ExpectedRoute {
@@ -363,9 +372,8 @@ fn run_case(case: &TextblockEditCase, localized: bool, intent: &str) -> (RunAudi
     )
 }
 
-fn assert_route(case: &TextblockEditCase, audit: &RunAudit, passes: &FullPassCounts) {
-    let name = case.name;
-    let document_wide = [
+fn document_wide_passes(passes: &FullPassCounts) -> [(&'static str, usize); 7] {
+    [
         ("canonical_projections", passes.canonical_projections),
         ("canonical_serializations", passes.canonical_serializations),
         ("canonical_hashes", passes.canonical_hashes),
@@ -376,7 +384,12 @@ fn assert_route(case: &TextblockEditCase, audit: &RunAudit, passes: &FullPassCou
             "ordinary_step_applications",
             passes.ordinary_step_applications,
         ),
-    ];
+    ]
+}
+
+fn assert_route(case: &TextblockEditCase, audit: &RunAudit, passes: &FullPassCounts) {
+    let name = case.name;
+    let document_wide = document_wide_passes(passes);
     match case.route {
         ExpectedRoute::Localized => {
             assert!(audit.insert.is_ok(), "{name}: {:?}", audit.insert);
@@ -1279,14 +1292,16 @@ fn type_at_doc_pos(session: &mut EditorSession, doc_pos: u32) -> FullPassCounts 
         outcome.is_ok(),
         "typing at document position {doc_pos}: {outcome:?}"
     );
+    for (kind, count) in document_wide_passes(&passes) {
+        assert_eq!(
+            count, 0,
+            "typing at document position {doc_pos} left the localized insert and ran {kind}: {passes:#?}"
+        );
+    }
     passes
 }
 
 fn toggle_bold_over_doc_range(session: &mut EditorSession, from: u32, to: u32) -> FullPassCounts {
-    use crate::yrs_engine::{
-        Affinity, EditorOffsetKind, HistoryPolicy, RevisionedPosition, SelectionInput,
-        SelectionIntent, TransactionOrigin, TypedCommand, TypedTransaction,
-    };
     let document = session.engine.document().expect("the fixture is ready");
     let map = session.engine.position_map().expect("the fixture is ready");
     let point = |doc_pos| RevisionedPosition {
@@ -1295,7 +1310,7 @@ fn toggle_bold_over_doc_range(session: &mut EditorSession, from: u32, to: u32) -
         affinity: Affinity::Before,
     };
     let selection = TypedTransaction {
-        request_id: INSERT_REQUEST_ID - 1,
+        request_id: BOLD_RANGE_SELECTION_REQUEST_ID,
         base_document_revision: session.engine.revision(),
         origin: TransactionOrigin::LocalApi,
         operations: Vec::new(),
@@ -1310,6 +1325,7 @@ fn toggle_bold_over_doc_range(session: &mut EditorSession, from: u32, to: u32) -
         .apply_typed_transaction(selection)
         .expect("the fixture selects the range");
     reset_full_pass_counts_for_test();
+    reset_range_format_lowering_counts_for_test();
     let toggled = session.engine.apply_command(
         INSERT_REQUEST_ID,
         TypedCommand::ToggleMark {
@@ -1317,9 +1333,16 @@ fn toggle_bold_over_doc_range(session: &mut EditorSession, from: u32, to: u32) -
         },
     );
     let passes = take_full_pass_counts_for_test();
+    let (_, _, localized_format_hits, eager_format_fallbacks) =
+        take_range_format_lowering_counts_for_test();
     assert!(
         toggled.as_ref().is_ok_and(Option::is_some),
         "toggling bold over {from}..{to}: {toggled:?}"
+    );
+    assert_eq!(
+        (localized_format_hits, eager_format_fallbacks),
+        (LOCALIZED_FORMAT_HITS_PER_TOGGLE, 0),
+        "toggling bold over {from}..{to} must lower through the localized format path"
     );
     passes
 }
@@ -1365,7 +1388,6 @@ fn assert_derived_state_matches_a_fresh_build(session: &EditorSession, name: &st
 }
 
 fn stored_document_json(session: &EditorSession) -> Option<Value> {
-    use crate::yrs_engine::{InitializationMode, YrsDocumentEngine, YrsEngineConfig};
     let mut replica = YrsDocumentEngine::new(YrsEngineConfig {
         schema: session.engine.schema().clone(),
         fragment_name: FRAGMENT_NAME.into(),

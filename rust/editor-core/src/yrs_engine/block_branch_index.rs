@@ -3,7 +3,7 @@ use super::position::{
     utf16_offset_to_scalar, xml_out_pm_size, xml_text_plain_string, VOID_NODE_SIZE,
 };
 use crate::model::Document;
-use crate::position::{InlineNodeExit, PositionMap};
+use crate::position::PositionMap;
 use crate::schema::Schema;
 use crate::tables::commands::{NODE_CLOSING_TOKENS, NODE_OPENING_TOKENS};
 use smallvec::SmallVec;
@@ -40,13 +40,28 @@ fn text_branches<T: ReadTxn>(txn: &T, element: &XmlElementRef) -> SmallVec<[Bran
         .collect()
 }
 
-fn inline_size<T: ReadTxn>(txn: &T, node: &XmlOut, schema: &Schema) -> Option<u32> {
-    match node {
-        XmlOut::Text(text) => u32::try_from(xml_text_plain_string(text, txn)?.chars().count()).ok(),
-        XmlOut::Element(element) if is_void_element(element, txn, schema) => Some(VOID_NODE_SIZE),
-        XmlOut::Element(_) => xml_out_pm_size(txn, node, schema),
-        XmlOut::Fragment(_) => None,
+fn inline_size<T: ReadTxn>(
+    txn: &T,
+    node: &XmlOut,
+    inline_node_schema: Option<&Schema>,
+) -> Option<u32> {
+    match (node, inline_node_schema) {
+        (XmlOut::Text(text), _) => {
+            u32::try_from(xml_text_plain_string(text, txn)?.chars().count()).ok()
+        }
+        (XmlOut::Element(_), None) => Some(VOID_NODE_SIZE),
+        (XmlOut::Element(element), Some(schema)) if is_void_element(element, txn, schema) => {
+            Some(VOID_NODE_SIZE)
+        }
+        (XmlOut::Element(_), Some(schema)) => xml_out_pm_size(txn, node, schema),
+        (XmlOut::Fragment(_), _) => None,
     }
+}
+
+fn inline_node_schema<'a>(position_map: &PositionMap, schema: &'a Schema) -> Option<&'a Schema> {
+    position_map
+        .declares_inline_content_nodes()
+        .then_some(schema)
 }
 
 fn supports_inline_index(map: &PositionMap, document: &Document, index: usize) -> bool {
@@ -514,12 +529,13 @@ impl BlockBranchIndex {
         let block = self.blocks.get(block_index)?;
         let element = XmlElementRef::from(block.element.get_branch(txn)?);
         let start = position_map.effective_doc_start(block_index);
+        let inline_node_schema = inline_node_schema(position_map, schema);
         if offset.branch.id() == block.element {
             let inner = sequence_branch_index_to_doc_pos(
                 txn,
                 element.children(txn),
                 offset.index,
-                &|child| inline_size(txn, child, schema),
+                &|child| inline_size(txn, child, inline_node_schema),
             )?;
             return start.checked_add(inner);
         }
@@ -533,7 +549,7 @@ impl BlockBranchIndex {
                     )?);
                 }
             }
-            position = position.checked_add(inline_size(txn, &child, schema)?)?;
+            position = position.checked_add(inline_size(txn, &child, inline_node_schema)?)?;
         }
         None
     }
@@ -559,19 +575,20 @@ impl BlockBranchIndex {
         let index = low.checked_sub(1)?;
         if !supports_inline_index(position_map, document, index)
             || doc_pos > position_map.effective_doc_end(index)
-            || position_map.exit_inline_node(doc_pos, document, InlineNodeExit::Nearest) != doc_pos
+            || position_map.is_inside_inline_node(index, doc_pos, document)
         {
             return None;
         }
         let block = self.blocks.get(index)?;
         let element = XmlElementRef::from(block.element.get_branch(txn)?);
+        let inline_node_schema = inline_node_schema(position_map, schema);
         doc_pos_to_sticky_index_in_sequence(
             txn,
             element.children(txn),
             doc_pos - position_map.effective_doc_start(index),
             assoc,
             BranchPtr::from(AsRef::<Branch>::as_ref(&element)),
-            &|child| inline_size(txn, child, schema),
+            &|child| inline_size(txn, child, inline_node_schema),
         )
     }
 }

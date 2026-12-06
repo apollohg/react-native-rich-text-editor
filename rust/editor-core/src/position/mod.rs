@@ -229,17 +229,38 @@ impl PositionMap {
         doc: &Document,
         exit: InlineNodeExit,
     ) -> u32 {
-        if self.inline_content_node_types.is_empty() {
+        if !self.declares_inline_content_nodes() {
             return doc_pos;
         }
-        self.enclosing_inline_node_bounds(doc_pos, doc)
+        self.find_block_for_doc_pos(doc_pos)
+            .and_then(|block_idx| self.enclosing_inline_node_bounds(block_idx, doc_pos, doc))
             .map_or(doc_pos, |(before, after)| {
                 exit.side(before, after, doc_pos - before, after - doc_pos)
             })
     }
 
-    fn enclosing_inline_node_bounds(&self, doc_pos: u32, doc: &Document) -> Option<(u32, u32)> {
-        let block_idx = self.find_block_for_doc_pos(doc_pos)?;
+    pub(crate) fn declares_inline_content_nodes(&self) -> bool {
+        !self.inline_content_node_types.is_empty()
+    }
+
+    pub(crate) fn is_inside_inline_node(
+        &self,
+        block_idx: usize,
+        doc_pos: u32,
+        doc: &Document,
+    ) -> bool {
+        self.declares_inline_content_nodes()
+            && self
+                .enclosing_inline_node_bounds(block_idx, doc_pos, doc)
+                .is_some()
+    }
+
+    fn enclosing_inline_node_bounds(
+        &self,
+        block_idx: usize,
+        doc_pos: u32,
+        doc: &Document,
+    ) -> Option<(u32, u32)> {
         let block = self.blocks.get(block_idx)?;
         if block.is_void_block {
             return None;
