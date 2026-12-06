@@ -235,6 +235,10 @@ final class PositionBridge {
             }
             return NSRange(location: caret, length: 0)
         }
+        if let node = inlineNodeRange(strictlyContaining: selection.location, in: text),
+           inlineNodeRange(strictlyContaining: NSMaxRange(selection), in: text) == node {
+            return node
+        }
         let start = boundaryOutsideInlineNode(selection.location, previous: previous?.location, in: text) { $0.location }
         let end = boundaryOutsideInlineNode(NSMaxRange(selection), previous: previous.map(NSMaxRange), in: text) { NSMaxRange($0) }
         return NSRange(location: min(start, end), length: abs(end - start))

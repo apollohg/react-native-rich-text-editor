@@ -16,6 +16,15 @@ private final class StubTouch: UITouch {
     override func location(in view: UIView?) -> CGPoint { point }
 }
 
+private final class DependencyRecordingTap: UITapGestureRecognizer {
+    private(set) var failureRequirements: [UIGestureRecognizer] = []
+
+    override func require(toFail otherGestureRecognizer: UIGestureRecognizer) {
+        failureRequirements.append(otherGestureRecognizer)
+        super.require(toFail: otherGestureRecognizer)
+    }
+}
+
 private final class RecognizedTap: UITapGestureRecognizer {
     private let point: CGPoint
 
@@ -102,7 +111,7 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
     private struct WordCase {
         let offset: Int
         let direction: UITextDirection
-        let expected: NSRange?
+        let expected: NSRange
     }
 
     private struct Fixture {
@@ -281,6 +290,40 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
             XCTAssertEqual(textView.selectedRange, tagNodeRange, "double tap on word \(wordRange). \(describe(textView))")
             flushMainQueue()
             assertEngineSelection(fixture, anchor: Self.tagDocPos, head: Self.positionAfterNode, "double tap")
+        }
+    }
+
+    func testDoubleTapAfterACaretBesideTheNodeSelectsTheWholeNode() throws {
+        try withFixture { fixture in
+            let textView = fixture.textView
+            XCTAssertTrue(textView.placeCaret(at: point(overCharacterAt: 0, in: textView)))
+            let insideNode = try XCTUnwrap(textView.position(from: textView.beginningOfDocument, offset: nodeTextStart))
+            let word = try XCTUnwrap(textView.tokenizer.rangeEnclosingPosition(insideNode, with: .word, inDirection: .storage(.forward)))
+            let wordRange = utf16Range(word, in: textView)
+            for caret in [nodeStart, nodeEnd] {
+                select(NSRange(location: caret, length: 0), in: textView)
+                select(wordRange, in: textView)
+                XCTAssertEqual(textView.selectedRange, tagNodeRange, "first tap left the caret at \(caret), double tap word \(wordRange). \(describe(textView))")
+                flushMainQueue()
+                assertEngineSelection(fixture, anchor: Self.tagDocPos, head: Self.positionAfterNode, "caret at \(caret) then double tap")
+            }
+        }
+    }
+
+    func testEveryOtherTapWaitsForTheExclusiveNodeAndImageTaps() throws {
+        try withFixture { fixture in
+            let textView = fixture.textView
+            let recorder = DependencyRecordingTap()
+            textView.addGestureRecognizer(recorder)
+            defer { textView.removeGestureRecognizer(recorder) }
+            textView.installExclusiveTapDependencies()
+
+            for exclusive in [textView.imageSelectionTapRecognizer, textView.inlineNodePressRecognizer, textView.inlineNodeSelectionTapRecognizer] {
+                XCTAssertTrue(
+                    recorder.failureRequirements.contains { $0 === exclusive },
+                    "\(exclusive) missing from \(recorder.failureRequirements)"
+                )
+            }
         }
     }
 
