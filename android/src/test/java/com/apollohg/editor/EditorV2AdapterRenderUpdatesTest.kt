@@ -1460,7 +1460,147 @@ internal class EditorV2AdapterRenderUpdatesTest : EditorV2AdapterTestFixture() {
         assertEquals(2uL, adapter.baseDocumentRevision)
     }
 
+    private fun inlineNodeStartElement(): JSONObject = JSONObject()
+        .put("type", "inlineNodeStart")
+        .put("nodeType", INLINE_NODE_TYPE)
+        .put("docPos", INLINE_NODE_DOC_POS)
+        .put("attrs", JSONObject().put(INLINE_NODE_ATTR, INLINE_NODE_ATTR_VALUE))
+        .put("text", START_EDGE)
+
+    private fun inlineNodeEndElement(): JSONObject =
+        JSONObject().put("type", "inlineNodeEnd").put("text", END_EDGE)
+
+    private fun inlineNodeTextRun(text: String): JSONObject =
+        JSONObject().put("type", "textRun").put("text", text).put("marks", org.json.JSONArray())
+
+    private fun inlineNodeBlockStart(): JSONObject =
+        JSONObject().put("type", "blockStart").put("nodeType", "paragraph").put("depth", 0)
+
+    private fun inlineNodeBlockEnd(): JSONObject = JSONObject().put("type", "blockEnd")
+
+    private fun inlineNodeBlock(
+        start: JSONObject = inlineNodeStartElement(),
+        end: JSONObject = inlineNodeEndElement()
+    ): List<JSONObject> = listOf(
+        inlineNodeBlockStart(),
+        inlineNodeTextRun("ab"),
+        start,
+        inlineNodeTextRun("xy"),
+        end,
+        inlineNodeTextRun("cd"),
+        inlineNodeBlockEnd()
+    )
+
+    private fun adoptInlineNodeBlock(block: List<JSONObject>): String? {
+        val snapshot = JSONObject(atomicRenderSnapshot("base", "1"))
+            .put(
+                "renderBlocks",
+                org.json.JSONArray().put(org.json.JSONArray().apply { block.forEach(::put) })
+            )
+        val adapter = makeAdapter()
+        backend.nextRenderUpdateResult = EditorV2CallResult.Ok(snapshot.toString())
+        return adapter.adoptExternalRender(JSONObject().put("documentVersion", "0").toString())
+    }
+
+    private fun assertInlineNodeBlockRejected(name: String, block: List<JSONObject>) {
+        assertNotNull("the well-formed block is accepted", adoptInlineNodeBlock(inlineNodeBlock()))
+        assertNull(
+            "$name: ${block.joinToString { it.optString("type") }}",
+            adoptInlineNodeBlock(block)
+        )
+    }
+
+    @Test
+    fun `validator accepts inline node elements`() {
+        assertNotNull(adoptInlineNodeBlock(inlineNodeBlock()))
+        assertNotNull(
+            "attrs are optional",
+            adoptInlineNodeBlock(
+                inlineNodeBlock(
+                    start = inlineNodeStartElement().apply {
+                        remove("attrs")
+                    }
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `validator rejects malformed inline node elements`() {
+        val cases = listOf(
+            "start without text" to inlineNodeBlock(
+                start = inlineNodeStartElement().apply { remove("text") }
+            ),
+            "start with a negative docPos" to inlineNodeBlock(
+                start = inlineNodeStartElement().put("docPos", -1)
+            ),
+            "start with array attrs" to inlineNodeBlock(
+                start = inlineNodeStartElement().put("attrs", org.json.JSONArray())
+            ),
+            "start with an extra label" to inlineNodeBlock(
+                start = inlineNodeStartElement().put("label", INLINE_NODE_TYPE)
+            ),
+            "end with an extra nodeType" to inlineNodeBlock(
+                end = inlineNodeEndElement().put("nodeType", INLINE_NODE_TYPE)
+            ),
+            "end without text" to inlineNodeBlock(
+                end = inlineNodeEndElement().apply { remove("text") }
+            )
+        )
+        for ((name, block) in cases) assertInlineNodeBlockRejected(name, block)
+    }
+
+    @Test
+    fun `validator rejects an inline node end with no open node`() {
+        assertInlineNodeBlockRejected(
+            "end with no open node",
+            inlineNodeBlock().filterNot { it.optString("type") == "inlineNodeStart" }
+        )
+    }
+
+    @Test
+    fun `validator rejects an inline node start while one is open`() {
+        assertInlineNodeBlockRejected(
+            "start while one is open",
+            inlineNodeBlock().toMutableList().apply { add(3, inlineNodeStartElement()) }
+        )
+    }
+
+    @Test
+    fun `validator rejects a block start while an inline node is open`() {
+        assertInlineNodeBlockRejected(
+            "block start while a node is open",
+            inlineNodeBlock().toMutableList().apply { add(3, inlineNodeBlockStart()) }
+        )
+    }
+
+    @Test
+    fun `validator rejects a block end while an inline node is open`() {
+        assertInlineNodeBlockRejected(
+            "block end while a node is open",
+            inlineNodeBlock().toMutableList().apply { add(3, inlineNodeBlockEnd()) }
+        )
+    }
+
+    @Test
+    fun `validator rejects an inline node never closed in its block`() {
+        assertInlineNodeBlockRejected(
+            "start never closed",
+            listOf(
+                inlineNodeBlockStart(),
+                inlineNodeTextRun("ab"),
+                inlineNodeBlockEnd(),
+                inlineNodeStartElement(),
+                inlineNodeTextRun("xy")
+            )
+        )
+    }
+
     private companion object {
         const val TABLE_SNAPSHOT_REVISION = 1uL
+        const val INLINE_NODE_TYPE = "tag"
+        const val INLINE_NODE_DOC_POS = 3
+        const val INLINE_NODE_ATTR = "id"
+        const val INLINE_NODE_ATTR_VALUE = 7
     }
 }

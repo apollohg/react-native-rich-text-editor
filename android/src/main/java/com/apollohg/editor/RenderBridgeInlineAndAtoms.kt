@@ -41,7 +41,9 @@ internal fun RenderBridge.appendStyledText(
     pendingLeadingMargins: MutableMap<Int, PendingLeadingMargin>,
     theme: EditorTheme?,
     density: Float,
-    applyBlockSpans: Boolean = true
+    applyBlockSpans: Boolean = true,
+    inlineNodeText: EditorTextStyle? = null,
+    verticalInsetPx: Int = 0
 ) {
     val start = builder.length
     builder.append(text)
@@ -64,7 +66,8 @@ internal fun RenderBridge.appendStyledText(
                     is JSONObject -> it.optString("type")
                     else -> null
                 }
-            }
+            },
+            inlineNodeText
         )
         builder.setSpan(
             EditorResolvedTextSpan(
@@ -77,7 +80,8 @@ internal fun RenderBridge.appendStyledText(
                         backgroundColor = appearance.background(null)
                     )
                 ),
-                theme.fontDensity(density)
+                theme.fontDensity(density),
+                verticalInsetPx
             ),
             start,
             end,
@@ -262,6 +266,22 @@ internal fun RenderBridge.appendStyledText(
         applyBlockStyle(builder, start, end, blockStack, pendingLeadingMargins, theme, density)
     }
 }
+
+internal fun surroundingInlineTextStyle(
+    blockStack: List<BlockContext>,
+    baseFontSize: Float,
+    textColor: Int,
+    theme: EditorTheme?,
+    density: Float
+): EditorTextStyle = EditorTextStyle(
+    fontSize = baseFontSize / theme.fontDensity(density),
+    color = textColor
+).mergedWith(
+    theme?.styleSheet?.resolveText(
+        blockStack.lastOrNull()?.nodeType ?: "paragraph",
+        blockStack.dropLast(1).map { it.nodeType }
+    )
+)
 
 private fun editorMarkAppearance(marks: List<Any>): EditorMarkAppearance = EditorMarkAppearance.of(
     marks.mapNotNull {
@@ -521,18 +541,7 @@ internal fun RenderBridge.appendOpaqueInlineAtom(
     builder.append(text)
     val end = builder.length
     if (isMention && theme?.styleSheet != null) {
-        val base = EditorTextStyle(
-            fontSize = baseFontSize / theme.fontDensity(density),
-            color = textColor
-        )
-            .mergedWith(
-                theme.styleSheet.resolveText(
-                    blockStack.lastOrNull()?.nodeType ?: "paragraph",
-                    blockStack.dropLast(1).map {
-                        it.nodeType
-                    }
-                )
-            )
+        val base = surroundingInlineTextStyle(blockStack, baseFontSize, textColor, theme, density)
         builder.setSpan(
             EditorMentionSpan(
                 resolvedMentionStyle(

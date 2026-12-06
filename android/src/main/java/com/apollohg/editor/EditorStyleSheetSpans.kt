@@ -14,9 +14,17 @@ import android.text.style.MetricAffectingSpan
 
 internal open class EditorResolvedTextSpan(
     val style: EditorTextStyle,
-    internal val density: Float
+    internal val density: Float,
+    val verticalInsetPx: Int = 0
 ) : MetricAffectingSpan() {
-    val lineHeightPx: Int? get() = style.lineHeight?.times(density)?.toInt()
+    val lineHeightPx: Int?
+        get() {
+            val styledLineHeightPx = style.lineHeight?.times(density)?.toInt()
+            if (verticalInsetPx == 0) return styledLineHeightPx
+            val metrics = TextPaint().also(::updateMeasureState).fontMetricsInt
+            return maxOf(styledLineHeightPx ?: 0, metrics.descent - metrics.ascent) +
+                verticalInsetPx
+        }
 
     override fun updateMeasureState(paint: TextPaint) {
         style.fontSize?.let { paint.textSize = it * density }

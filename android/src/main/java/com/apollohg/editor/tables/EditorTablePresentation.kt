@@ -1,5 +1,8 @@
 package com.apollohg.editor.tables
 
+import com.apollohg.editor.INLINE_NODE_END_ELEMENT_TYPE
+import com.apollohg.editor.INLINE_NODE_START_ELEMENT_TYPE
+import com.apollohg.editor.inlineNodeElementsPaired
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.editor_core.FfiViewerElement
@@ -54,11 +57,14 @@ internal fun inputElements(
                 value.put("type", "textRun").put("text", element.text).put("marks", marks)
             }
 
-            is FfiViewerElement.InlineNodeStart ->
-                value.put("type", "textRun").put("text", element.text).put("marks", JSONArray())
+            is FfiViewerElement.InlineNodeStart -> value.put("type", INLINE_NODE_START_ELEMENT_TYPE)
+                .put("nodeType", element.nodeType)
+                .put("docPos", (absoluteDocPos(element.docPos) ?: return null).toLong())
+                .put("attrs", JSONObject(element.attrsJson))
+                .put("text", element.text)
 
             is FfiViewerElement.InlineNodeEnd ->
-                value.put("type", "textRun").put("text", element.text).put("marks", JSONArray())
+                value.put("type", INLINE_NODE_END_ELEMENT_TYPE).put("text", element.text)
 
             is FfiViewerElement.InlineAtom -> value.put(
                 "type",
@@ -100,5 +106,5 @@ internal fun inputElements(
         }
         result.put(value)
     }
-    return result
+    return result.takeIf(::inlineNodeElementsPaired)
 }

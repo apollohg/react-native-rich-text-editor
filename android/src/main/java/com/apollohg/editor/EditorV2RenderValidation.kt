@@ -244,6 +244,17 @@ private fun validRenderElement(value: Any?): Boolean {
             (!jsonObject.has("attrs") || jsonObject.opt("attrs") is JSONObject) &&
             (!jsonObject.has("mentionTheme") || validMentionTheme(jsonObject.opt("mentionTheme")))
 
+        INLINE_NODE_START_ELEMENT_TYPE -> onlyKeys(
+            jsonObject,
+            setOf("type", "nodeType", "docPos", "attrs", "text")
+        ) &&
+            jsonObject.opt("nodeType") is String && jsonObject.opt("text") is String &&
+            scalarField(jsonObject, "docPos") != null &&
+            (!jsonObject.has("attrs") || jsonObject.opt("attrs") is JSONObject)
+
+        INLINE_NODE_END_ELEMENT_TYPE -> exactKeys(jsonObject, setOf("type", "text")) &&
+            jsonObject.opt("text") is String
+
         "opaqueBlockAtom" -> onlyKeys(
             jsonObject,
             setOf("type", "nodeType", "label", "docPos", "attrs")
@@ -288,11 +299,27 @@ internal fun semanticBlockTableIds(block: JSONArray): List<String>? {
     return tableIds ?: emptyList()
 }
 
+private val INLINE_NODE_CONTENT_ELEMENT_TYPES = setOf("textRun", "voidInline")
+
+internal fun inlineNodeElementsPaired(block: JSONArray): Boolean {
+    var open = false
+    for (index in 0 until block.length()) {
+        val type = (block.opt(index) as? JSONObject)?.opt("type")
+        when {
+            type == INLINE_NODE_START_ELEMENT_TYPE -> if (open) return false else open = true
+            type == INLINE_NODE_END_ELEMENT_TYPE -> if (open) open = false else return false
+            open && type !in INLINE_NODE_CONTENT_ELEMENT_TYPES -> return false
+        }
+    }
+    return !open
+}
+
 private fun validRenderBlocks(value: Any?): Boolean {
     val blocks = value as? JSONArray ?: return false
     val elements = mutableListOf<Any?>()
     for (blockIndex in 0 until blocks.length()) {
         val block = blocks.optJSONArray(blockIndex) ?: return false
+        if (!inlineNodeElementsPaired(block)) return false
         for (index in 0 until block.length()) elements.add(block.opt(index))
     }
     return validSemanticRenderElements(elements)

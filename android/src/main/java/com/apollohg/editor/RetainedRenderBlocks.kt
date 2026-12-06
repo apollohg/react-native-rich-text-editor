@@ -20,7 +20,8 @@ internal class RetainedAtomNode(
 internal class RetainedRenderBlock private constructor(
     private val encoded: ByteArray,
     val tableIds: List<String>?,
-    val atomNodes: List<RetainedAtomNode>?
+    val atomNodes: List<RetainedAtomNode>?,
+    val inlineNodePositions: List<Long>?
 ) {
     fun parse(): JSONArray = JSONArray(String(encoded, Charsets.UTF_8))
 
@@ -31,6 +32,8 @@ internal class RetainedRenderBlock private constructor(
         fun from(block: JSONArray): RetainedRenderBlock {
             var tableIds: MutableList<String>? = null
             var atomNodes: MutableList<RetainedAtomNode>? = null
+            var inlineNodePositions: MutableList<Long>? = null
+            var malformedInlineNode = false
             var malformedTable = false
             var nonObjectElement = false
             for (index in 0 until block.length()) {
@@ -55,12 +58,28 @@ internal class RetainedRenderBlock private constructor(
                             exactV2U32(element.opt(RENDER_DOC_POSITION_FIELD) as? Number)?.toLong()
                         )
                     )
+                } else if (type == INLINE_NODE_START_ELEMENT_TYPE) {
+                    val position =
+                        exactV2U32(element.opt(RENDER_DOC_POSITION_FIELD) as? Number)?.toLong()
+                    if (position == null) {
+                        malformedInlineNode = true
+                    } else {
+                        (
+                            inlineNodePositions
+                                ?: mutableListOf<Long>().also { inlineNodePositions = it }
+                            ).add(position)
+                    }
                 }
             }
             return RetainedRenderBlock(
                 block.toString().toByteArray(Charsets.UTF_8),
                 if (malformedTable) null else tableIds ?: emptyList(),
-                if (nonObjectElement) null else atomNodes ?: emptyList()
+                if (nonObjectElement) null else atomNodes ?: emptyList(),
+                if (nonObjectElement || malformedInlineNode) {
+                    null
+                } else {
+                    inlineNodePositions ?: emptyList()
+                }
             )
         }
     }

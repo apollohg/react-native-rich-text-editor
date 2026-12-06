@@ -77,7 +77,8 @@ private data class EditorStyleRule(val path: List<String>, val style: JSONObject
 private data class EditorStyleQuery(
     val element: String,
     val ancestors: List<String>,
-    val marks: List<String> = emptyList()
+    val marks: List<String> = emptyList(),
+    val inlineNodeText: EditorTextStyle? = null
 )
 
 private class ResolvedElementStyle(val style: EditorElementStyle?)
@@ -136,15 +137,19 @@ class EditorStyleSheet private constructor(
     fun resolveText(
         element: String,
         ancestors: List<String> = emptyList(),
-        marks: List<String> = emptyList()
-    ): EditorTextStyle = resolvedTexts.getOrPut(EditorStyleQuery(element, ancestors, marks)) {
-        computeText(element, ancestors, marks)
+        marks: List<String> = emptyList(),
+        inlineNodeText: EditorTextStyle? = null
+    ): EditorTextStyle = resolvedTexts.getOrPut(
+        EditorStyleQuery(element, ancestors, marks, inlineNodeText)
+    ) {
+        computeText(element, ancestors, marks, inlineNodeText)
     }
 
     private fun computeText(
         element: String,
         ancestors: List<String>,
-        marks: List<String>
+        marks: List<String>,
+        inlineNodeText: EditorTextStyle?
     ): EditorTextStyle {
         val name = canonicalElement(element)
         var result = resolveBaseText(name, ancestors)
@@ -152,6 +157,7 @@ class EditorStyleSheet private constructor(
             result =
                 result.mergedWith(EditorTextStyle.fromJson(it.style)?.copy(backgroundColor = null))
         }
+        result = result.mergedWith(inlineNodeText)
         val active = marks.map(::canonicalMark).toSet()
         STYLED_INLINE_MARKS.filter {
             it in active
@@ -209,12 +215,23 @@ class EditorStyleSheet private constructor(
     companion object {
         internal fun decodeTheme(root: JSONObject): EditorTheme? {
             if ((root.opt("version") as? Number)?.toDouble() != 1.0 ||
-                (root.has("styles") && root.optJSONObject("styles") == null)
+                (root.has(STYLES_THEME_KEY) && root.optJSONObject(STYLES_THEME_KEY) == null) ||
+                (
+                    root.has(INLINE_NODES_THEME_KEY) &&
+                        root.optJSONObject(INLINE_NODES_THEME_KEY) == null
+                    )
             ) {
                 return null
             }
-            val values = root.optJSONObject("styles") ?: JSONObject()
+            val values = root.optJSONObject(STYLES_THEME_KEY) ?: JSONObject()
             if (values.keys().asSequence().any { values.optJSONObject(it) == null }) return null
+            val inlineNodeValues = root.optJSONObject(INLINE_NODES_THEME_KEY) ?: JSONObject()
+            if (inlineNodeValues.keys().asSequence().any {
+                    inlineNodeValues.optJSONObject(it) == null
+                }
+            ) {
+                return null
+            }
             val sheet = EditorStyleSheet(
                 values.keys().asSequence().associateWith { name ->
                     decodeElement(values.getJSONObject(name), defaultBox(name))
@@ -266,6 +283,9 @@ class EditorStyleSheet private constructor(
                     content.left
                 ),
                 styleSheet = sheet,
+                inlineNodes = inlineNodeValues.keys().asSequence().associateWith { nodeType ->
+                    decodeElement(inlineNodeValues.getJSONObject(nodeType))
+                },
                 table = com.apollohg.editor.tables.TableStyle.fromJson(root.optJSONObject("table"))
             )
         }
@@ -341,6 +361,9 @@ class EditorStyleSheet private constructor(
         }
     }
 }
+
+private const val STYLES_THEME_KEY = "styles"
+private const val INLINE_NODES_THEME_KEY = "inlineNodes"
 
 private val STYLE_NAMES = setOf(
     "content", "text", "paragraph", "h1", "h2", "h3", "h4", "h5", "h6",

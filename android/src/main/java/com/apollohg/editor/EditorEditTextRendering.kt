@@ -5,7 +5,7 @@ import android.text.Spanned
 
 private fun isRenderedContentSpan(span: Any): Boolean =
     span is android.text.style.CharacterStyle || span is android.text.style.ParagraphStyle ||
-        span is Annotation || span is CodeBlockMetadataSpan
+        span is Annotation || span is CodeBlockMetadataSpan || span is EditorInlineNodeSpan
 
 private fun EditorEditText.replaceRenderedContentSpans(spannable: Spanned) {
     editableText.getSpans(0, editableText.length, Any::class.java).filter {
@@ -388,7 +388,11 @@ internal fun renderedTextMatches(left: CharSequence?, right: CharSequence): Bool
                     }
                 }
 
-                is EditorResolvedTextSpan -> span.style to span.density
+                is EditorResolvedTextSpan -> Triple(span.style, span.density, span.verticalInsetPx)
+
+                is EditorInlineNodeEdgeSpan -> span
+
+                is EditorInlineNodeSpan -> span to span.docPos
 
                 is EditorScriptSpan -> span.position
 

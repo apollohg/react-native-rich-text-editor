@@ -36,7 +36,9 @@ object RenderBridge {
         var isFirstBlock: Boolean = true,
         var nextBlockSpacingBefore: Float? = null,
         var pendingListBoundarySpacing: Float? = null,
-        var trailingFragmentInBlockquote: Boolean = false
+        var trailingFragmentInBlockquote: Boolean = false,
+        var openInlineNode: OpenInlineNode? = null,
+        var inlineNodeOrdinal: Int = 0
     ) {
         fun replaceNextBlockSpacing(spacing: Float?) {
             nextBlockSpacingBefore = spacing
