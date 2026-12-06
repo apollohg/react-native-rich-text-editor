@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.3.1] - 2026-12-06
+
+### Added
+
+- The editor and `RichTextViewer` now render highlight, text color, background color, subscript and superscript marks. Style bare highlights with the new `highlight` style sheet entry.
+- In development, the editor and `RichTextViewer` warn when content uses node types the schema does not declare, and name the schema preset that declares them.
+
+### Changed
+
+- The package now ships a prelinked iOS framework and xz-compressed Android libraries, which makes the download smaller. CocoaPods and Gradle expand them at build time (#23).
+
 ## [2.3.0] - 2026-12-04
 
 ### Added
@@ -862,6 +873,7 @@ This is a hard cutover to shared native document, collaboration, and viewer boun
 - Controlled and uncontrolled content modes (HTML and JSON).
 - Undo/redo history.
 
+[2.3.1]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.3.0...2.3.1
 [2.3.0]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.5...2.3.0
 [2.2.5]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.4...2.2.5
 [2.2.4]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.3...2.2.4
