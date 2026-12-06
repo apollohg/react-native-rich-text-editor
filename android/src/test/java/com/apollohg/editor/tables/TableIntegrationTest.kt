@@ -252,6 +252,41 @@ internal class TableIntegrationTest : NativeEditorExpoViewTestSupport() {
         }
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `cell text breaks into the same lines when drawn active and measured for a remote caret`() =
+        withTable(LINE_BREAK_DOCUMENT) { fixture ->
+            val cellPosition = fixture.positions()[GRID_FIRST]
+            val caretPosition = cellPosition + TEXT_OFFSET_INSIDE_CELL
+            val drawnLayout = fixture.presentedCell(cellPosition).cell.content.blocks
+                .flatMap { it.fragments }
+                .single { it.kind == PreparedProseFragmentKind.TEXT }
+                .layout
+            fixture.setPeers(
+                listOf(Peer(FIRST_PEER, FIRST_PEER_COLOR, caretPosition, caretPosition, null))
+            )
+            val remoteLayout =
+                requireNotNull(fixture.surface.remoteTextLayout(caretPosition)).layout
+            fixture.tapCell(cellPosition)
+            fixture.relayout()
+            val activeLayout = requireNotNull(fixture.view.richTextView.activeTextInput.layout)
+            val drawn = lineBreaks(requireNotNull(drawnLayout))
+            val remote = lineBreaks(remoteLayout)
+            val active = lineBreaks(activeLayout)
+            val report = "drawn inactive cell:\n${drawn.joinToString("\n")}\n" +
+                "remote caret layout:\n${remote.joinToString("\n")}\n" +
+                "active cell input:\n${active.joinToString("\n")}"
+            assertTrue("every path must break the cell text alike\n$report", drawn == remote)
+            assertTrue("every path must break the cell text alike\n$report", drawn == active)
+        }
+
+    private fun lineBreaks(layout: android.text.Layout): List<String> =
+        (0 until layout.lineCount).map { line ->
+            val start = layout.getLineStart(line)
+            val end = layout.getLineEnd(line)
+            "[$start,$end) '${layout.text.subSequence(start, end)}'"
+        }
+
     private fun fallbackClients(fixture: Fixture): List<String> =
         fixture.view.richTextView.remoteSelectionDebugSnapshotsForTesting().map { it.clientId }
 
@@ -1923,6 +1958,15 @@ internal class TableIntegrationTest : NativeEditorExpoViewTestSupport() {
         const val SECOND_PEER_COLOR = "#0000FF"
         const val PEER_NAME = "Remote"
         const val ATOM_NODE_SIZE = 1
+        const val LINE_BREAK_TEXT = "alpha beta gamma delta epsilon zeta eta theta iota kappa " +
+            "lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega"
+        const val LINE_BREAK_COLUMN_WIDTH = 132
+        const val LINE_BREAK_DOCUMENT = """{"type":"doc","content":[{"type":"table",""" +
+            """"content":[{"type":"table_row","content":[{"type":"table_cell",""" +
+            """"attrs":{"colwidth":[$LINE_BREAK_COLUMN_WIDTH]},""" +
+            """"content":[{"type":"paragraph","content":[{"type":"text",""" +
+            """"text":"$LINE_BREAK_TEXT"}]}]}]}]},""" +
+            """{"type":"paragraph","content":[{"type":"text","text":"after"}]}]}"""
         const val IMAGE_CELL_DOCUMENT = """{"type":"doc","content":[{"type":"table",
             "content":[{"type":"table_row","content":[{"type":"table_cell","content":[
             {"type":"image","attrs":{"src":"invalid-presence-image","width":800,"height":400}},

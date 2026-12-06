@@ -1490,7 +1490,9 @@ internal class EditorTableSurface(private val host: RichTextEditorView) :
                     insetLeftPx = 0,
                     tableDirection = tableDirection
                 )
-            val engine = StaticLayoutAndroidProseLayoutEngine().apply {
+            val engine = StaticLayoutAndroidProseLayoutEngine(
+                StaticLayoutAndroidProseLayoutEngine.EDITOR_BREAK_STRATEGY
+            ).apply {
                 tableCellMeasurementEnabled = true
                 tableMeasurementViewportHeightPx = host.editorScrollView.height.takeIf { it > 0 }
                     ?: host.height.takeIf { it > 0 } ?: input.resources.displayMetrics.heightPixels

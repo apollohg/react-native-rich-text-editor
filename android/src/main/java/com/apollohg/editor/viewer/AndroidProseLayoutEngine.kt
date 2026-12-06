@@ -275,8 +275,12 @@ internal class ResolvedTextStyleSpan(internal val typeface: Typeface, internal v
     override fun updateDrawState(textPaint: TextPaint) = updateMeasureState(textPaint)
 }
 
-internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
+internal class StaticLayoutAndroidProseLayoutEngine(
+    private val breakStrategy: Int = VIEWER_BREAK_STRATEGY
+) : AndroidProseLayoutEngine {
     companion object {
+        const val VIEWER_BREAK_STRATEGY = Layout.BREAK_STRATEGY_HIGH_QUALITY
+        const val EDITOR_BREAK_STRATEGY = Layout.BREAK_STRATEGY_SIMPLE
         const val MAX_TABLE_PREPARATION_WORKERS = 2
         private const val PHYSICAL_PIXEL_LAYOUT_SCALE = 1f
         private const val MINIMUM_CELL_CONTENT_WIDTH_PX = 1
@@ -339,7 +343,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         if (indices.isEmpty()) return TablePreparationPlan(transientIndices = transientIndices)
         val observerLock = Any()
         val engines = List(count) {
-            StaticLayoutAndroidProseLayoutEngine().also { worker ->
+            StaticLayoutAndroidProseLayoutEngine(breakStrategy).also { worker ->
                 worker.tablePreparationWorkerLimit = 1
                 worker.tableCellPreparationObserver =
                     { index, contentKey ->
@@ -2765,7 +2769,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         val plainPaint = paint.copy(resolvedStyle = null)
         val count = staticLayoutCount
         return { cells ->
-            val engine = StaticLayoutAndroidProseLayoutEngine()
+            val engine = StaticLayoutAndroidProseLayoutEngine(breakStrategy)
             PlainTableCellMeasurer.measure(cells) { text, width ->
                 engine.staticLayout(text, plainPaint, width, usePlainText = true)
             }.also { count.addAndGet(engine.staticLayoutsBuilt) }
@@ -2840,7 +2844,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
                 }
             }
             .setIncludePad(false)
-            .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+            .setBreakStrategy(breakStrategy)
             .build()
     }
 
