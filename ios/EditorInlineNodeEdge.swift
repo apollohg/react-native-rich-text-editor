@@ -238,7 +238,8 @@ extension EditorLayoutManager {
 
     @discardableResult
     func reattachInlineNodeEdges(in characters: @autoclosure () -> NSRange) -> Bool {
-        guard let container = inlineNodeEdgeTextContainer,
+        guard holdsInlineNodeEdges,
+              let container = inlineNodeEdgeTextContainer,
               !container.separatedLineStarts.isEmpty,
               !container.isReattachingEdges,
               let storage = textStorage
@@ -315,7 +316,7 @@ extension EditorLayoutManager {
         let container = NSTextContainer(size: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         manager.addTextContainer(container)
-        text.addLayoutManager(manager)
+        manager.attach(to: text)
         return manager.usedRect(for: container).width
     }
 

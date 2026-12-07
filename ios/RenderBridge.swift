@@ -876,7 +876,7 @@ final class RenderBridge {
         textContainer.lineFragmentPadding = 0
 
         layoutManager.addTextContainer(textContainer)
-        textStorage.addLayoutManager(layoutManager)
+        layoutManager.attach(to: textStorage)
 
         layoutManager.ensureLayout(for: textContainer)
 

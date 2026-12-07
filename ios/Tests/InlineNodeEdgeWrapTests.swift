@@ -670,6 +670,31 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         XCTAssertTrue(attached.manager.holdsInlineNodeEdges, "a layout manager added to text that already holds a node")
     }
 
+    func testEditorWithoutNodesReadsNoEdgeAttributeOnAttributeEditsOrRelayout() throws {
+        let plain = NSAttributedString(string: Self.leadingText + Self.wrappingNodeText + Self.trailingText, attributes: [.font: font])
+        let width = Self.wrappingWindowWidths[0]
+        let textView = liveEditor(showing: plain, textWidth: width)
+        let wholeText = NSRange(location: 0, length: textView.textStorage.length)
+        let storageClass: AnyClass = type(of: textView.textStorage)
+        var lineCount = 0
+
+        let reads = try EdgeAttributeReadCapture.count(on: storageClass) {
+            textView.textStorage.addAttribute(.foregroundColor, value: UIColor.red, range: wholeText)
+            Self.setTextWidth(width * 2, of: textView, height: Self.liveEditorHeight)
+            Self.setTextWidth(width, of: textView, height: Self.liveEditorHeight)
+            lineCount = lineRanges(in: textView.layoutManager).count
+        }
+
+        XCTAssertGreaterThan(lineCount, 1, "the plain text must wrap at width \(width)")
+        XCTAssertFalse(textView.editorLayoutManager.holdsInlineNodeEdges, "text without edges")
+        XCTAssertEqual(reads, 0, "an attribute edit and relayout over \(lineCount) lines read the edge attribute \(reads) times")
+        XCTAssertTrue(
+            method_getImplementation(try XCTUnwrap(class_getInstanceMethod(EditorLayoutManager.self, #selector(getter: NSLayoutManager.textStorage))))
+                == method_getImplementation(try XCTUnwrap(class_getInstanceMethod(NSLayoutManager.self, #selector(getter: NSLayoutManager.textStorage)))),
+            "the layout manager must keep the stock text storage accessor that TextKit reads per glyph fill"
+        )
+    }
+
     func testDrawingReattachesLinesLaidOutOnDemand() {
         let chip = self.chip(Self.wrappingFixture, stack: .textKit)
         let width = Self.wrappingWindowWidths[0]
@@ -961,7 +986,7 @@ final class InlineNodeEdgeWrapTests: XCTestCase {
         let container = EditorInlineNodeEdgeTextContainer(size: CGSize(width: width, height: Self.unboundedExtent))
         container.lineFragmentPadding = 0
         manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
+        manager.attach(to: storage)
         if ensuringLayout { manager.ensureLayout(for: container) }
         return TextKitLayout(storage: storage, manager: manager)
     }
