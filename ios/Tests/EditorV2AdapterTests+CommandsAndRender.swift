@@ -533,50 +533,108 @@ extension EditorV2AdapterTests {
             "paired nodes in consecutive blocks are valid")
     }
 
-    func testValidatorAllowsOnlyTextAndVoidInlinesInsideAnOpenNode() {
-        let allowed: [(name: String, element: [String: Any])] = [
-            ("text run", ["type": "textRun", "text": "z", "marks": []]),
-            ("hard break", ["type": "voidInline", "nodeType": "hardBreak", "docPos": 5])
-        ]
-        let rejected: [(name: String, element: [String: Any])] = [
-            ("inline atom", ["type": "opaqueInlineAtom", "nodeType": "mention", "label": "@a", "docPos": 5]),
-            ("void block", ["type": "voidBlock", "nodeType": "horizontalRule", "docPos": 5]),
-            ("block atom", ["type": "opaqueBlockAtom", "nodeType": "card", "label": "card", "docPos": 5])
-        ]
-        for (name, element) in allowed + rejected {
-            let valid = allowed.contains { $0.name == name }
-            var block = Self.inlineNodeBlock
-            block.insert(element, at: Self.inlineNodeStartIndex + 1)
-            XCTAssertEqual(EditorV2Adapter.validSemanticRenderElements(block), valid, "\(name) inside a node: \(block)")
-            var outside = Self.inlineNodeBlock
-            outside.insert(element, at: Self.inlineNodeStartIndex)
-            XCTAssertTrue(EditorV2Adapter.validSemanticRenderElements(outside), "\(name) outside a node: \(outside)")
+    private enum PairingToken {
+        case blockStart
+        case blockEnd
+        case text
+        case nodeStart
+        case nodeEnd
+        case hardBreak
+        case opaqueMention
+        case voidMention
+        case voidRule
+        case blockAtom
+
+        static let docPos: UInt32 = 5
+        static let mentionLabel = "@a"
+        static let blockAtomLabel = "card"
+
+        var viewerElement: FfiViewerElement {
+            switch self {
+            case .blockStart: .blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false)
+            case .blockEnd: .blockEnd
+            case .text: .textRun(text: "xy", marks: [])
+            case .nodeStart: .inlineNodeStart(nodeType: "tag", docPos: 3, attrsJson: "{\"id\":7}", text: InlineNodeEdgeWrapTests.startEdge)
+            case .nodeEnd: .inlineNodeEnd(text: InlineNodeEdgeWrapTests.endEdge)
+            case .hardBreak: .inlineAtom(nodeType: "hardBreak", docPos: Self.docPos, attrsJson: "{}", label: "")
+            case .opaqueMention, .voidMention: .inlineAtom(nodeType: "mention", docPos: Self.docPos, attrsJson: "{}", label: Self.mentionLabel)
+            case .voidRule: .inlineAtom(nodeType: "horizontalRule", docPos: Self.docPos, attrsJson: "{}", label: "")
+            case .blockAtom: .blockAtom(nodeType: Self.blockAtomLabel, docPos: Self.docPos, attrsJson: "{}", label: Self.blockAtomLabel)
+            }
         }
 
-        let blockStart = FfiViewerElement.blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false)
-        let start = FfiViewerElement.inlineNodeStart(nodeType: "tag", docPos: 3, attrsJson: "{\"id\":7}", text: InlineNodeEdgeWrapTests.startEdge)
-        let end = FfiViewerElement.inlineNodeEnd(text: InlineNodeEdgeWrapTests.endEdge)
-        let atom = FfiViewerElement.inlineAtom(nodeType: "mention", docPos: 4, attrsJson: "{}", label: "@a")
-        XCTAssertNil(RenderBridge.inputElements([blockStart, start, atom, end, .blockEnd], voidElementIndices: [], cellDocStart: 0),
-            "a table cell must reject an inline atom inside a node")
-        XCTAssertNotNil(RenderBridge.inputElements([blockStart, atom, start, end, .blockEnd], voidElementIndices: [], cellDocStart: 0))
+        var isVoid: Bool {
+            switch self {
+            case .hardBreak, .voidMention, .voidRule: true
+            default: false
+            }
+        }
+
+        var editorElement: [String: Any] {
+            switch self {
+            case .blockStart: ["type": "blockStart", "nodeType": "paragraph", "depth": 0]
+            case .blockEnd: ["type": "blockEnd"]
+            case .text: ["type": "textRun", "text": "xy", "marks": []]
+            case .nodeStart: EditorV2AdapterTests.inlineNodeStartElement
+            case .nodeEnd: EditorV2AdapterTests.inlineNodeEndElement
+            case .hardBreak: ["type": "voidInline", "nodeType": "hardBreak", "docPos": Self.docPos]
+            case .opaqueMention: ["type": "opaqueInlineAtom", "nodeType": "mention", "label": Self.mentionLabel, "docPos": Self.docPos]
+            case .voidMention: ["type": "voidInline", "nodeType": "mention", "docPos": Self.docPos]
+            case .voidRule: ["type": "voidInline", "nodeType": "horizontalRule", "docPos": Self.docPos]
+            case .blockAtom: ["type": "opaqueBlockAtom", "nodeType": Self.blockAtomLabel, "label": Self.blockAtomLabel, "docPos": Self.docPos]
+            }
+        }
     }
 
-    func testTableCellElementsWithUnpairedInlineNodesAreRejected() {
-        let blockStart = FfiViewerElement.blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false)
-        let start = FfiViewerElement.inlineNodeStart(nodeType: "tag", docPos: 3, attrsJson: "{\"id\":7}", text: InlineNodeEdgeWrapTests.startEdge)
-        let end = FfiViewerElement.inlineNodeEnd(text: InlineNodeEdgeWrapTests.endEdge)
-        let text = FfiViewerElement.textRun(text: "xy", marks: [])
-        let unpaired: [(name: String, elements: [FfiViewerElement])] = [
-            ("end with no open node", [blockStart, text, end, .blockEnd]),
-            ("start while a node is open", [blockStart, start, start, text, end, end, .blockEnd]),
-            ("blockStart while a node is open", [blockStart, start, text, blockStart, end, .blockEnd, .blockEnd]),
-            ("blockEnd while a node is open", [blockStart, start, text, .blockEnd, blockStart, end, .blockEnd])
+    func testEditorCellInputAndViewerAcceptTheSameInlineNodeStreams() throws {
+        let wellFormed: [(name: String, tokens: [PairingToken])] = [
+            ("text and hard break inside a node", [.blockStart, .text, .nodeStart, .text, .hardBreak, .text, .nodeEnd, .blockEnd]),
+            ("empty node", [.blockStart, .nodeStart, .nodeEnd, .blockEnd]),
+            ("opaque mention beside a node", [.blockStart, .opaqueMention, .nodeStart, .text, .nodeEnd, .blockEnd]),
+            ("void mention beside a node", [.blockStart, .nodeStart, .text, .nodeEnd, .voidMention, .blockEnd]),
+            ("nodes in consecutive blocks", [.blockStart, .nodeStart, .text, .nodeEnd, .blockEnd, .blockStart, .nodeStart, .text, .nodeEnd, .blockEnd])
         ]
-        for (name, elements) in unpaired {
-            XCTAssertNil(RenderBridge.inputElements(elements, voidElementIndices: [], cellDocStart: 0), name)
+        let malformed: [(name: String, tokens: [PairingToken])] = [
+            ("opaque mention inside a node", [.blockStart, .nodeStart, .opaqueMention, .nodeEnd, .blockEnd]),
+            ("void mention inside a node", [.blockStart, .nodeStart, .voidMention, .nodeEnd, .blockEnd]),
+            ("void rule inside a node", [.blockStart, .nodeStart, .voidRule, .nodeEnd, .blockEnd]),
+            ("block atom inside a node", [.blockStart, .nodeStart, .blockAtom, .nodeEnd, .blockEnd]),
+            ("end with no open node", [.blockStart, .text, .nodeEnd, .blockEnd]),
+            ("start while a node is open", [.blockStart, .nodeStart, .nodeStart, .text, .nodeEnd, .nodeEnd, .blockEnd]),
+            ("blockStart while a node is open", [.blockStart, .nodeStart, .text, .blockStart, .nodeEnd, .blockEnd, .blockEnd]),
+            ("blockEnd while a node is open", [.blockStart, .nodeStart, .text, .blockEnd, .blockStart, .nodeEnd, .blockEnd]),
+            ("node still open at the end", [.blockStart, .text, .nodeStart, .text])
+        ]
+        let viewer = ViewerDocument(semanticKey: "pairing", blocks: [], isEmpty: true, retainedBytes: 0)
+        for (name, tokens) in wellFormed + malformed {
+            let expected = wellFormed.contains { $0.name == name }
+            let elements = tokens.map(\.viewerElement)
+            let voidIndices = tokens.indices.filter { tokens[$0].isVoid }.map(UInt32.init)
+            let cell = TableSurfaceCell(
+                sourceIndex: 0,
+                row: 0,
+                column: 0,
+                rowspan: 1,
+                colspan: 1,
+                header: false,
+                attrsKey: "attrs",
+                contentKey: name,
+                elements: elements
+            )
+            let editorAccepts = EditorV2Adapter.validSemanticRenderElements(tokens.map(\.editorElement))
+            let cellInputAccepts = RenderBridge.inputElements(elements, voidElementIndices: voidIndices, cellDocStart: 0) != nil
+            let viewerError: Error?
+            do {
+                _ = try viewer.cellDocument(for: cell, in: "table")
+                viewerError = nil
+            } catch {
+                viewerError = error
+            }
+
+            XCTAssertEqual(editorAccepts, expected, "editor validator, \(name): \(tokens)")
+            XCTAssertEqual(cellInputAccepts, expected, "cell input, \(name): \(tokens) void indices \(voidIndices)")
+            XCTAssertEqual(viewerError == nil, expected, "viewer, \(name): \(tokens) error \(String(describing: viewerError))")
         }
-        XCTAssertNotNil(RenderBridge.inputElements([blockStart, start, text, end, .blockEnd], voidElementIndices: [], cellDocStart: 0))
     }
 
     private func renderSnapshotJSON(renderBlocks: [[[String: Any]]]) -> String {

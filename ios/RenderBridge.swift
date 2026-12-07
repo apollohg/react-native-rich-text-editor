@@ -227,7 +227,7 @@ final class RenderBridge {
             }
         }
         var pairing = InlineNodeElementPairing()
-        let inlineNodesArePaired = result.allSatisfy { pairing.accepts($0["type"] as? String) } && !pairing.isOpen
+        let inlineNodesArePaired = result.allSatisfy { pairing.accepts(.init(renderElement: $0)) } && !pairing.isOpen
         return inlineNodesArePaired ? result : nil
     }
 

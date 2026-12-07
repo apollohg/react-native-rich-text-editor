@@ -298,7 +298,7 @@ extension EditorV2Adapter {
         var referenced = Set<String>()
         var pairing = InlineNodeElementPairing()
         let elementsAreValid = values.allSatisfy { value in
-            guard let object = value as? [String: Any], pairing.accepts(object["type"] as? String) else { return false }
+            guard let object = value as? [String: Any], pairing.accepts(.init(renderElement: object)) else { return false }
             if object["type"] as? String == "table" {
                 guard Set(object.keys) == ["type", "tableId"], let key = object["tableId"] as? String,
                       !key.isEmpty, referenced.insert(key).inserted else { return false }

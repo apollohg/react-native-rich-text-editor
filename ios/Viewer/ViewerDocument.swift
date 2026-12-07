@@ -510,9 +510,9 @@ struct ViewerDocument {
                 renderableLeavesByListItem[listItemIdentity, default: []].append(rendered.count - 1)
             }
         }
-        var inlineNodeIsOpen = false
+        var pairing = InlineNodeElementPairing()
         for element in elements {
-            guard !inlineNodeIsOpen || element.mayAppearInsideInlineNode else { throw Self.unpairedInlineNodeError }
+            guard pairing.accepts(.init(viewerElement: element)) else { throw Self.unpairedInlineNodeError }
             switch element {
             case let .table(tableId):
                 let table = tableRecords[tableId]
@@ -556,14 +556,11 @@ struct ViewerDocument {
                 stack[stack.count - 1].inlines.append(.text(text: text, marks: marks))
             case let .inlineNodeStart(nodeType: nodeType, docPos: docPos, attrsJson: attrsJson, text: edge):
                 guard !stack.isEmpty else { continue }
-                inlineNodeIsOpen = true
                 stack[stack.count - 1].inlines.append(
                     .inlineNodeStart(nodeType: nodeType, docPos: try atomPosition(docPos), attrsJSON: attrsJson, edge: edge)
                 )
             case let .inlineNodeEnd(text: edge):
                 guard !stack.isEmpty else { continue }
-                guard inlineNodeIsOpen else { throw Self.unpairedInlineNodeError }
-                inlineNodeIsOpen = false
                 stack[stack.count - 1].inlines.append(.inlineNodeEnd(edge: edge))
             case let .inlineAtom(nodeType: nodeType, docPos: docPos, attrsJson: attrsJson, label: label):
                 guard !stack.isEmpty else { continue }
@@ -624,7 +621,7 @@ struct ViewerDocument {
                 }
             }
         }
-        guard !inlineNodeIsOpen else { throw Self.unpairedInlineNodeError }
+        guard !pairing.isOpen else { throw Self.unpairedInlineNodeError }
         for (identity, leaves) in renderableLeavesByListItem {
             guard let first = leaves.first, let final = leaves.last else { continue }
             for leaf in leaves {
@@ -884,16 +881,6 @@ struct ViewerDocument {
             checked: (value["checked"] as? Bool) ?? false,
             isLast: (value["isLast"] as? Bool) ?? false
         )
-    }
-}
-
-private extension FfiViewerElement {
-    var mayAppearInsideInlineNode: Bool {
-        switch self {
-        case .textRun, .inlineNodeEnd: true
-        case let .inlineAtom(nodeType, _, _, _): EditorNodeTypes.isHardBreak(nodeType)
-        case .table, .blockStart, .blockAtom, .blockEnd, .inlineNodeStart: false
-        }
     }
 }
 
