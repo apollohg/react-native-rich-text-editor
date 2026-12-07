@@ -105,6 +105,7 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
     private static let outsideDistance: CGFloat = 2
     private static let insideDistance: CGFloat = 2
     private static let cellTagDocPos: UInt32 = 6
+    private static let edgeAdvanceTolerance: CGFloat = 0.5
     private static let tableTextNodeSpec = #"{"name":"text","content":"","group":"inline","role":"text"}"#
     private static let tagNodeSpec = #"{"name":"tag","content":"inline*","group":"inline","role":"inline","attrs":{"id":{"default":null}}}"#
     private static let config = #"{"initialization":{"type":"localEmpty"},"schema":{"nodes":["#
@@ -185,6 +186,72 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
                 XCTAssertEqual(textView.isFirstResponder, focused, context)
                 XCTAssertEqual(NSDictionary(dictionary: engineSelection(fixture)), NSDictionary(dictionary: engineSelectionBefore), context)
             }
+        }
+    }
+
+    func testFirstNodeArrivingThroughTheNativeTextReplacementGetsEdgesBoxAndPress() throws {
+        struct EditingPass {
+            let mask: NSTextStorage.EditActions
+            let range: NSRange
+            let holdsEdge: Bool
+        }
+        try withFixture(themeJSON: paddedThemeJSON(), document: try plainDocument()) { fixture in
+            let textView = fixture.textView
+            fixture.host.setInlineNodePressEnabled(true)
+            XCTAssertTrue(textView.placeCaret(at: point(overCharacterAt: 0, in: textView)))
+            flushMainQueue()
+            select(NSRange(location: nodeStart, length: 0), in: textView)
+            XCTAssertFalse(textView.editorLayoutManager.holdsInlineNodeEdges, "the fixture starts without nodes. \(describe(textView))")
+
+            var passes: [EditingPass] = []
+            let observer = NotificationCenter.default.addObserver(
+                forName: NSTextStorage.didProcessEditingNotification,
+                object: textView.textStorage,
+                queue: nil
+            ) { notification in
+                guard let storage = notification.object as? NSTextStorage else { return }
+                passes.append(EditingPass(
+                    mask: storage.editedMask,
+                    range: storage.editedRange,
+                    holdsEdge: EditorInlineNodeEdgeTypesetting.containsEdge(storage, in: storage.editedRange)
+                ))
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            let caret = PositionBridge.utf16OffsetToScalar(nodeStart, in: textView)
+            let fragment = try tagFragment()
+            var applied = false
+            textView.performInterceptedInput {
+                guard let update = fixture.adapter.insertContentJson(fragment, anchor: caret, head: caret) else { return }
+                applied = textView.applyUpdateJSON(update)
+            }
+            flushMainQueue()
+            textView.layoutManager.ensureLayout(for: textView.textContainer)
+
+            let context = "passes \(passes.map { "mask \($0.mask.rawValue) range \($0.range) edge \($0.holdsEdge)" }); \(describe(textView))"
+            XCTAssertTrue(applied, context)
+            XCTAssertTrue(passes.contains { $0.mask.contains(.editedCharacters) && !$0.holdsEdge },
+                "the edge characters must arrive through the native replacement without their attribute. \(context)")
+            XCTAssertTrue(passes.contains { !$0.mask.contains(.editedCharacters) && $0.holdsEdge },
+                "the edge attribute must then be stamped in an attribute-only pass. \(context)")
+            XCTAssertEqual(try nodeTexts(fixture), [Self.nodeText], context)
+            XCTAssertEqual(try onlyNodeRange(in: textView), tagNodeRange, context)
+            XCTAssertTrue(textView.editorLayoutManager.holdsInlineNodeEdges, context)
+
+            let manager = textView.layoutManager
+            let startEdge = try XCTUnwrap(textView.textStorage.attribute(editorInlineNodeEdgeAttribute, at: nodeStart, effectiveRange: nil) as? EditorInlineNodeEdge, context)
+            let edgeAdvance = manager.location(forGlyphAt: manager.glyphIndexForCharacter(at: nodeTextStart)).x
+                - manager.location(forGlyphAt: manager.glyphIndexForCharacter(at: nodeStart)).x
+            XCTAssertGreaterThan(startEdge.width, 0, context)
+            XCTAssertEqual(edgeAdvance, startEdge.width, accuracy: Self.edgeAdvanceTolerance, "the start edge must reserve its padding. \(context)")
+            XCTAssertFalse(try onlyPiece(in: textView).rect.isEmpty, context)
+
+            let nodePoint = point(overCharacterAt: nodeTextStart, in: textView)
+            XCTAssertEqual(textView.inlineNode(at: nodePoint)?.characterRange, tagNodeRange, context)
+            tapPressableNode(at: nodePoint, in: textView, context)
+            flushMainQueue()
+            XCTAssertEqual(fixture.presses.payloads.count, 1, "\(fixture.presses.payloads) \(context)")
+            XCTAssertEqual(fixture.presses.payloads.first?["nodeType"] as? String, Self.tagNodeType, context)
+            XCTAssertEqual(fixture.presses.payloads.first?["text"] as? String, Self.nodeText, context)
         }
     }
 
@@ -816,6 +883,19 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
 
     private func tagDocument(nodeText: String) throws -> String {
         try jsonString(["type": "doc", "content": [tagParagraph(nodeText: nodeText)]])
+    }
+
+    private func plainDocument() throws -> String {
+        try jsonString(["type": "doc", "content": [[
+            "type": "paragraph",
+            "content": [["type": "text", "text": Self.textBeforeNode + Self.textAfterNode]]
+        ]]])
+    }
+
+    private func tagFragment() throws -> String {
+        try jsonString(["type": "doc", "content": [
+            ["type": Self.tagNodeType, "attrs": ["id": Self.tagID], "content": [["type": "text", "text": Self.nodeText]]]
+        ]])
     }
 
     private func tableDocument(secondCellText: String = textAfterNode) throws -> String {

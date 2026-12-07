@@ -40,9 +40,18 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     func attach(to storage: NSTextStorage) {
+        textStorage?.removeLayoutManager(self)
         inlineNodeParagraphLines.removeAll()
+        textContainers.forEach { ($0 as? EditorInlineNodeEdgeTextContainer)?.removeLineWidthLimits() }
         holdsInlineNodeEdges = EditorInlineNodeEdgeTypesetting.containsEdge(storage, in: NSRange(location: 0, length: storage.length))
         storage.addLayoutManager(self)
+    }
+
+    func adoptInlineNodeEdges(stampedIn range: NSRange) {
+        guard !holdsInlineNodeEdges else { return }
+        holdsInlineNodeEdges = true
+        invalidateGlyphs(forCharacterRange: range, changeInLength: 0, actualCharacterRange: nil)
+        invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
     }
 
     override func textContainerChangedGeometry(_ container: NSTextContainer) {
@@ -131,7 +140,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         if let chip = storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorMentionRenderedBox {
             return CGRect(origin: .zero, size: chip.size)
         }
-        guard let edge = inlineNodeEdge(at: charIndex, in: storage) else { return .zero }
+        guard holdsInlineNodeEdges, let edge = inlineNodeEdge(at: charIndex, in: storage) else { return .zero }
         return CGRect(origin: .zero, size: CGSize(width: inlineNodeEdgeWidth(edge, at: charIndex, in: storage), height: 0))
     }
 
@@ -148,8 +157,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     private func inlineNodeEdge(at charIndex: Int, in storage: NSTextStorage) -> EditorInlineNodeEdge? {
-        guard holdsInlineNodeEdges else { return nil }
-        return storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeEdge
+        storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeEdge
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<CGRect>, lineFragmentUsedRect: UnsafeMutablePointer<CGRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {

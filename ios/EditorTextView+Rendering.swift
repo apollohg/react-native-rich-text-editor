@@ -182,6 +182,7 @@ extension EditorTextView {
             ensureInternalTextViewDelegate()
         }
         let nativeTextReplacementApplied: Bool
+        var stampedInlineNodeEdges: NSRange?
         if shouldUseSmallPatchTextMutation, let replaceRange {
             let stringMutationStartedAt = DispatchTime.now().uptimeNanoseconds
             nativeTextReplacementApplied = applyNativeTextReplacementIfPossible(replacing: replaceRange, with: attrStr)
@@ -202,7 +203,7 @@ extension EditorTextView {
                 }
                 let destinationRange = NSRange(location: replaceRange.location, length: attrStr.length)
                 let attributeMutationStartedAt = DispatchTime.now().uptimeNanoseconds
-                applyAttributes(from: displayedRender, to: destinationRange)
+                stampedInlineNodeEdges = applyAttributes(from: displayedRender, to: destinationRange)
                 attributeMutationNanos =
                     DispatchTime.now().uptimeNanoseconds - attributeMutationStartedAt
             } else {
@@ -221,6 +222,7 @@ extension EditorTextView {
         let endEditingStartedAt = DispatchTime.now().uptimeNanoseconds
         textStorage.endEditing()
         let endEditingNanos = DispatchTime.now().uptimeNanoseconds - endEditingStartedAt
+        if let stampedInlineNodeEdges { editorLayoutManager.adoptInlineNodeEdges(stampedIn: stampedInlineNodeEdges) }
         let textMutationNanos = DispatchTime.now().uptimeNanoseconds - textMutationStartedAt
         let authorizedTextStartedAt = DispatchTime.now().uptimeNanoseconds
         let snapshotReplaceRange = authorizedReplaceRange ?? replaceRange
