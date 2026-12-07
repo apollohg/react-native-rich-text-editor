@@ -45,3 +45,5 @@ include!("serialize_test/markdown_output.rs");
 include!("serialize_test/text_output.rs");
 
 include!("serialize_test/html_class_map.rs");
+
+include!("serialize_test/typed_html_attributes.rs");

@@ -78,6 +78,20 @@ type WidenDefault<T> = T extends string
             ? { -readonly [K in keyof T]: WidenDefault<T[K]> }
             : T;
 type HasDefault<S> = S extends { default: infer D } ? (undefined extends D ? false : true) : false;
+type ValidateValue<T extends string> = T extends `${infer Head}|${infer Rest}`
+    ? ValidateValue<Head> | ValidateValue<Rest>
+    : T extends 'string'
+      ? string
+      : T extends 'number'
+        ? number
+        : T extends 'boolean'
+          ? boolean
+          : T extends 'object'
+            ? Record<string, unknown> | unknown[]
+            : T extends 'null'
+              ? null
+              : never;
+type DefaultValue<S> = S extends { default: infer D } ? WidenDefault<D> : unknown;
 
 export interface AtomNodeConfig<A = Record<string, unknown>> {
     name: string;
@@ -112,9 +126,11 @@ type AttrValue<S> = S extends { enum: readonly (infer E)[] }
             ? Record<string, unknown>
             : S extends { type: 'array' }
               ? unknown[]
-              : S extends { default: infer D }
-                ? WidenDefault<D>
-                : unknown;
+              : S extends { validate: infer V extends string }
+                ? string extends V
+                    ? DefaultValue<S>
+                    : ValidateValue<V>
+                : DefaultValue<S>;
 export type InferAtomAttrs<S extends Record<string, AttrSpec>> = {
     -readonly [K in keyof S]: AttrValue<S[K]>;
 };

@@ -967,3 +967,67 @@ fn test_from_json_defaults_allow_undeclared_attrs_to_false_when_absent() {
         "absent 'allowUndeclaredAttrs' key must default to false"
     );
 }
+
+fn counter_schema_with_count_spec(spec: serde_json::Value) -> serde_json::Value {
+    let mut json = atom_schema_json("counter-card");
+    json["nodes"][3]["attrs"]["count"] = spec;
+    json
+}
+
+#[test]
+fn schema_accepts_prosemirror_validate_type_lists() {
+    for (validate, default) in [
+        ("number|null", serde_json::Value::Null),
+        ("number", serde_json::json!(7)),
+        ("boolean|null", serde_json::json!(false)),
+        ("string", serde_json::json!("")),
+        ("object|null", serde_json::json!([1])),
+        ("object", serde_json::json!({ "n": 1 })),
+        ("null|string|number|boolean|object", serde_json::json!("x")),
+    ] {
+        let json = counter_schema_with_count_spec(
+            serde_json::json!({ "default": default, "validate": validate }),
+        );
+        let schema = Schema::from_json(&json)
+            .unwrap_or_else(|error| panic!("validate {validate:?} must be accepted: {error}"));
+        let spec = &schema.node("counterCard").unwrap().attrs["count"];
+        assert_eq!(spec.constraints["validate"], validate);
+    }
+}
+
+#[test]
+fn schema_rejects_malformed_validate_type_lists() {
+    for validate in [
+        serde_json::json!(""),
+        serde_json::json!("array"),
+        serde_json::json!("undefined"),
+        serde_json::json!("integer"),
+        serde_json::json!("number|"),
+        serde_json::json!("|number"),
+        serde_json::json!("number | null"),
+        serde_json::json!("Number"),
+        serde_json::json!(["number"]),
+        serde_json::json!(true),
+    ] {
+        let json = counter_schema_with_count_spec(
+            serde_json::json!({ "default": 0, "validate": validate.clone() }),
+        );
+        let error = Schema::from_json(&json)
+            .err()
+            .unwrap_or_else(|| panic!("validate {validate} must be rejected"));
+        assert!(error.contains("validate"), "validate {validate}: {error}");
+    }
+}
+
+#[test]
+fn schema_rejects_defaults_and_enums_outside_their_validate_types() {
+    for spec in [
+        serde_json::json!({ "default": null, "validate": "number" }),
+        serde_json::json!({ "default": "7", "validate": "number|null" }),
+        serde_json::json!({ "default": 1, "validate": "number", "enum": [1, "2"] }),
+        serde_json::json!({ "default": true, "validate": "boolean", "enum": [true, null] }),
+    ] {
+        let result = Schema::from_json(&counter_schema_with_count_spec(spec.clone()));
+        assert!(result.is_err(), "{spec} must be rejected");
+    }
+}

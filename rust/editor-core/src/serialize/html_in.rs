@@ -140,8 +140,10 @@ fn mark_attrs_from_element(
     mut attrs: HashMap<String, serde_json::Value>,
 ) -> HashMap<String, serde_json::Value> {
     for (name, attr_spec) in &spec.attrs {
-        if let Some(value) = element_attr(elem, name) {
-            attrs.insert(name.clone(), parse_attr_value(name, attr_spec, value));
+        if let Some(value) =
+            element_attr(elem, name).and_then(|raw| parse_attr_value(name, attr_spec, raw))
+        {
+            attrs.insert(name.clone(), value);
         } else if let Some(default) = &attr_spec.default {
             attrs.entry(name.clone()).or_insert_with(|| default.clone());
         }
@@ -388,18 +390,22 @@ fn extract_node_attrs(
                     attr_name.clone(),
                     serde_json::Value::Bool(matches!(raw, Some("" | "true"))),
                 );
-            } else if let Some(raw) = raw {
-                if let Some(attr_spec) = spec.attrs.get(attr_name) {
-                    attrs.insert(attr_name.clone(), attr_spec.coerce_html_value(raw));
-                }
+            } else if let Some(value) = raw.and_then(|raw| {
+                spec.attrs
+                    .get(attr_name)
+                    .and_then(|attr_spec| attr_spec.coerce_html_value(raw))
+            }) {
+                attrs.insert(attr_name.clone(), value);
             }
         }
         return attrs;
     }
 
     for (key, attr_spec) in &spec.attrs {
-        if let Some(value) = element_attr(elem, key) {
-            attrs.insert(key.clone(), parse_attr_value(key, attr_spec, value));
+        if let Some(value) =
+            element_attr(elem, key).and_then(|raw| parse_attr_value(key, attr_spec, raw))
+        {
+            attrs.insert(key.clone(), value);
         }
     }
 
@@ -414,7 +420,23 @@ fn extract_node_attrs(
     attrs
 }
 
-fn parse_attr_value(key: &str, spec: &crate::schema::AttrSpec, raw: &str) -> serde_json::Value {
+fn parse_attr_value(
+    key: &str,
+    spec: &crate::schema::AttrSpec,
+    raw: &str,
+) -> Option<serde_json::Value> {
+    let value = html_native_attr_value(key, spec, raw);
+    if !spec.declares_value_type() {
+        return Some(value);
+    }
+    spec.declared_html_value(raw, Some(value))
+}
+
+fn html_native_attr_value(
+    key: &str,
+    spec: &crate::schema::AttrSpec,
+    raw: &str,
+) -> serde_json::Value {
     if matches!(spec.default.as_ref(), Some(serde_json::Value::Bool(_))) || key == "checked" {
         let normalized = raw.trim().to_ascii_lowercase();
         if normalized.is_empty() || normalized == "checked" || normalized == "true" {
@@ -1342,7 +1364,7 @@ mod atom_enum_tests {
                 constraints: [("enum".to_owned(), values)].into_iter().collect(),
                 ..Default::default()
             };
-            assert_eq!(spec.coerce_html_value(raw), expected);
+            assert_eq!(spec.coerce_html_value(raw), Some(expected));
         }
     }
 }

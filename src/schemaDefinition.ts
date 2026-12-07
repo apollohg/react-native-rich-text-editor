@@ -8,6 +8,7 @@ export interface AttrSpec {
     /** Value used when the attribute is absent. Omit to make the attribute required. */
     default?: unknown;
     type?: 'string' | 'number' | 'boolean' | 'object' | 'array';
+    validate?: string;
     enum?: readonly unknown[];
     min?: number;
     max?: number;

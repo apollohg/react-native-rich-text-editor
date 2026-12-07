@@ -418,6 +418,18 @@
             "expectedFingerprint": "a6bbb8f6481c5e9e0154405e5dbdd024d22767db0e5f4ada83417f4a259abea9"
         },
         {
+            "name": "ProseMirror validate types",
+            "schema": {
+                "nodes": [
+                    { "name": "doc", "content": "paragraph", "role": "doc" },
+                    { "name": "paragraph", "content": "text*", "role": "textBlock" },
+                    { "name": "text", "content": "", "role": "text" }
+                ],
+                "marks": [{ "name": "custom", "attrs": { "value": { "default": null, "validate": "number|null" } } }]
+            },
+            "expectedFingerprint": "a19a4e88d252b8320766e502675a65c120e8ff2595bc03df2696ab36c7e086b9"
+        },
+        {
             "name": "missing default",
             "schema": {
                 "nodes": [
