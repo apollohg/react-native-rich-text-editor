@@ -550,7 +550,7 @@ pub fn inline_node_visible_scalar_len(
     is_known_hard_break: bool,
 ) -> u32 {
     if is_known_hard_break || matches!(node_type, "hardBreak" | "hard_break") {
-        1
+        HARD_BREAK_SCALAR_LEN
     } else {
         opaque_atom_visible_string(node_type, label.unwrap_or(node_type))
             .chars()

@@ -1,5 +1,3 @@
-import { parseJsonObject } from './JsonObject';
-
 export const INVALID_INLINE_NODE_ATTRIBUTES_ERROR_CODE = 'INVALID_INLINE_NODE_ATTRIBUTES';
 
 export const INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE =
@@ -19,8 +17,4 @@ export interface RichTextEditorInlineNodePressEvent extends InlineNodePressEvent
 export interface InlineNodeUpdate {
     attrs?: Record<string, unknown>;
     text?: string;
-}
-
-export function parseInlineNodeAttrsJson(attrsJson: string): Record<string, unknown> | null {
-    return parseJsonObject(attrsJson);
 }

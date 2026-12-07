@@ -32,14 +32,13 @@ import { warnUndeclaredNodeTypes } from './schemaNodeTypeWarning';
 import { parseJsonObject } from './JsonObject';
 import {
     INVALID_INLINE_NODE_ATTRIBUTES_ERROR_CODE,
-    parseInlineNodeAttrsJson,
     type InlineNodePressEvent,
 } from './inlineNodes';
 
 const VIEWER_ERROR_DOMAIN = 'viewer';
 const INVALID_MENTION_ATTRIBUTES_ERROR_CODE = 'INVALID_MENTION_ATTRIBUTES';
 const INVALID_MENTION_ATTRIBUTES_MESSAGE = 'The prepared mention attributes are not a JSON object.';
-const INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE =
+const INVALID_PREPARED_INLINE_NODE_ATTRIBUTES_MESSAGE =
     'The prepared inline node attributes are not a JSON object.';
 
 export type {
@@ -129,7 +128,6 @@ export interface RichTextViewerBaseProps extends ViewProps {
     addons?: RichTextViewerAddons;
     /** Called when link-marked text is tapped. */
     onPressLink?: (event: RichTextViewerLinkPressEvent) => void;
-    /** Called when an inline content node is tapped. Setting it enables inline node taps. */
     onPressInlineNode?: (event: InlineNodePressEvent) => void;
     /** Called when the viewer cannot parse, lay out, or render the content. */
     onError?: (error: RichTextViewerErrorEvent) => void;
@@ -350,13 +348,13 @@ export function RichTextViewer(props: RichTextViewerProps) {
     const handlePressInlineNode = useCallback(
         (event: NativeSyntheticEvent<RichTextViewerInlineNodePressNativeEvent>) => {
             const { nodeType, docPos, attrsJson, text } = event.nativeEvent;
-            const attrs = parseInlineNodeAttrsJson(attrsJson);
+            const attrs = parseJsonObject(attrsJson);
 
             if (attrs === null) {
                 onError?.({
                     domain: VIEWER_ERROR_DOMAIN,
                     code: INVALID_INLINE_NODE_ATTRIBUTES_ERROR_CODE,
-                    message: INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE,
+                    message: INVALID_PREPARED_INLINE_NODE_ATTRIBUTES_MESSAGE,
                     fatal: false,
                 });
 

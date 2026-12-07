@@ -42,6 +42,7 @@ const NODE_UPDATE_STALE_REVISION_MESSAGE = 'The document changed before the node
 const NODE_UPDATE_NOT_APPLICABLE_MESSAGE = 'The node update does not apply to the current document';
 const NODE_UPDATE_FAILED_MESSAGE = 'The node update failed';
 const NODE_UPDATE_UNEXPECTED_OUTCOME_MESSAGE = 'Unexpected node update outcome';
+const ATOM_MISSING_MESSAGE = 'The atom no longer exists in the document';
 
 export function useRichTextEditorCommands(
     context: Pick<
@@ -184,10 +185,7 @@ export function useRichTextEditorCommands(
                         (atomStateRef.current.documentVersion !== expectedDocumentVersion ||
                             instance.docPos !== expectedDocPos))
                 ) {
-                    throw new AtomUpdateAttrsError(
-                        'not-applicable',
-                        'The atom no longer exists in the document'
-                    );
+                    throw new AtomUpdateAttrsError('not-applicable', ATOM_MISSING_MESSAGE);
                 }
 
                 return {

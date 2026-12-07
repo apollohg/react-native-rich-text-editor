@@ -23,8 +23,8 @@ import { describeRejectedV2Record, localOperationError } from './NativeEditorRes
 import {
     INVALID_INLINE_NODE_ATTRIBUTES_ERROR_CODE,
     INVALID_INLINE_NODE_ATTRIBUTES_MESSAGE,
-    parseInlineNodeAttrsJson,
 } from './inlineNodes';
+import { parseJsonObject } from './JsonObject';
 import {
     isSameTableSelectionGeometry,
     normalizeNativeTableSelectionGeometry,
@@ -550,7 +550,7 @@ export function useRichTextEditorEvents(
                 documentRevision,
             } = event.nativeEvent;
 
-            const attrs = parseInlineNodeAttrsJson(attrsJson);
+            const attrs = parseJsonObject(attrsJson);
 
             if (attrs == null) {
                 documentHandle.bridge._emitAutonomousError(

@@ -60,6 +60,7 @@ export const SPACE = {
 } as const;
 
 export const RADIUS = {
+    chip: 4,
     control: 8,
     card: 12,
     sheet: 24,
@@ -179,7 +180,7 @@ export const editorTheme = EditorStyleSheet.create({
             backgroundColor: PALETTE.wash,
             borderColor: PALETTE.hairline,
             borderWidth: 1,
-            borderRadius: SPACE.xs,
+            borderRadius: RADIUS.chip,
             paddingHorizontal: SPACE.sm,
             fontWeight: '600',
         },

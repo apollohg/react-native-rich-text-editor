@@ -18,6 +18,7 @@ import {
     TASK_LIST_NODE_NAME,
     withTaskListSchema,
     type EditorAddons,
+    type EditorNodeUpdateErrorCode,
     createMentionsAddon,
     type EditorTheme,
     type ImageRequestContext,
@@ -56,7 +57,7 @@ import {
 
 const PICKED_IMAGE_COMPRESSION = 0.8;
 const NEW_COUNTER_TITLE = 'New counter';
-const STALE_REVISION_CODE = 'stale-revision';
+const STALE_REVISION_CODE: EditorNodeUpdateErrorCode = 'stale-revision';
 
 const contentSchema = withTaskListSchema(
     withImagesSchema(withTablesSchema(defaultSchema, { preset: TABLE_NAMING_PRESET }))

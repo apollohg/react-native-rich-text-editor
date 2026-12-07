@@ -23,6 +23,7 @@ import {
 } from '../nodeUpdateErrors';
 import { type RichTextEditorInlineNodePressEvent } from '../inlineNodes';
 import { type RichTextEditorProps, type RichTextEditorRef } from '../RichTextEditorTypes';
+import { type NativeInlineNodePressEvent } from '../RichTextEditorNativeTypes';
 
 const TAG_NODE_TYPE = 'tag';
 const TAG_DOC_POS = 3;
@@ -53,7 +54,7 @@ function renderPressableEditor(
 
 function fireInlineNodePress(
     view: ReturnType<typeof render>,
-    nativeEvent: Record<string, unknown>
+    nativeEvent: NativeInlineNodePressEvent
 ): void {
     act(() => {
         view.getByTestId('native-editor-view').props.onInlineNodePress({ nativeEvent });
