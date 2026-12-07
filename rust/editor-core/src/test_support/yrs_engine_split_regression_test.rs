@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use yrs::types::Attrs;
 use yrs::updates::decoder::Decode;
 use yrs::{
-    Any, Doc, OffsetKind, Options, ReadTxn, StateVector, Text, Transact, Update, WriteTxn, Xml,
-    XmlElementPrelim, XmlFragment, XmlTextPrelim,
+    Any, Doc, OffsetKind, Options, ReadTxn, StateVector, Text, Transact, TransactionMut, Update,
+    WriteTxn, Xml, XmlElementPrelim, XmlElementRef, XmlFragment, XmlTextPrelim, XmlTextRef,
 };
 
 const FRAGMENT_NAME: &str = "prosemirror";
@@ -678,12 +678,13 @@ const INLINE_TAG_LINEAGE_ID: &str = "inline-tag-split-lineage";
 const PARAGRAPH_NODE: &str = "paragraph";
 const BOLD_MARK: &str = "bold";
 const TAG_ID_ATTR: &str = "id";
-const TAG_ID: f64 = 7.0;
+const TAG_ID: i64 = 7;
 const UNMARKED_PREFIX: &str = "a";
 const BOLD_TEXT: &str = "b";
 const UNMARKED_SUFFIX: &str = " ";
 const TAG_TEXT: &str = "x";
 const TAIL_TEXT: &str = "tail";
+const TAIL_SPLIT_OFFSET: usize = 1;
 const BLOCK_OPEN_TOKEN_SIZE: u32 = 1;
 const PEER_STATE_REQUEST_ID: u64 = 1;
 const STATE_VECTOR_REQUEST_ID: u64 = 2;
@@ -702,23 +703,53 @@ fn inline_tag_engine(initialization_mode: InitializationMode) -> YrsDocumentEngi
     )
 }
 
-fn y_prosemirror_marked_text_then_tag_update() -> Vec<u8> {
+fn bold_attrs() -> Attrs {
+    Attrs::from([(BOLD_MARK.into(), Any::from(HashMap::<String, Any>::new()))])
+}
+
+fn append_run(txn: &mut TransactionMut, text: &XmlTextRef, run: &str, attrs: Attrs) {
+    let end = text.len(txn);
+    text.insert_with_attributes(txn, end, run, attrs);
+}
+
+fn y_prosemirror_peer_update(
+    write_text_before_tag: impl Fn(&mut TransactionMut, &XmlElementRef) -> u32,
+) -> Vec<u8> {
     let peer = Doc::new();
     let mut txn = peer.transact_mut();
     let fragment = txn.get_or_insert_xml_fragment(FRAGMENT_NAME);
     let first = fragment.insert(&mut txn, 0, XmlElementPrelim::empty(PARAGRAPH_NODE));
-    let marked_text = first.insert(&mut txn, 0, XmlTextPrelim::new(UNMARKED_PREFIX));
-    let bold = Attrs::from([(BOLD_MARK.into(), Any::from(HashMap::<String, Any>::new()))]);
-    let bold_start = marked_text.len(&txn);
-    marked_text.insert_with_attributes(&mut txn, bold_start, BOLD_TEXT, bold);
-    let suffix_start = marked_text.len(&txn);
-    marked_text.insert_with_attributes(&mut txn, suffix_start, UNMARKED_SUFFIX, Attrs::new());
-    let tag = first.insert(&mut txn, 1, XmlElementPrelim::empty(INLINE_TAG_NODE));
-    tag.insert_attribute(&mut txn, TAG_ID_ATTR, Any::from(TAG_ID));
+    let tag_storage_index = write_text_before_tag(&mut txn, &first);
+    let tag = first.insert(
+        &mut txn,
+        tag_storage_index,
+        XmlElementPrelim::empty(INLINE_TAG_NODE),
+    );
+    tag.insert_attribute(&mut txn, TAG_ID_ATTR, Any::Number(yrs::Number::Int(TAG_ID)));
     tag.insert(&mut txn, 0, XmlTextPrelim::new(TAG_TEXT));
     let second = fragment.insert(&mut txn, 1, XmlElementPrelim::empty(PARAGRAPH_NODE));
     second.insert(&mut txn, 0, XmlTextPrelim::new(TAIL_TEXT));
     txn.encode_state_as_update_v1(&StateVector::default())
+}
+
+fn y_prosemirror_marked_text_then_tag_update() -> Vec<u8> {
+    y_prosemirror_peer_update(|txn, paragraph| {
+        let marked_text = paragraph.insert(txn, 0, XmlTextPrelim::new(UNMARKED_PREFIX));
+        append_run(txn, &marked_text, BOLD_TEXT, bold_attrs());
+        append_run(txn, &marked_text, UNMARKED_SUFFIX, Attrs::new());
+        1
+    })
+}
+
+fn y_prosemirror_equal_marks_across_text_siblings_then_tag_update() -> Vec<u8> {
+    y_prosemirror_peer_update(|txn, paragraph| {
+        let first_text = paragraph.insert(txn, 0, XmlTextPrelim::new(UNMARKED_PREFIX));
+        append_run(txn, &first_text, BOLD_TEXT, bold_attrs());
+        let second_text = paragraph.insert(txn, 1, XmlTextPrelim::new(""));
+        append_run(txn, &second_text, BOLD_TEXT, bold_attrs());
+        append_run(txn, &second_text, UNMARKED_SUFFIX, Attrs::new());
+        2
+    })
 }
 
 fn text_paragraph(text: &str) -> serde_json::Value {
@@ -726,9 +757,17 @@ fn text_paragraph(text: &str) -> serde_json::Value {
 }
 
 fn marked_text_then_tag_paragraph() -> serde_json::Value {
+    paragraph_with_bold_text_then_tag(BOLD_TEXT)
+}
+
+fn equal_marks_across_text_siblings_then_tag_paragraph() -> serde_json::Value {
+    paragraph_with_bold_text_then_tag(&BOLD_TEXT.repeat(2))
+}
+
+fn paragraph_with_bold_text_then_tag(bold_text: &str) -> serde_json::Value {
     serde_json::json!({"type": PARAGRAPH_NODE, "content": [
         {"type": "text", "text": UNMARKED_PREFIX},
-        {"type": "text", "text": BOLD_TEXT, "marks": [{"type": BOLD_MARK}]},
+        {"type": "text", "text": bold_text, "marks": [{"type": BOLD_MARK}]},
         {"type": "text", "text": UNMARKED_SUFFIX},
         {"type": INLINE_TAG_NODE, "attrs": {TAG_ID_ATTR: TAG_ID}, "content": [
             {"type": "text", "text": TAG_TEXT}
@@ -749,21 +788,29 @@ fn block_content_start(document: &Document, block_index: usize) -> u32 {
 }
 
 fn assert_split_beside_marked_text_and_tag_converges(
+    peer_update: &[u8],
+    first_paragraph: &serde_json::Value,
     split_doc_pos: impl Fn(&Document) -> u32,
-    expected: serde_json::Value,
+    expected_after_first_paragraph: serde_json::Value,
 ) {
+    let mut expected_content = vec![first_paragraph.clone()];
+    expected_content.extend(
+        expected_after_first_paragraph
+            .as_array()
+            .expect("the blocks after the first paragraph are an array")
+            .iter()
+            .cloned(),
+    );
+    let expected = serde_json::json!({"type": "doc", "content": expected_content});
     for forced_eager_lowering in [false, true] {
         let mut engine = inline_tag_engine(InitializationMode::AwaitRemote);
         engine
-            .apply_remote_update_v1(
-                PEER_STATE_REQUEST_ID,
-                &y_prosemirror_marked_text_then_tag_update(),
-            )
+            .apply_remote_update_v1(PEER_STATE_REQUEST_ID, peer_update)
             .unwrap();
         assert_eq!(
             engine.document_json(),
             Some(serde_json::json!({"type": "doc", "content": [
-                marked_text_then_tag_paragraph(),
+                first_paragraph,
                 text_paragraph(TAIL_TEXT)
             ]})),
             "the y-prosemirror layout must decode to the marked text and tag document"
@@ -802,29 +849,58 @@ fn assert_split_beside_marked_text_and_tag_converges(
     }
 }
 
+fn tail_split_doc_pos(document: &Document) -> u32 {
+    block_content_start(document, 1) + TAIL_SPLIT_OFFSET as u32
+}
+
+fn tail_split_blocks() -> serde_json::Value {
+    let (head, tail) = TAIL_TEXT.split_at(TAIL_SPLIT_OFFSET);
+    serde_json::json!([text_paragraph(head), text_paragraph(tail)])
+}
+
+fn after_first_paragraph_doc_pos(document: &Document) -> u32 {
+    let first_block = document.root().content().unwrap().child(0).unwrap();
+    block_content_start(document, 0) + first_block.content_size()
+}
+
+fn empty_paragraph_then_tail_blocks() -> serde_json::Value {
+    serde_json::json!([{"type": PARAGRAPH_NODE}, text_paragraph(TAIL_TEXT)])
+}
+
 #[test]
 fn enter_elsewhere_in_a_document_with_marked_text_before_an_inline_node_keeps_the_node() {
     assert_split_beside_marked_text_and_tag_converges(
-        |document| block_content_start(document, 1) + 1,
-        serde_json::json!({"type": "doc", "content": [
-            marked_text_then_tag_paragraph(),
-            text_paragraph("t"),
-            text_paragraph("ail")
-        ]}),
+        &y_prosemirror_marked_text_then_tag_update(),
+        &marked_text_then_tag_paragraph(),
+        tail_split_doc_pos,
+        tail_split_blocks(),
     );
 }
 
 #[test]
 fn enter_after_an_inline_node_that_follows_marked_text_keeps_the_node() {
     assert_split_beside_marked_text_and_tag_converges(
-        |document| {
-            let first_block = document.root().content().unwrap().child(0).unwrap();
-            block_content_start(document, 0) + first_block.content_size()
-        },
-        serde_json::json!({"type": "doc", "content": [
-            marked_text_then_tag_paragraph(),
-            {"type": PARAGRAPH_NODE},
-            text_paragraph(TAIL_TEXT)
-        ]}),
+        &y_prosemirror_marked_text_then_tag_update(),
+        &marked_text_then_tag_paragraph(),
+        after_first_paragraph_doc_pos,
+        empty_paragraph_then_tail_blocks(),
+    );
+}
+
+#[test]
+fn enter_beside_an_inline_node_after_equal_marks_across_text_siblings_keeps_the_node() {
+    let peer_update = y_prosemirror_equal_marks_across_text_siblings_then_tag_update();
+    let first_paragraph = equal_marks_across_text_siblings_then_tag_paragraph();
+    assert_split_beside_marked_text_and_tag_converges(
+        &peer_update,
+        &first_paragraph,
+        tail_split_doc_pos,
+        tail_split_blocks(),
+    );
+    assert_split_beside_marked_text_and_tag_converges(
+        &peer_update,
+        &first_paragraph,
+        after_first_paragraph_doc_pos,
+        empty_paragraph_then_tail_blocks(),
     );
 }

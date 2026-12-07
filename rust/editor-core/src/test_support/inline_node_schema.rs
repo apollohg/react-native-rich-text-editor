@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use super::ffi_v2_test::tiptap_schema_json;
 use super::mention_schema::{mention_node_spec_json, MENTION_NODE};
 use crate::model::Document;
-use crate::render::INLINE_NODE_START_EDGE;
+use crate::render::{inline_node_edge_scalar_len, INLINE_NODE_END_EDGE, INLINE_NODE_START_EDGE};
 use crate::schema::presets::{tiptap_table_schema, with_inline_tag_node};
 pub(crate) use crate::schema::presets::{INLINE_TAG_NODE, TAG_ID_ATTR};
 use crate::schema::Schema;
@@ -18,6 +18,20 @@ pub(crate) const TAG_DOC_NODE_POSITION: u32 = 3;
 const PARAGRAPH_NODE: &str = "paragraph";
 const BOLD_MARK: &str = "bold";
 const HARD_BREAK_NODE: &str = "hardBreak";
+
+pub(crate) fn inline_node_edge_scalars() -> u32 {
+    let start = inline_node_edge_scalar_len(INLINE_NODE_START_EDGE);
+    assert_eq!(
+        start,
+        inline_node_edge_scalar_len(INLINE_NODE_END_EDGE),
+        "both inline node edges must share one scalar length"
+    );
+    start
+}
+
+pub(crate) fn scalar_len(text: &str) -> u32 {
+    text.chars().count() as u32
+}
 
 pub(crate) fn inline_tag_schema_json() -> Value {
     let mut schema = tiptap_schema_json();

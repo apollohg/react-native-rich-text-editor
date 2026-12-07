@@ -329,13 +329,13 @@ mod tests {
     use super::*;
     use crate::position::update::UpdateMode;
     use crate::position::InlineNodeExit;
-    use crate::render::{INLINE_NODE_END_EDGE, INLINE_NODE_START_EDGE};
     use crate::serialize::{from_prosemirror_json, UnknownTypeMode};
     use crate::test_support::inline_node_schema::{
         back_to_back_tags_doc_json, edge_text_in_tag, edge_text_tag_doc_json, empty_tag_doc_json,
-        inline_tag_document, inline_tag_schema, inline_tag_table_schema, nested_tag_doc_json,
-        tag_doc_json, tag_in_containers_doc_json, tags_at_block_edges_doc_json, MENTION_LABEL,
-        TAG_IN_CONTAINERS_BLOCK_COUNT, TAG_IN_CONTAINERS_TEXT,
+        inline_node_edge_scalars, inline_tag_document, inline_tag_schema, inline_tag_table_schema,
+        nested_tag_doc_json, tag_doc_json, tag_in_containers_doc_json,
+        tags_at_block_edges_doc_json, MENTION_LABEL, TAG_IN_CONTAINERS_BLOCK_COUNT,
+        TAG_IN_CONTAINERS_TEXT,
     };
     use crate::transform::StepMap;
 
@@ -469,12 +469,7 @@ mod tests {
         let document = inline_tag_document(value, &schema);
         let map = build_position_map(&document, &schema);
         assert_render_parity(&document, &map, &schema);
-        assert_eq!(
-            INLINE_NODE_START_EDGE.chars().count(),
-            INLINE_NODE_END_EDGE.chars().count()
-        );
-        let edge = INLINE_NODE_START_EDGE.chars().count() as u32;
-        (document, map, edge)
+        (document, map, inline_node_edge_scalars())
     }
 
     fn assert_render_parity(document: &Document, map: &PositionMap, schema: &Schema) {
@@ -519,7 +514,7 @@ mod tests {
         let document =
             from_prosemirror_json(&tag_doc_json(), &schema, UnknownTypeMode::Preserve).unwrap();
         let map = build_position_map(&document, &schema);
-        let l = INLINE_NODE_START_EDGE.chars().count() as u32;
+        let l = inline_node_edge_scalars();
         assert_eq!(
             map.total_scalars(),
             render::rendered_text(&document, &schema).chars().count() as u32

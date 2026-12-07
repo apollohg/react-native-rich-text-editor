@@ -1,7 +1,7 @@
 use crate::test_support::inline_node_schema::{
-    inline_tag_schema_json, tag_doc_json, INLINE_TAG_NODE, TAG_DOC_NODE_POSITION,
-    TAG_DOC_NODE_TEXT, TAG_DOC_TAG_ID, TAG_DOC_TEXT_AFTER_NODE, TAG_DOC_TEXT_BEFORE_NODE,
-    TAG_ID_ATTR,
+    inline_node_edge_scalars, inline_tag_schema_json, scalar_len, tag_doc_json, INLINE_TAG_NODE,
+    TAG_DOC_NODE_POSITION, TAG_DOC_NODE_TEXT, TAG_DOC_TAG_ID, TAG_DOC_TEXT_AFTER_NODE,
+    TAG_DOC_TEXT_BEFORE_NODE, TAG_ID_ATTR,
 };
 use crate::test_support::prose_corpus::{
     ProseCorpus, ProseSize, LARGE_PROSE, MEDIUM_PROSE, PROSE_CORPUS_SIZES, PROSE_TITLE_PREFIX,
@@ -94,12 +94,8 @@ fn inline_tag_config(document: Value) -> Value {
 const TAG_DOC_AFTER_NODE_POSITION: u32 = 7;
 const TAG_DOC_NODE_START_SCALAR: u32 = 2;
 
-fn inline_node_edge_scalars() -> u32 {
-    crate::render::INLINE_NODE_START_EDGE.chars().count() as u32
-}
-
 fn tag_doc_node_end_scalar() -> u32 {
-    4 + 2 * inline_node_edge_scalars()
+    tag_doc_node_text_start_scalar() + scalar_len(TAG_DOC_NODE_TEXT) + inline_node_edge_scalars()
 }
 
 const COLLAPSED_SELECTION_AFFINITY: &str = "after";
@@ -147,12 +143,11 @@ fn doc_to_scalar_of(id: &str, doc_pos: u32) -> u32 {
 #[test]
 fn native_caret_inside_a_node_moves_to_the_nearer_side() {
     let id = create_handle(inline_tag_config(tag_doc_json()));
-    let l = inline_node_edge_scalars();
     let node_end = tag_doc_node_end_scalar();
-    let caret = 3 + l;
+    let caret = tag_doc_node_text_start_scalar() + ONE_CHARACTER;
     let mut sides = std::collections::BTreeSet::new();
     for (request_id, scalar) in std::iter::once(caret)
-        .chain(TAG_DOC_NODE_START_SCALAR + 1..node_end)
+        .chain(TAG_DOC_NODE_START_SCALAR + ONE_CHARACTER..node_end)
         .enumerate()
     {
         let (position, position_scalar) = if scalar - TAG_DOC_NODE_START_SCALAR >= node_end - scalar
@@ -187,26 +182,26 @@ fn native_caret_inside_a_node_moves_to_the_nearer_side() {
 #[test]
 fn native_range_ending_inside_a_node_covers_the_whole_node() {
     let id = create_handle(inline_tag_config(tag_doc_json()));
-    let inside = 3 + inline_node_edge_scalars();
+    let inside = tag_doc_node_text_start_scalar() + ONE_CHARACTER;
     let node_end = tag_doc_node_end_scalar();
     assert_eq!(
-        select_scalars_as_the_native_adapters_do(&id, 1, inside, 0),
+        select_scalars_as_the_native_adapters_do(&id, 1, inside, TAG_DOC_CONTENT_START_SCALAR),
         json!({
             "type": "text",
             "anchor": TAG_DOC_AFTER_NODE_POSITION,
-            "head": 1,
+            "head": TAG_DOC_CONTENT_START,
             "anchorScalar": node_end,
-            "headScalar": 0,
+            "headScalar": TAG_DOC_CONTENT_START_SCALAR,
         }),
         "a backward range starting inside the node"
     );
     assert_eq!(
-        select_scalars_as_the_native_adapters_do(&id, 2, 0, inside),
+        select_scalars_as_the_native_adapters_do(&id, 2, TAG_DOC_CONTENT_START_SCALAR, inside),
         json!({
             "type": "text",
-            "anchor": 1,
+            "anchor": TAG_DOC_CONTENT_START,
             "head": TAG_DOC_AFTER_NODE_POSITION,
-            "anchorScalar": 0,
+            "anchorScalar": TAG_DOC_CONTENT_START_SCALAR,
             "headScalar": node_end,
         }),
         "a forward range ending inside the node"
@@ -218,7 +213,7 @@ fn native_range_ending_inside_a_node_covers_the_whole_node() {
     assert_eq!(outcome["type"], "transaction", "{outcome:?}");
     assert_eq!(
         document_json_of(&id)["content"],
-        json!([{ "type": "paragraph", "content": [{ "type": "text", "text": "cd" }] }]),
+        json!([{ "type": "paragraph", "content": [{ "type": "text", "text": TAG_DOC_TEXT_AFTER_NODE }] }]),
     );
     destroy_handle(&id);
 }
@@ -226,13 +221,16 @@ fn native_range_ending_inside_a_node_covers_the_whole_node() {
 #[test]
 fn document_position_selection_inside_a_node_moves_out() {
     let id = create_handle(inline_tag_config(tag_doc_json()));
-    let l = inline_node_edge_scalars();
-    let inside_scalars = [4, 5].map(|doc_pos| doc_to_scalar_of(&id, doc_pos));
+    let inside_scalars = [
+        TAG_DOC_NODE_TEXT_POSITION,
+        TAG_DOC_NODE_TEXT_POSITION + ONE_CHARACTER,
+    ]
+    .map(|doc_pos| doc_to_scalar_of(&id, doc_pos));
     assert_eq!(
         inside_scalars,
         [
-            TAG_DOC_NODE_START_SCALAR + l,
-            TAG_DOC_NODE_START_SCALAR + l + 1
+            tag_doc_node_text_start_scalar(),
+            tag_doc_node_text_start_scalar() + ONE_CHARACTER
         ],
         "document positions inside the node map exactly"
     );
@@ -267,10 +265,12 @@ fn typing_around_a_node_keeps_render_and_positions_in_step_with_a_rebuild() {
         ));
         assert_eq!(outcome["type"], "transaction", "{outcome:?}");
     };
-    type_at(1, "p");
-    type_at(tag_doc_node_end_scalar() + 2, "q");
-    type_at(tag_doc_node_end_scalar() + 1, "r");
-    type_at(TAG_DOC_NODE_START_SCALAR + 1, "s");
+    type_at(TAG_DOC_CONTENT_START_SCALAR + ONE_CHARACTER, "p");
+    let node_start_after_p = TAG_DOC_NODE_START_SCALAR + ONE_CHARACTER;
+    let node_end_after_p = tag_doc_node_end_scalar() + ONE_CHARACTER;
+    type_at(node_end_after_p + ONE_CHARACTER, "q");
+    type_at(node_end_after_p, "r");
+    type_at(node_start_after_p, "s");
 
     let document = document_json_of(&id);
     let paragraph = document["content"][0]["content"]
@@ -285,8 +285,8 @@ fn typing_around_a_node_keeps_render_and_positions_in_step_with_a_rebuild() {
         "{document}"
     );
     assert_eq!(
-        paragraph[1]["content"],
-        json!([{ "type": "text", "text": "xy" }]),
+        paragraph[TAG_DOC_NODE_INDEX]["content"],
+        json!([{ "type": "text", "text": TAG_DOC_NODE_TEXT }]),
         "typing beside the node never lands inside it"
     );
 
@@ -301,7 +301,7 @@ fn typing_around_a_node_keeps_render_and_positions_in_step_with_a_rebuild() {
     );
     assert_eq!(
         caret,
-        1 + TEXT_BEFORE_NODE.chars().count() as u32,
+        TAG_DOC_CONTENT_START + scalar_len(TEXT_BEFORE_NODE),
         "the caret follows the last typed character and stays before the node"
     );
     destroy_handle(&rebuilt_id);
@@ -311,13 +311,18 @@ fn typing_around_a_node_keeps_render_and_positions_in_step_with_a_rebuild() {
 #[test]
 fn formatting_text_beside_a_node_keeps_render_and_positions_in_step_with_a_rebuild() {
     let id = create_handle(inline_tag_config(tag_doc_json()));
-    select_scalars_as_the_native_adapters_do(&id, 1, 0, TAG_DOC_NODE_START_SCALAR);
+    select_scalars_as_the_native_adapters_do(
+        &id,
+        1,
+        TAG_DOC_CONTENT_START_SCALAR,
+        TAG_DOC_NODE_START_SCALAR,
+    );
     let outcome = ok_json(&v2::editor_v2_apply_command(
         id.clone(),
         command_envelope(
             2,
             revision_of(&id),
-            json!({ "type": "toggleMark", "markType": "bold" }),
+            json!({ "type": "toggleMark", "markType": BOLD }),
         ),
     ));
     assert_eq!(outcome["type"], "transaction", "{outcome:?}");
@@ -326,18 +331,18 @@ fn formatting_text_beside_a_node_keeps_render_and_positions_in_step_with_a_rebui
     let document = document_json_of(&id);
     let paragraph = &document["content"][0]["content"];
     assert_eq!(
-        paragraph[0],
-        json!({ "type": "text", "text": "ab", "marks": [{ "type": "bold" }] }),
+        paragraph[TAG_DOC_TEXT_BEFORE_NODE_INDEX],
+        json!({ "type": "text", "text": TAG_DOC_TEXT_BEFORE_NODE, "marks": [{ "type": BOLD }] }),
         "{document}"
     );
     assert_eq!(
-        paragraph[1]["content"],
-        json!([{ "type": "text", "text": "xy" }]),
+        paragraph[TAG_DOC_NODE_INDEX]["content"],
+        json!([{ "type": "text", "text": TAG_DOC_NODE_TEXT }]),
         "{document}"
     );
     assert_eq!(
-        paragraph[2],
-        json!({ "type": "text", "text": "cd" }),
+        paragraph[TAG_DOC_TEXT_AFTER_NODE_INDEX],
+        json!({ "type": "text", "text": TAG_DOC_TEXT_AFTER_NODE }),
         "{document}"
     );
     let (_, rebuilt_id) = assert_render_and_positions_match_a_rebuild(&id, &document);
@@ -377,7 +382,6 @@ const DELETE_RANGE_COMMAND: &str = "deleteRange";
 const INSERT_TEXT_INTENT: &str = "insertText";
 const TAG_DOC_NODE_TEXT_INSERTION_OFFSET: u32 = 1;
 const BACK_TO_BACK_TAGS_BETWEEN_POSITION: u32 = 4;
-const TAG_ID: f64 = 7.0;
 const NATIVE_EDIT_OWNER_ID: &str = "7100";
 const TRANSACTION: &str = "transaction";
 const NOT_APPLICABLE: &str = "notApplicable";
@@ -483,13 +487,13 @@ fn assert_undo_restores_the_tag_doc(id: &str, request_id: u64) {
     );
     assert_eq!(
         paragraph[TAG_DOC_TEXT_BEFORE_NODE_INDEX],
-        json!({ "type": "text", "text": "ab" }),
+        json!({ "type": "text", "text": TAG_DOC_TEXT_BEFORE_NODE }),
         "{document}"
     );
     assert_whole_tag(&paragraph[TAG_DOC_NODE_INDEX]);
     assert_eq!(
         paragraph[TAG_DOC_TEXT_AFTER_NODE_INDEX],
-        json!({ "type": "text", "text": "cd" }),
+        json!({ "type": "text", "text": TAG_DOC_TEXT_AFTER_NODE }),
         "{document}"
     );
 }
@@ -541,8 +545,8 @@ fn backspace_between_two_nodes_removes_only_the_first() {
 #[test]
 fn typing_beside_a_node_lands_outside_and_inherits_no_marks() {
     for (caret, expected_before, expected_after) in [
-        (TAG_DOC_AFTER_NODE_POSITION, "ab", "zcd"),
-        (TAG_DOC_NODE_POSITION, "abz", "cd"),
+        (TAG_DOC_AFTER_NODE_POSITION, TAG_DOC_TEXT_BEFORE_NODE, "zcd"),
+        (TAG_DOC_NODE_POSITION, "abz", TAG_DOC_TEXT_AFTER_NODE),
     ] {
         let id = create_handle(inline_tag_config(tag_doc_with_marks(&[BOLD], &[])));
         let node = paragraph_content_of(&id)[TAG_DOC_NODE_INDEX].clone();
@@ -582,7 +586,7 @@ fn pasted_and_inserted_content_beside_a_node_lands_outside() {
     assert_eq!(
         paragraph_content_of(&id),
         json!([
-            { "type": "text", "text": "ab" },
+            { "type": "text", "text": TAG_DOC_TEXT_BEFORE_NODE },
             node,
             { "type": "text", "text": "pjcd" },
         ])
@@ -599,8 +603,8 @@ fn enter_beside_a_node_splits_the_paragraph_not_the_node() {
     assert_eq!(
         document_json_of(&id)["content"],
         json!([
-            { "type": "paragraph", "content": [{ "type": "text", "text": "ab" }, node] },
-            { "type": "paragraph", "content": [{ "type": "text", "text": "cd" }] },
+            { "type": "paragraph", "content": [{ "type": "text", "text": TAG_DOC_TEXT_BEFORE_NODE }, node] },
+            { "type": "paragraph", "content": [{ "type": "text", "text": TAG_DOC_TEXT_AFTER_NODE }] },
         ])
     );
     destroy_handle(&id);
@@ -615,9 +619,9 @@ fn mark_commands_leave_node_text_unchanged() {
     assert_eq!(
         paragraph_content_of(&id),
         json!([
-            { "type": "text", "text": "ab", "marks": [{ "type": ITALIC }] },
+            { "type": "text", "text": TAG_DOC_TEXT_BEFORE_NODE, "marks": [{ "type": ITALIC }] },
             node,
-            { "type": "text", "text": "cd", "marks": [{ "type": ITALIC }] },
+            { "type": "text", "text": TAG_DOC_TEXT_AFTER_NODE, "marks": [{ "type": ITALIC }] },
         ])
     );
     destroy_handle(&id);
@@ -634,9 +638,9 @@ fn active_marks_ignore_node_text() {
     assert_eq!(
         paragraph_content_of(&id),
         json!([
-            { "type": "text", "text": "ab" },
+            { "type": "text", "text": TAG_DOC_TEXT_BEFORE_NODE },
             node,
-            { "type": "text", "text": "cd" },
+            { "type": "text", "text": TAG_DOC_TEXT_AFTER_NODE },
         ])
     );
     destroy_handle(&id);
@@ -649,10 +653,14 @@ fn clipboard_of_doc_range(id: &str, request_id: u64, from: u32, to: u32) -> Valu
 
 fn assert_whole_tag(node: &Value) {
     assert_eq!(node["type"], INLINE_TAG_NODE, "{node}");
-    assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{node}");
+    assert_eq!(
+        node["attrs"][TAG_ID_ATTR].as_u64(),
+        Some(TAG_DOC_TAG_ID),
+        "{node}"
+    );
     assert_eq!(
         node["content"],
-        json!([{ "type": "text", "text": "xy" }]),
+        json!([{ "type": "text", "text": TAG_DOC_NODE_TEXT }]),
         "{node}"
     );
 }
@@ -756,13 +764,13 @@ fn replacement_text_with_a_range_touching_a_node_edge_applies() {
                 "ending at the node start",
                 TAG_DOC_CONTENT_START,
                 TAG_DOC_NODE_POSITION,
-                "ab",
+                TAG_DOC_TEXT_BEFORE_NODE,
             ),
             (
                 "starting at the node end",
                 TAG_DOC_AFTER_NODE_POSITION,
                 TAG_DOC_CONTENT_END,
-                "cd",
+                TAG_DOC_TEXT_AFTER_NODE,
             ),
         ] {
             let id = tag_doc_editor();
@@ -808,7 +816,7 @@ fn explicit_delete_range_ending_inside_a_node_takes_the_whole_node() {
     );
     assert_eq!(
         document_json_of(&id)["content"],
-        json!([{ "type": "paragraph", "content": [{ "type": "text", "text": "cd" }] }]),
+        json!([{ "type": "paragraph", "content": [{ "type": "text", "text": TAG_DOC_TEXT_AFTER_NODE }] }]),
         "a range ending inside the node ends after it"
     );
     destroy_handle(&id);
@@ -981,7 +989,6 @@ const TAG_LABEL_ATTR: &str = "label";
 const TAG_LABEL: &str = "L";
 const REPLACEMENT_NODE_TEXT: &str = "new";
 const LONGER_NODE_TEXT: &str = "longer";
-const ORIGINAL_NODE_TEXT: &str = "xy";
 const NON_EMPTY_CONTENT_RULE: &str = "inline+";
 const REVISION_MISMATCH_CODE: &str = "REVISION_MISMATCH";
 const OPERATION_ERROR_DOMAIN: &str = "operation";
@@ -1041,7 +1048,11 @@ fn update_inline_node_merges_attrs_and_replaces_text_in_one_undo_step() {
     let paragraph = paragraph_content_of(&id);
     let node = &paragraph[TAG_DOC_NODE_INDEX];
     assert_eq!(node["type"], INLINE_TAG_NODE, "{paragraph}");
-    assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{paragraph}");
+    assert_eq!(
+        node["attrs"][TAG_ID_ATTR].as_u64(),
+        Some(TAG_DOC_TAG_ID),
+        "{paragraph}"
+    );
     assert_eq!(node["attrs"][TAG_LABEL_ATTR], TAG_LABEL, "{paragraph}");
     assert_eq!(
         node["content"],
@@ -1050,12 +1061,12 @@ fn update_inline_node_merges_attrs_and_replaces_text_in_one_undo_step() {
     );
     assert_eq!(
         paragraph[TAG_DOC_TEXT_BEFORE_NODE_INDEX],
-        json!({ "type": "text", "text": "ab" }),
+        json!({ "type": "text", "text": TAG_DOC_TEXT_BEFORE_NODE }),
         "{paragraph}"
     );
     assert_eq!(
         paragraph[TAG_DOC_TEXT_AFTER_NODE_INDEX],
-        json!({ "type": "text", "text": "cd" }),
+        json!({ "type": "text", "text": TAG_DOC_TEXT_AFTER_NODE }),
         "{paragraph}"
     );
 
@@ -1114,7 +1125,11 @@ fn update_inline_node_with_empty_text_empties_the_node_when_allowed() {
     let node = &paragraph[TAG_DOC_NODE_INDEX];
     assert_eq!(node["type"], INLINE_TAG_NODE, "{paragraph}");
     assert_eq!(node.get("content"), None, "{paragraph}");
-    assert_eq!(node["attrs"]["id"].as_f64(), Some(TAG_ID), "{paragraph}");
+    assert_eq!(
+        node["attrs"][TAG_ID_ATTR].as_u64(),
+        Some(TAG_DOC_TAG_ID),
+        "{paragraph}"
+    );
     apply_command_transaction(&id, 2, tag_text_update(REPLACEMENT_NODE_TEXT));
     assert_eq!(
         paragraph_content_of(&id)[TAG_DOC_NODE_INDEX]["content"],
@@ -1130,6 +1145,31 @@ fn update_inline_node_with_empty_text_empties_the_node_when_allowed() {
     let outcome = command_outcome(&id, 1, tag_text_update(""));
     assert_eq!(outcome["type"], NOT_APPLICABLE, "{outcome:?}");
     assert_eq!(document_json_of(&id), original);
+    destroy_handle(&id);
+}
+
+#[test]
+fn update_inline_node_that_changes_nothing_is_not_applicable() {
+    let id = tag_doc_editor();
+    let original = document_json_of(&id);
+    let revision = revision_of(&id);
+    for (request_id, update) in [
+        json!({ "text": TAG_DOC_NODE_TEXT }),
+        json!({ "attrs": { TAG_ID_ATTR: TAG_DOC_TAG_ID } }),
+        json!({ "attrs": { TAG_ID_ATTR: TAG_DOC_TAG_ID }, "text": TAG_DOC_NODE_TEXT }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let outcome = command_outcome(
+            &id,
+            request_id as u64 + 1,
+            update_inline_node_command(TAG_DOC_NODE_POSITION, INLINE_TAG_NODE, update.clone()),
+        );
+        assert_eq!(outcome["type"], NOT_APPLICABLE, "{update}: {outcome:?}");
+        assert_eq!(document_json_of(&id), original, "{update}");
+        assert_eq!(revision_of(&id), revision, "{update}");
+    }
     destroy_handle(&id);
 }
 
@@ -1192,7 +1232,7 @@ fn update_inline_node_with_a_stale_revision_is_rejected() {
     );
     assert_eq!(
         paragraph_content_of(&id)[TAG_DOC_NODE_INDEX]["content"],
-        json!([{ "type": "text", "text": ORIGINAL_NODE_TEXT }]),
+        json!([{ "type": "text", "text": TAG_DOC_NODE_TEXT }]),
         "a stale update leaves the node unchanged"
     );
     destroy_handle(&id);
@@ -1203,8 +1243,8 @@ fn update_inline_node_keeps_a_selection_after_the_node_after_it() {
     let id = tag_doc_editor();
     place_caret(&id, 1, TAG_DOC_AFTER_NODE_POSITION);
     apply_command_transaction(&id, 2, tag_text_update(LONGER_NODE_TEXT));
-    let expected = TAG_DOC_AFTER_NODE_POSITION + LONGER_NODE_TEXT.chars().count() as u32
-        - ORIGINAL_NODE_TEXT.chars().count() as u32;
+    let expected =
+        TAG_DOC_AFTER_NODE_POSITION + scalar_len(LONGER_NODE_TEXT) - scalar_len(TAG_DOC_NODE_TEXT);
     assert_eq!(
         selection_positions(&id),
         (json!(expected), json!(expected)),
