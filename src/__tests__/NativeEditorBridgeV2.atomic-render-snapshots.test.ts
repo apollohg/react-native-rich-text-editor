@@ -627,6 +627,7 @@ describe('NativeEditorBridge v2', () => {
         const PARAGRAPH_END = INLINE_NODE_BLOCK[INLINE_NODE_BLOCK.length - 1];
         const NODE_TEXT_RUN = { type: 'textRun', text: 'xy', marks: [] };
         const HARD_BREAK = { type: 'voidInline', nodeType: 'hardBreak', docPos: 4 };
+        const MENTION_VOID = { type: 'voidInline', nodeType: 'mention', docPos: 4 };
         const MENTION_ATOM = {
             type: 'opaqueInlineAtom',
             nodeType: 'mention',
@@ -673,6 +674,18 @@ describe('NativeEditorBridge v2', () => {
                 [
                     [PARAGRAPH_START, INLINE_NODE_START, NODE_TEXT_RUN],
                     [INLINE_NODE_END, PARAGRAPH_END],
+                ],
+            ],
+            [
+                'mention void inline inside a node',
+                [
+                    [
+                        PARAGRAPH_START,
+                        INLINE_NODE_START,
+                        MENTION_VOID,
+                        INLINE_NODE_END,
+                        PARAGRAPH_END,
+                    ],
                 ],
             ],
             [
@@ -735,7 +748,7 @@ describe('NativeEditorBridge v2', () => {
             }
         );
 
-        it('accepts text runs and void inlines inside a node', () => {
+        it('accepts text runs and hard breaks inside a node', () => {
             const handle = createHandle();
             const renderBlocks = [
                 [

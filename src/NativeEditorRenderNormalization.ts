@@ -176,25 +176,31 @@ function validLeafRenderElement(value: unknown): value is RenderElement {
     return false;
 }
 
-const INLINE_NODE_CONTENT_ELEMENT_TYPES: ReadonlySet<unknown> = new Set([
-    'textRun',
-    'voidInline',
+const HARD_BREAK_NODE_TYPES: ReadonlySet<unknown> = new Set([
+    'hardBreak',
+    'hard_break',
 ]);
 
-function inlineNodeOpenAfter(open: boolean, type: unknown): boolean | null {
-    if (type === 'inlineNodeStart') return open ? null : true;
-    if (type === 'inlineNodeEnd') return open ? false : null;
-    if (open && !INLINE_NODE_CONTENT_ELEMENT_TYPES.has(type)) return null;
+function isInlineNodeContentElement(element: Record<string, unknown>): boolean {
+    return (
+        element.type === 'textRun' ||
+        (element.type === 'voidInline' &&
+            HARD_BREAK_NODE_TYPES.has(element.nodeType))
+    );
+}
+
+function inlineNodeOpenAfter(open: boolean, element: unknown): boolean | null {
+    if (!isPlainRecord(element)) return null;
+    if (element.type === 'inlineNodeStart') return open ? null : true;
+    if (element.type === 'inlineNodeEnd') return open ? false : null;
+    if (open && !isInlineNodeContentElement(element)) return null;
     return open;
 }
 
 function validInlineNodePairing(block: unknown[]): boolean {
     let open = false;
     for (const element of block) {
-        const next = inlineNodeOpenAfter(
-            open,
-            isPlainRecord(element) ? element.type : undefined,
-        );
+        const next = inlineNodeOpenAfter(open, element);
         if (next === null) return false;
         open = next;
     }
