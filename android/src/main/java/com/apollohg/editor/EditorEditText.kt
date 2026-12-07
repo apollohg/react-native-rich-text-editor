@@ -139,7 +139,6 @@ class EditorEditText @JvmOverloads constructor(
 
     internal var pasteMode: EditorPasteMode = EditorPasteMode.RICH
     internal var inlineNodePressEnabled = false
-    internal var holdsInlineNodes = false
     internal var onInlineNodePress: ((EditorInlineNodeHit) -> Unit)? = null
 
     /**

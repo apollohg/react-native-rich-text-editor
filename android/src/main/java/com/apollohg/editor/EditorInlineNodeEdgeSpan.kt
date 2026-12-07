@@ -93,19 +93,20 @@ internal object EditorInlineNodeEdgeAttachment {
     private const val UNINDENTED_TAIL_LINES = 1
     private const val CENTRED_INDENT_SIDES = 2
 
+    fun edges(text: CharSequence): List<EditorInlineNodeEdgeSpan> = (text as? Spanned)
+        ?.getSpans(0, text.length, EditorInlineNodeEdgeSpan::class.java)
+        ?.asList()
+        .orEmpty()
+
     fun build(
         text: CharSequence,
+        edges: List<EditorInlineNodeEdgeSpan>,
         widthPx: Int,
         paint: TextPaint,
         breakStrategy: Int,
         configure: StaticLayout.Builder.() -> Unit
     ): StaticLayout {
-        val edges = if (text is Spanned) {
-            text.getSpans(0, text.length, EditorInlineNodeEdgeSpan::class.java)
-        } else {
-            null
-        }
-        if (text !is Spanned || edges.isNullOrEmpty()) {
+        if (text !is Spanned || edges.isEmpty()) {
             return layout(text, widthPx, paint, breakStrategy, null, null, configure)
         }
         val edgeStarts = edges.mapTo(HashSet()) { text.getSpanStart(it) }
@@ -172,7 +173,7 @@ internal object EditorInlineNodeEdgeAttachment {
     private fun firstSeparation(
         layout: Layout,
         text: Spanned,
-        edges: Array<EditorInlineNodeEdgeSpan>,
+        edges: List<EditorInlineNodeEdgeSpan>,
         edgeStarts: Set<Int>,
         paint: TextPaint
     ): Pair<Int, Int>? = edges.mapNotNull { edge ->

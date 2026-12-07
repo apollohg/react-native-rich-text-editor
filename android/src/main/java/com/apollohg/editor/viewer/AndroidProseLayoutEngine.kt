@@ -2928,6 +2928,7 @@ internal class StaticLayoutAndroidProseLayoutEngine : AndroidProseLayoutEngine {
         )
         return EditorInlineNodeEdgeAttachment.build(
             preparedText,
+            EditorInlineNodeEdgeAttachment.edges(preparedText),
             width,
             resolved,
             Layout.BREAK_STRATEGY_HIGH_QUALITY

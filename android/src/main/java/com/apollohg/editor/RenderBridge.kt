@@ -143,7 +143,7 @@ object RenderBridge {
                 synthesizeTrailingHardBreakPlaceholders = synthesizeTrailingHardBreakPlaceholders
             )
         val fragments = if (blocks.length() > 1 && renderBlocksHaveClosedContainers(blocks)) {
-            mutableListOf<android.text.Spanned>()
+            mutableListOf<RenderTextBuilder>()
         } else {
             null
         }

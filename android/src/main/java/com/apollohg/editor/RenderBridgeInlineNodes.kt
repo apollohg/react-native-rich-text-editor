@@ -105,6 +105,7 @@ internal fun RenderBridge.appendInlineNodeEnd(
         density
     )
     if (node != null && state.result.length > node.start) {
+        state.result.holdsInlineNodes = true
         state.result.setSpan(
             node.span(endEdge.length),
             node.start,

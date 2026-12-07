@@ -333,10 +333,19 @@ internal class EditorDocumentLayout(
                     ).forEach(local::removeSpan)
                 }
                 var holdsInlineNodes = false
+                var inlineNodeEdges: MutableList<EditorInlineNodeEdgeSpan>? = null
                 val spanKeys = local.getSpans(0, local.length, Any::class.java).filterNot {
                     it is Annotation
                 }.map { span ->
                     if (span is EditorInlineNodeSpan) holdsInlineNodes = true
+                    if (span is EditorInlineNodeEdgeSpan) {
+                        (
+                            inlineNodeEdges
+                                ?: mutableListOf<EditorInlineNodeEdgeSpan>().also {
+                                    inlineNodeEdges = it
+                                }
+                            ).add(span)
+                    }
                     if (span is EditorResolvedTextSpan && span.style.hasCustomDecoration()) {
                         postCaretDecoration = true
                     }
@@ -385,6 +394,7 @@ internal class EditorDocumentLayout(
                     cached?.layout
                         ?: EditorInlineNodeEdgeAttachment.build(
                             SpannedString(local),
+                            inlineNodeEdges.orEmpty(),
                             available,
                             fragmentPaint,
                             Layout.BREAK_STRATEGY_SIMPLE
@@ -518,6 +528,8 @@ internal class EditorDocumentLayout(
                 0
             }
     }
+    internal fun lineHoldsInlineNodes(line: Int): Boolean =
+        lines[line].fragment.inlineNodeBoxes != null
     internal fun inlineNodeOffsetAt(x: Float, y: Float): Int? {
         val fragment = lines[getLineForVertical(y.toInt())].fragment
         val nodes = fragment.inlineNodeBoxes?.boxes ?: return null

@@ -278,7 +278,7 @@ internal object TableAccessibility {
         block.fragments.mapNotNull { fragment ->
             when (fragment.kind) {
                 PreparedProseFragmentKind.TEXT -> fragment.layout?.text?.let {
-                    if (holdsInlineNodes) EditorAccessibleText.of(it).text else it
+                    EditorAccessibleText.of(it, holdsInlineNodes).text
                 }?.toString()
 
                 PreparedProseFragmentKind.ATOM -> fragment.labelLayout?.text?.toString()

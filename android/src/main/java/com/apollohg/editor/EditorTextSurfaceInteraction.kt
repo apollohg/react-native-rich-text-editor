@@ -244,6 +244,7 @@ internal class EditorTextSurfaceInteraction(
         val text = view.text.subSequence(from, minOf(to, from + 256))
         val layout = EditorInlineNodeEdgeAttachment.build(
             text,
+            if (view.holdsInlineNodes) EditorInlineNodeEdgeAttachment.edges(text) else emptyList(),
             minOf(
                 view.width,
                 (
@@ -588,7 +589,7 @@ internal class EditorTextSurfaceInteraction(
 
     fun initializeAccessibility(info: AccessibilityNodeInfo) {
         info.className = "android.widget.EditText"
-        val accessible = EditorAccessibleText.of(view.text)
+        val accessible = EditorAccessibleText.of(view.text, view.holdsInlineNodes)
         info.text = accessible.text
         info.isEditable = (view as? EditorEditText)?.isEditable != false
         info.isMultiLine = true
@@ -637,7 +638,7 @@ internal class EditorTextSurfaceInteraction(
                 val end =
                     arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, -1)
                         ?: -1
-                val accessible = EditorAccessibleText.of(view.text)
+                val accessible = EditorAccessibleText.of(view.text, view.holdsInlineNodes)
                 if (start !in 0..accessible.text.length || end !in 0..accessible.text.length) {
                     return false
                 }
@@ -669,7 +670,7 @@ internal class EditorTextSurfaceInteraction(
             AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY,
             AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY -> {
                 val forward = action == AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY
-                val accessible = EditorAccessibleText.of(view.text)
+                val accessible = EditorAccessibleText.of(view.text, view.holdsInlineNodes)
                 val text = accessible.text.toString()
                 val offset = accessible.accessibleOffset(view.selectionEnd.coerceAtLeast(0))
                 val granularity =

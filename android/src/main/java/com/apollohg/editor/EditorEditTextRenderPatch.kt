@@ -185,12 +185,9 @@ private fun EditorEditText.refreshRetainedBlockMetadata(
     metadata: List<RetainedBlockMetadata>
 ): Boolean {
     if (metadata.any { block ->
-            (
-                block.annotations + block.voidNodes.map { it.annotation } +
-                    block.inlineNodes.map { it.span }
-                ).any {
-                editableText.getSpanStart(it) < 0
-            }
+            block.annotations.any { editableText.getSpanStart(it) < 0 } ||
+                block.voidNodes.any { editableText.getSpanStart(it.annotation) < 0 } ||
+                block.inlineNodes.any { editableText.getSpanStart(it.span) < 0 }
         }
     ) {
         return false

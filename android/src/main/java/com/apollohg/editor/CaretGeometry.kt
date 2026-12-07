@@ -66,6 +66,7 @@ object CaretGeometry {
     }
 
     private fun inlineNodeInsetAbove(layout: Layout, line: Int): Int {
+        if ((layout as? EditorDocumentLayout)?.lineHoldsInlineNodes(line) == false) return 0
         val text = layout.text as? Spanned ?: return 0
         val start = layout.getLineStart(line)
         val lineEnd = layout.getLineEnd(line)

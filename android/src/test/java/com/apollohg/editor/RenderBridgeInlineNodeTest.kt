@@ -614,6 +614,53 @@ internal class RenderBridgeInlineNodeTest {
         )
     }
 
+    @Test
+    fun `editor knows whether its text holds inline nodes after full renders and patches`() {
+        val editor = EditorEditText(RuntimeEnvironment.getApplication())
+        fun state(step: String): String = "$step: holdsInlineNodes=${editor.holdsInlineNodes} " +
+            "nodeSpans=${(editor.text as Spanned).sortedSpans<EditorInlineNodeSpan>().size} " +
+            "usedPatch=${editor.lastRenderAppliedPatch()} text=${(editor.text as Spanned).describe()}"
+        val withoutNodes = JSONArray()
+            .put(paragraph(textRun(RETAINED_FIRST_PARAGRAPH)))
+            .put(paragraph(textRun(TEXT_AFTER_NODE)))
+
+        editor.applyUpdateJSON(
+            JSONObject().put("renderBlocks", withoutNodes).toString(),
+            notifyListener = false
+        )
+        assertFalse(state("full render without nodes"), editor.holdsInlineNodes)
+
+        editor.applyUpdateJSON(
+            JSONObject().put(
+                "renderPatch",
+                JSONObject()
+                    .put("startIndex", 1)
+                    .put("deleteCount", 1)
+                    .put("renderBlocks", JSONArray().put(tagBlock()))
+            ).toString(),
+            notifyListener = false
+        )
+        assertTrue(state("patch inserting a node"), editor.lastRenderAppliedPatch())
+        assertTrue(state("patch inserting a node"), editor.holdsInlineNodes)
+
+        editor.applyUpdateJSON(
+            JSONObject().put("renderBlocks", withoutNodes).toString(),
+            notifyListener = false
+        )
+        assertFalse(state("full render clearing the node"), editor.holdsInlineNodes)
+
+        editor.applyUpdateJSON(
+            JSONObject().put("renderBlocks", retainedBlocks(growth = "")).toString(),
+            notifyListener = false
+        )
+        assertEquals(
+            state("multi-block full render with a node"),
+            1,
+            (editor.text as Spanned).sortedSpans<EditorInlineNodeSpan>().size
+        )
+        assertTrue(state("multi-block full render with a node"), editor.holdsInlineNodes)
+    }
+
     private fun retainedBlocks(growth: String): JSONArray = JSONArray()
         .put(paragraph(textRun(RETAINED_FIRST_PARAGRAPH + growth)))
         .put(tagBlock(docPos = RETAINED_NODE_DOC_POS + growth.length))

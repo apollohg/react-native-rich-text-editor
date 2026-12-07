@@ -62,8 +62,9 @@ internal class EditorAccessibleText private constructor(
     )
 
     companion object {
-        fun of(raw: CharSequence): EditorAccessibleText {
+        fun of(raw: CharSequence, holdsInlineNodes: Boolean): EditorAccessibleText {
             val nodes = (raw as? Spanned)
+                ?.takeIf { holdsInlineNodes }
                 ?.getSpans(0, raw.length, EditorInlineNodeSpan::class.java)
                 .orEmpty()
             if (nodes.isEmpty()) return EditorAccessibleText(raw, IntArray(0))
@@ -195,7 +196,9 @@ private inline fun boundaryOutsideInlineNode(
 }
 
 private fun EditorEditText.inlineNodesTouchingSelection(): List<EditorInlineNodeHit> {
-    if (!inlineNodePressEnabled || onInlineNodePress == null) return emptyList()
+    if (!holdsInlineNodes || !inlineNodePressEnabled || onInlineNodePress == null) {
+        return emptyList()
+    }
     val from = minOf(selectionStart, selectionEnd)
     val to = maxOf(selectionStart, selectionEnd)
     if (from < 0) return emptyList()

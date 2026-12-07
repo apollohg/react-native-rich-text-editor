@@ -93,9 +93,10 @@ internal fun EditorEditText.applyRenderedSpannable(
         BlockImageSpan::class.java
     )?.toSet().orEmpty()
     replacedImageSpans.filter { it !in retainedImages }.forEach(BlockImageSpan::close)
-    val incomingHoldsInlineNodes = (spannable as? Spanned)
-        ?.getSpans(0, spannable.length, EditorInlineNodeSpan::class.java)
-        ?.isNotEmpty() == true
+    val incomingHoldsInlineNodes = (spannable as? RenderTextBuilder)?.holdsInlineNodes
+        ?: (spannable as? Spanned)
+            ?.getSpans(0, spannable.length, EditorInlineNodeSpan::class.java)
+            ?.isNotEmpty() == true
     if (incomingHoldsInlineNodes) holdsInlineNodes = true
     isApplyingRustState = true
     beginBatchEdit()
