@@ -265,6 +265,7 @@ function mountTiptap(
     element: HTMLElement,
     counter: NormalizationCounter,
     tables: boolean,
+    inlineNodes: boolean,
 ): MountedEditor {
     const fragment = sharedDocument.getXmlFragment(fragmentName);
     const instrumentation = Extension.create({
@@ -279,7 +280,7 @@ function mountTiptap(
             Text,
             TextStyle,
             Color,
-            Tag,
+            ...(inlineNodes ? [Tag] : []),
             ...(tables ? [Table, TableRow, TableHeader, TableCell, TaskList, TaskItem] : []),
             Collaboration.configure({ document: sharedDocument, field: fragmentName }),
             instrumentation,
@@ -443,6 +444,7 @@ class WebPeerRuntime {
     private readonly fragmentName: string;
     private readonly maxUpdateBytes: number;
     private readonly tables: boolean;
+    private readonly inlineNodes: boolean;
     private readonly bindingOrigin: unknown;
     private readonly document = new Y.Doc();
     private readonly awareness: Awareness;
@@ -459,12 +461,14 @@ class WebPeerRuntime {
         fragmentName: string,
         maxUpdateBytes: number,
         tables: boolean,
+        inlineNodes: boolean,
     ) {
         this.kind = kind;
         this.element = element;
         this.fragmentName = fragmentName;
         this.maxUpdateBytes = maxUpdateBytes;
         this.tables = tables;
+        this.inlineNodes = inlineNodes;
         this.bindingOrigin = bindingOriginFor(kind);
         this.awareness = new Awareness(this.document);
         this.awareness.setLocalState(null);
@@ -664,6 +668,7 @@ class WebPeerRuntime {
                 this.element,
                 this.counter,
                 this.tables,
+                this.inlineNodes,
             );
     }
 
@@ -959,6 +964,7 @@ function initialize(payload: Record<string, unknown>): Record<string, unknown> {
         throw new PeerOperationError(CONFIG_INVALID, 'the peer session is already initialized');
     }
     const tables = requireBoolean(payload['tables'], 'payload.tables');
+    const inlineNodes = requireBoolean(payload['inlineNodes'], 'payload.inlineNodes');
     const fragmentName = requireString(payload['fragmentName'], 'payload.fragmentName');
     const limits = requireRecord(payload['limits'], 'payload.limits');
     const maxUpdateBytes = requirePositiveInteger(
@@ -972,6 +978,7 @@ function initialize(payload: Record<string, unknown>): Record<string, unknown> {
         fragmentName,
         maxUpdateBytes,
         tables,
+        inlineNodes,
     );
     runtime = created;
     if (!awaitSeed) {

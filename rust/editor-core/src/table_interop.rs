@@ -225,6 +225,8 @@ struct InitializePayload {
     #[serde(default)]
     tables: bool,
     #[serde(default)]
+    inline_nodes: bool,
+    #[serde(default)]
     await_seed: bool,
 }
 
@@ -485,10 +487,15 @@ impl RustPeer {
             payload.schema.unwrap_or(SchemaPreset::Tiptap),
             payload.tables,
         ) {
-            (SchemaPreset::Tiptap, false) => with_inline_tag_node(tiptap_schema()),
-            (SchemaPreset::Tiptap, true) => with_inline_tag_node(tiptap_table_schema()),
+            (SchemaPreset::Tiptap, false) => tiptap_schema(),
+            (SchemaPreset::Tiptap, true) => tiptap_table_schema(),
             (SchemaPreset::Prosemirror, false) => prosemirror_schema(),
             (SchemaPreset::Prosemirror, true) => prosemirror_table_schema(),
+        };
+        let schema = if payload.inline_nodes {
+            with_inline_tag_node(schema)
+        } else {
+            schema
         };
         let initialization = if payload.await_seed {
             EditorInitialization::Room {

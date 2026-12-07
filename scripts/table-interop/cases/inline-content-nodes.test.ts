@@ -4,7 +4,7 @@ import { assertConverged, canonicalDocumentShape } from '../assertions.js';
 import {
     call,
     exchangeUntilIdle,
-    paragraphFixture,
+    inlineNodeFixture,
     seedFrom,
     snapshot,
     withPeers,
@@ -74,7 +74,7 @@ async function withTagDocument(body: (web: Peer, native: Peer) => Promise<void>)
             );
             await body(web, native);
         },
-        paragraphFixture('tiptap'),
+        inlineNodeFixture('tiptap'),
     );
 }
 
