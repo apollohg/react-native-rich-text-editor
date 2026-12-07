@@ -154,6 +154,12 @@ std::thread_local! {
     static IMPORT_LOOKUP_EVENT_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static FORCE_EAGER_MUTATION_LOWERING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MATERIALIZED_YRS_TEXT_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static LOCALIZED_INLINE_CONTENT_NODE_LOOKUP_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_localized_inline_content_node_lookups_for_test() -> usize {
+    LOCALIZED_INLINE_CONTENT_NODE_LOOKUP_COUNT.replace(0)
 }
 
 #[cfg(test)]

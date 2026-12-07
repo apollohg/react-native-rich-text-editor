@@ -1,11 +1,12 @@
 use serde_json::{json, Value};
 
-use super::inline_node_schema::{inline_tag_schema, tag_doc_json};
+use super::inline_node_schema::{inline_tag_schema, tag_doc_json, MENTION_LABEL};
 use super::large_table_fixture::{
     fixture_cell_text, keystroke_cell, multi_paragraph_cell_document, plain_table_document,
     session_with_document, session_with_document_and_editing_limits,
     session_with_schema_and_document, FRAGMENT_NAME,
 };
+use super::mention_schema::MENTION_NODE;
 use crate::boundary::ResourceLimits;
 use crate::model::Mark;
 use crate::native_transaction_bridge::NativeTransactionBridge;
@@ -18,7 +19,9 @@ use crate::yrs_engine::observability::{
 };
 use crate::yrs_engine::take_localized_leaf_text_hashes_for_test;
 use crate::yrs_engine::{
-    reset_range_format_lowering_counts_for_test, take_range_format_lowering_counts_for_test,
+    reset_range_format_lowering_counts_for_test,
+    take_localized_inline_content_node_lookups_for_test,
+    take_range_format_lowering_counts_for_test,
 };
 use crate::yrs_engine::{
     Affinity, EditingLimits, EditorOffsetKind, HistoryPolicy, InitializationMode,
@@ -75,6 +78,7 @@ const TRAILING_PARAGRAPH_TEXT: &str = "trailing prose";
 const REPLICA_REQUEST_ID: u64 = 30;
 const BOLD_RANGE_SELECTION_REQUEST_ID: u64 = 31;
 const LOCALIZED_FORMAT_HITS_PER_TOGGLE: usize = 1;
+const HARD_BREAK_NODE: &str = "hardBreak";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ExpectedRoute {
@@ -1605,4 +1609,60 @@ fn toggling_marks_across_paragraphs_skips_inline_node_text_in_the_model_and_in_s
         assert_derived_state_matches_a_fresh_build(&session, &name);
         assert_storage_matches_the_derived_document(&session, &name);
     }
+}
+
+fn voids_without_inline_nodes_document() -> Value {
+    json!({
+        "type": "doc",
+        "content": [{
+            "type": "paragraph",
+            "content": [
+                { "type": "text", "text": "ab" },
+                { "type": MENTION_NODE, "attrs": { "label": MENTION_LABEL } },
+                { "type": HARD_BREAK_NODE },
+                { "type": "text", "text": "cd" }
+            ]
+        }]
+    })
+}
+
+fn first_paragraph_content_end(session: &EditorSession) -> u32 {
+    let paragraph = session
+        .engine
+        .document()
+        .expect("the fixture is ready")
+        .root()
+        .content()
+        .and_then(|content| content.child(0))
+        .expect("the fixture starts with a paragraph");
+    PARAGRAPH_CONTENT_START + paragraph.content_size()
+}
+
+#[test]
+fn typing_beside_voids_in_a_paragraph_without_inline_nodes_looks_up_no_inline_node() {
+    let _clients = super::deterministic_clients::DeterministicClients::new();
+    let mut node_free = inline_tag_session(&voids_without_inline_nodes_document());
+    let content_end = first_paragraph_content_end(&node_free);
+    take_localized_inline_content_node_lookups_for_test();
+    type_at_doc_pos(&mut node_free, content_end);
+    assert_eq!(
+        take_localized_inline_content_node_lookups_for_test(),
+        0,
+        "typing in a paragraph holding only text and voids must keep the node-free walk"
+    );
+    assert_eq!(
+        node_free
+            .engine
+            .document_json()
+            .expect("the fixture is ready")["content"][0]["content"][3],
+        json!({ "type": "text", "text": format!("cd{INLINE_NODE_TYPED_TEXT}") })
+    );
+
+    let mut tagged = inline_tag_session(&tag_doc_json());
+    take_localized_inline_content_node_lookups_for_test();
+    type_at_doc_pos(&mut tagged, TAG_DOC_CONTENT_END);
+    assert!(
+        take_localized_inline_content_node_lookups_for_test() > 0,
+        "typing in a paragraph holding an inline node walks its children by node"
+    );
 }

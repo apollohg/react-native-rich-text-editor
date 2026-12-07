@@ -361,6 +361,9 @@ fn localized_existing_textblock_targets<T: ReadTxn>(
     {
         return Ok(None);
     }
+    let holds_inline_content_node = semantic_block
+        .content()
+        .is_some_and(|content| content.iter().any(Node::is_element));
 
     let mut parent = XmlParentRef::Fragment(fragment.clone());
     let mut branch_path = Vec::<(BranchID, u32)>::new();
@@ -424,7 +427,8 @@ fn localized_existing_textblock_targets<T: ReadTxn>(
             XmlOut::Element(element) => {
                 !(matches!(locator, LocalizedTextblockLocator::Insert(_))
                     && wire_element_is_semantic_void(element, txn, schema))
-                    && !wire_element_is_inline_content_node(element, txn, schema)
+                    && !(holds_inline_content_node
+                        && wire_element_is_inline_content_node(element, txn, schema))
             }
             _ => true,
         })
@@ -440,7 +444,21 @@ fn localized_existing_textblock_targets<T: ReadTxn>(
         txn,
         schema,
     };
-    let collected = crate::boundary::with_document_stack(|| {
+    let text_target_parent = || TextTargetParent {
+        id: AsRef::<Branch>::as_ref(&textblock).id(),
+        ancestors: &branch_path,
+    };
+    if !holds_inline_content_node {
+        collect_text_targets(
+            &context,
+            (0u32..).zip(children),
+            text_target_parent(),
+            block_start,
+            &mut traversal_work,
+            &mut materialized_texts,
+            &mut located,
+        )?;
+    } else if crate::boundary::with_document_stack(|| {
         let mut position = block_start;
         for (child_index, child) in (0u32..).zip(children) {
             if let XmlOut::Element(element) = &child {
@@ -457,10 +475,7 @@ fn localized_existing_textblock_targets<T: ReadTxn>(
             position = collect_text_targets(
                 &context,
                 std::iter::once((child_index, child)),
-                TextTargetParent {
-                    id: AsRef::<Branch>::as_ref(&textblock).id(),
-                    ancestors: &branch_path,
-                },
+                text_target_parent(),
                 position,
                 &mut traversal_work,
                 &mut materialized_texts,
@@ -468,8 +483,9 @@ fn localized_existing_textblock_targets<T: ReadTxn>(
             )?;
         }
         Ok(Some(()))
-    })?;
-    if collected.is_none() {
+    })?
+    .is_none()
+    {
         return Ok(None);
     }
     if located.is_empty()
@@ -558,6 +574,12 @@ fn wire_element_is_inline_content_node<T: ReadTxn>(
     txn: &T,
     schema: &Schema,
 ) -> bool {
+    #[cfg(test)]
+    LOCALIZED_INLINE_CONTENT_NODE_LOOKUP_COUNT.set(
+        LOCALIZED_INLINE_CONTENT_NODE_LOOKUP_COUNT
+            .get()
+            .saturating_add(1),
+    );
     super::super::codec::wire_element_node_spec(element, txn, schema)
         .is_some_and(crate::schema::NodeSpec::is_inline_content_node)
 }
