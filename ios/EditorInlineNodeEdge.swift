@@ -162,12 +162,6 @@ final class EditorInlineNodeEdgeTextContainer: NSTextContainer {
         return lineStarts.sorted()
     }
 
-    fileprivate func removeLineWidthLimits(in characters: NSRange, where isDormant: (Int) -> Bool) {
-        for lineStart in lineWidthLimits.keys where NSLocationInRange(lineStart, characters) && isDormant(lineStart) {
-            lineWidthLimits[lineStart] = nil
-        }
-    }
-
     func removeLineWidthLimits() {
         lineWidthLimits.removeAll()
         separatedLineStarts.removeAll()
@@ -267,9 +261,6 @@ extension EditorLayoutManager {
                 ensureLayout(forCharacterRange: paragraph)
                 reattached = true
             }
-        }
-        if reattached {
-            container.removeLineWidthLimits(in: paragraphs) { laidOutLine(startingAt: $0, in: storage) == nil }
         }
         return reattached
     }
