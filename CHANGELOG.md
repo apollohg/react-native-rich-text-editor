@@ -5,6 +5,11 @@
 ### Added
 
 - Inline content nodes: schema nodes with inline text content render as styled, pressable boxes in the editor and viewer. Style them with `theme.inlineNodes`, handle taps with `onPressInlineNode`, and change them with `updateInlineNode()`.
+- `validate` on attribute specs, which types attributes imported from HTML. It takes ProseMirror type names joined by `|`, such as `'number|null'`.
+
+### Changed
+
+- Attributes declared with `type` or `validate` are now typed on HTML import. Values that fail to parse, and whole numbers beyond the safe-integer range, now use the attribute default instead of the raw text.
 
 ## [2.3.1] - 2026-12-06
 
