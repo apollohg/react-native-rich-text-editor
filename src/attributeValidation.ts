@@ -1,7 +1,21 @@
 import type { AttrSpec } from './schemas';
 
+const ATTRIBUTE_VALIDATE_SEPARATOR = '|';
+
+const ATTRIBUTE_VALIDATE_TYPES: readonly string[] = [
+    'string',
+    'number',
+    'boolean',
+    'object',
+    'null',
+];
+
 function jsonType(value: unknown): string {
     return Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value;
+}
+
+function validateTypeName(value: unknown): string {
+    return value === null ? 'null' : typeof value;
 }
 
 function validateJson(value: unknown, ancestors = new Set<object>()): void {
@@ -72,6 +86,13 @@ export function validateAttribute(value: unknown, spec: AttrSpec, name: string):
         throw new Error(`invalid attribute '${name}': expected ${spec.type ?? 'finite number'}`);
     }
 
+    if (
+        spec.validate != null &&
+        !spec.validate.split(ATTRIBUTE_VALIDATE_SEPARATOR).includes(validateTypeName(value))
+    ) {
+        throw new Error(`invalid attribute '${name}': expected ${spec.validate}`);
+    }
+
     if (spec.enum != null && !Array.prototype.some.call(spec.enum, (entry: unknown) => equal(entry, value))) {
         throw new Error(`invalid attribute '${name}': outside enum`);
     }
@@ -100,10 +121,21 @@ export function validateAttributeSpec(spec: AttrSpec, name: string): void {
 
     if (Object.keys(spec).some(key => ![ 'default',
         'type',
+        'validate',
         'enum',
         'min',
         'max' ].includes(key))) {
         throw new Error(`invalid attribute '${name}' declaration field`);
+    }
+
+    if (
+        spec.validate !== undefined &&
+        (typeof spec.validate !== 'string' ||
+            !spec.validate
+                .split(ATTRIBUTE_VALIDATE_SEPARATOR)
+                .every(typeName => ATTRIBUTE_VALIDATE_TYPES.includes(typeName)))
+    ) {
+        throw new Error(`invalid attribute '${name}' validate types`);
     }
 
     if (

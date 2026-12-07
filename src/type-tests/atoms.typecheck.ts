@@ -147,3 +147,27 @@ const extended = defineAtomNode({
 });
 
 extended.buildFragmentJson({ id: 'one' });
+
+const validated = defineAtomNode({
+    name: 'validated',
+    attrs: {
+        id: { default: null, validate: 'number|null' },
+        done: { default: false, validate: 'boolean' },
+    },
+    html: { tag: 'div', staticAttrs: { 'data-card': 'validated' } },
+    component: props => {
+        const id: number | null = props.attrs.id;
+        const done: boolean = props.attrs.done;
+        void id;
+        void done;
+        // @ts-expect-error a validated number attribute rejects a string update
+        void props.updateAttrs({ id: '7' });
+
+        return null;
+    },
+});
+
+validated.buildFragmentJson({ id: 7 });
+validated.buildFragmentJson({ id: null, done: true });
+// @ts-expect-error a validated number attribute rejects a string value
+validated.buildFragmentJson({ id: '7' });

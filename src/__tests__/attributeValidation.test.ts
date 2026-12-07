@@ -69,3 +69,49 @@ test('validates nullable enums after native-create normalization removes array p
     expect(() => validateAttribute('center', spec, 'textAlign')).not.toThrow();
     expect(() => validateAttribute('justify', spec, 'textAlign')).toThrow();
 });
+
+test.each([
+    [ 'number|null', null, [ 7, 7.5, null ], [ '7', true, {} ] ],
+    [ 'boolean', false, [ true, false ], [ 'true', 1, null ] ],
+    [ 'string|null', '', [ '7', '', null ], [ 7, false ] ],
+    [ 'object', {}, [ {}, [ 1 ] ], [ null, 'x' ] ],
+] as const)(
+    'validate %j accepts ProseMirror type names and rejects the rest',
+    (validate, defaultValue, accepted, rejected) => {
+        const spec = { default: defaultValue, validate };
+        expect(() => validateAttributeSpec(spec, 'value')).not.toThrow();
+
+        for (const value of accepted) {
+            expect(() => validateAttribute(value, spec, 'value')).not.toThrow();
+        }
+
+        for (const value of rejected) {
+            expect(() => validateAttribute(value, spec, 'value')).toThrow(
+                new RegExp(`value'.*expected ${validate.replace('|', '\\|')}`)
+            );
+        }
+    }
+);
+
+test.each([
+    '',
+    'array',
+    'undefined',
+    'integer',
+    'number|',
+    '|number',
+    'number | null',
+    'Number',
+    [ 'number' ],
+    true,
+])('rejects malformed validate %j', validate => {
+    expect(() => validateAttributeSpec({ validate } as never, 'value')).toThrow(/value.*validate/);
+});
+
+test.each([
+    { default: null, validate: 'number' },
+    { default: '7', validate: 'number|null' },
+    { default: 1, validate: 'number', enum: [ 1, 2, null ] },
+])('rejects a default or enum outside validate %j', spec => {
+    expect(() => validateAttributeSpec(spec, 'value')).toThrow(/value/);
+});

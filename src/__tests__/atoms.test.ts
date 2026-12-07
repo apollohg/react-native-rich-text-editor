@@ -226,6 +226,42 @@ test('declarative attrs reject invalid definitions, defaults and fragment values
         } as AtomNodeConfig)).toThrow(/count/);
 });
 
+test('ProseMirror validate types reach the schema and guard fragment values', () => {
+    const ticket = defineAtomNode({
+        ...counterConfig,
+        name: 'ticket',
+        attrs: {
+            id: { default: null, validate: 'number|null' },
+            done: { default: false, validate: 'boolean' },
+        },
+        html: { tag: 'div', staticAttrs: { 'data-type': 'ticket' } },
+    });
+
+    const schema = defineSchema({ nodes: minimalSchemaNodes, atoms: [ ticket ] });
+
+    expect(schema.nodes.find(node => node.name === 'ticket')).toMatchObject({
+        attrs: {
+            id: { default: null, validate: 'number|null' },
+            done: { default: false, validate: 'boolean' },
+        },
+        html: { attrMap: { id: 'data-id', done: 'data-done' } },
+    });
+
+    expect(ticket.buildFragmentJson({ id: 7 }).content).toEqual([
+        { type: 'ticket', attrs: { id: 7 } },
+    ]);
+
+    expect(() => ticket.buildFragmentJson({ id: null, done: true })).not.toThrow();
+    expect(() => ticket.buildFragmentJson({ id: '7' } as never)).toThrow(/'id'.*number\|null/);
+    expect(() => ticket.buildFragmentJson({ done: 'true' } as never)).toThrow(/'done'.*boolean/);
+
+    expect(() =>
+        defineAtomNode({
+            ...counterConfig,
+            attrs: { count: { default: 0, validate: 'integer' } },
+        } as AtomNodeConfig)).toThrow(/count.*validate/);
+});
+
 test('identifier attributes require a declared string type', () => {
     expect(() =>
         defineAtomNode({ ...counterConfig, idAttribute: 'missing' } as AtomNodeConfig)).toThrow(/identifier/);
