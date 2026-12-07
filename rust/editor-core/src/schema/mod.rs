@@ -240,8 +240,68 @@ pub struct AttrSpec {
     pub constraints: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
+const ATTR_VALIDATE_CONSTRAINT: &str = "validate";
+const ATTR_CONSTRAINTS: [&str; 5] = ["type", "enum", "min", "max", ATTR_VALIDATE_CONSTRAINT];
+const ATTR_VALIDATE_TYPE_SEPARATOR: char = '|';
+const VALIDATE_STRING_TYPE: &str = "string";
+const VALIDATE_NUMBER_TYPE: &str = "number";
+const VALIDATE_BOOLEAN_TYPE: &str = "boolean";
+const VALIDATE_OBJECT_TYPE: &str = "object";
+const VALIDATE_NULL_TYPE: &str = "null";
+const ATTR_VALIDATE_TYPES: [&str; 5] = [
+    VALIDATE_STRING_TYPE,
+    VALIDATE_NUMBER_TYPE,
+    VALIDATE_BOOLEAN_TYPE,
+    VALIDATE_OBJECT_TYPE,
+    VALIDATE_NULL_TYPE,
+];
+
 fn attribute_values_equal(left: &serde_json::Value, right: &serde_json::Value) -> bool {
     crate::boundary::json_projection_values_equal_stack_safe(left, right)
+}
+
+fn validate_type_name(value: &serde_json::Value) -> &'static str {
+    match value {
+        serde_json::Value::Null => VALIDATE_NULL_TYPE,
+        serde_json::Value::Bool(_) => VALIDATE_BOOLEAN_TYPE,
+        serde_json::Value::Number(_) => VALIDATE_NUMBER_TYPE,
+        serde_json::Value::String(_) => VALIDATE_STRING_TYPE,
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) => VALIDATE_OBJECT_TYPE,
+    }
+}
+
+fn html_json_literal(raw: &str) -> Option<serde_json::Value> {
+    let mut value = serde_json::from_str(raw).ok()?;
+    javascript_exact_numbers(&mut value).then_some(value)
+}
+
+fn javascript_exact_numbers(value: &mut serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Number(number) => match javascript_exact_number(number) {
+            Some(exact) => {
+                *number = exact;
+                true
+            }
+            None => false,
+        },
+        serde_json::Value::Array(values) => values.iter_mut().all(javascript_exact_numbers),
+        serde_json::Value::Object(values) => values.values_mut().all(javascript_exact_numbers),
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::String(_) => true,
+    }
+}
+
+fn javascript_exact_number(number: &serde_json::Number) -> Option<serde_json::Number> {
+    if let Some(integer) = number.as_i64() {
+        return integer_is_exact_binary64(integer.unsigned_abs()).then(|| number.clone());
+    }
+    if let Some(integer) = number.as_u64() {
+        return integer_is_exact_binary64(integer).then(|| number.clone());
+    }
+    let value = number.as_f64()?;
+    if value.fract() == 0.0 && (i64::MIN as f64..i64::MAX as f64).contains(&value) {
+        return Some(serde_json::Number::from(value as i64));
+    }
+    Some(number.clone())
 }
 
 impl AttrSpec {
@@ -256,7 +316,7 @@ impl AttrSpec {
                 if key == "default" {
                     continue;
                 }
-                if !["type", "enum", "min", "max"].contains(&key.as_str()) {
+                if !ATTR_CONSTRAINTS.contains(&key.as_str()) {
                     return Err(BoundaryError::new(
                         "SCHEMA_INVALID",
                         "unknown attribute constraint",
@@ -270,14 +330,26 @@ impl AttrSpec {
         Ok(spec)
     }
 
-    pub(crate) fn coerce_html_value(&self, raw: &str) -> serde_json::Value {
-        if let Some(kind) = self.declared_type() {
-            if kind == "string" {
-                return serde_json::Value::String(raw.to_string());
-            }
-            return serde_json::from_str(raw)
-                .unwrap_or_else(|_| serde_json::Value::String(raw.to_string()));
+    pub(crate) fn coerce_html_value(&self, raw: &str) -> Option<serde_json::Value> {
+        if self.declares_value_type() {
+            return self.declared_html_value(raw);
         }
+        Some(self.inferred_html_value(raw))
+    }
+
+    pub(crate) fn declares_value_type(&self) -> bool {
+        self.declared_type().is_some() || self.validate_types().is_some()
+    }
+
+    pub(crate) fn declared_html_value(&self, raw: &str) -> Option<serde_json::Value> {
+        let text = serde_json::Value::String(raw.to_owned());
+        if self.validate_value(&text).is_ok() {
+            return Some(text);
+        }
+        html_json_literal(raw).filter(|value| self.validate_value(value).is_ok())
+    }
+
+    fn inferred_html_value(&self, raw: &str) -> serde_json::Value {
         if let Some(values) = self.constraints.get("enum").and_then(|v| v.as_array()) {
             if values.iter().any(|value| value.as_str() == Some(raw)) {
                 return serde_json::Value::String(raw.to_string());
@@ -311,6 +383,12 @@ impl AttrSpec {
         self.constraints.get("type").and_then(|v| v.as_str())
     }
 
+    fn validate_types(&self) -> Option<&str> {
+        self.constraints
+            .get(ATTR_VALIDATE_CONSTRAINT)
+            .and_then(serde_json::Value::as_str)
+    }
+
     pub fn validate_value(&self, value: &serde_json::Value) -> Result<(), String> {
         let valid = match self.declared_type() {
             Some("string") => value.is_string(),
@@ -323,6 +401,17 @@ impl AttrSpec {
         };
         if !valid {
             return Err("attribute has invalid type".into());
+        }
+        if let Some(types) = self.validate_types() {
+            let value_type = validate_type_name(value);
+            if !types
+                .split(ATTR_VALIDATE_TYPE_SEPARATOR)
+                .any(|accepted| accepted == value_type)
+            {
+                return Err(format!(
+                    "attribute of type {value_type} fails validate '{types}'"
+                ));
+            }
         }
         if let Some(values) = self.constraints.get("enum").and_then(|v| v.as_array()) {
             if !values
@@ -357,6 +446,16 @@ impl AttrSpec {
             )
         {
             return Err("invalid attribute type".into());
+        }
+        if let Some(types) = self.constraints.get(ATTR_VALIDATE_CONSTRAINT) {
+            let known = types.as_str().is_some_and(|types| {
+                types
+                    .split(ATTR_VALIDATE_TYPE_SEPARATOR)
+                    .all(|name| ATTR_VALIDATE_TYPES.contains(&name))
+            });
+            if !known {
+                return Err("invalid attribute validate types".into());
+            }
         }
         for key in ["min", "max"] {
             if let Some(value) = self.constraints.get(key) {
@@ -483,7 +582,7 @@ fn admit_schema_attrs(
         if let Some(default) = spec.get("default") {
             admit_schema_value(default, budget, work_limit, 1)?;
         }
-        for key in ["type", "enum", "min", "max"] {
+        for key in ATTR_CONSTRAINTS {
             if let Some(value) = spec.get(key) {
                 admit_schema_value(value, budget, work_limit, 1)?;
             }
@@ -575,10 +674,10 @@ fn parse_html_class_map(
             admit_schema_string(class_name, budget, work_limit)?;
             rules.push(HtmlClassRule {
                 attr: attr.clone(),
-                value: attrs.get(attr).map_or_else(
-                    || serde_json::Value::String(raw_value.clone()),
-                    |spec| spec.coerce_html_value(raw_value),
-                ),
+                value: attrs
+                    .get(attr)
+                    .and_then(|spec| spec.coerce_html_value(raw_value))
+                    .unwrap_or_else(|| serde_json::Value::String(raw_value.clone())),
                 class_name: class_name.to_string(),
             });
         }
