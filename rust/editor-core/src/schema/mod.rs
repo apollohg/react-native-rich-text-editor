@@ -243,6 +243,7 @@ pub struct AttrSpec {
 const ATTR_VALIDATE_CONSTRAINT: &str = "validate";
 const ATTR_CONSTRAINTS: [&str; 5] = ["type", "enum", "min", "max", ATTR_VALIDATE_CONSTRAINT];
 const ATTR_VALIDATE_TYPE_SEPARATOR: char = '|';
+const JAVASCRIPT_MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const VALIDATE_STRING_TYPE: &str = "string";
 const VALIDATE_NUMBER_TYPE: &str = "number";
 const VALIDATE_BOOLEAN_TYPE: &str = "boolean";
@@ -271,7 +272,12 @@ fn validate_type_name(value: &serde_json::Value) -> &'static str {
 }
 
 fn html_json_literal(raw: &str) -> Option<serde_json::Value> {
-    let mut value = serde_json::from_str(raw).ok()?;
+    serde_json::from_str(raw)
+        .ok()
+        .and_then(javascript_exact_value)
+}
+
+fn javascript_exact_value(mut value: serde_json::Value) -> Option<serde_json::Value> {
     javascript_exact_numbers(&mut value).then_some(value)
 }
 
@@ -292,16 +298,17 @@ fn javascript_exact_numbers(value: &mut serde_json::Value) -> bool {
 
 fn javascript_exact_number(number: &serde_json::Number) -> Option<serde_json::Number> {
     if let Some(integer) = number.as_i64() {
-        return integer_is_exact_binary64(integer.unsigned_abs()).then(|| number.clone());
+        return (integer.unsigned_abs() <= JAVASCRIPT_MAX_SAFE_INTEGER).then(|| number.clone());
     }
-    if let Some(integer) = number.as_u64() {
-        return integer_is_exact_binary64(integer).then(|| number.clone());
+    if number.is_u64() {
+        return None;
     }
     let value = number.as_f64()?;
-    if value.fract() == 0.0 && (i64::MIN as f64..i64::MAX as f64).contains(&value) {
-        return Some(serde_json::Number::from(value as i64));
+    if value.fract() != 0.0 {
+        return Some(number.clone());
     }
-    Some(number.clone())
+    (value.abs() <= JAVASCRIPT_MAX_SAFE_INTEGER as f64)
+        .then(|| serde_json::Number::from(value as i64))
 }
 
 impl AttrSpec {
@@ -332,7 +339,7 @@ impl AttrSpec {
 
     pub(crate) fn coerce_html_value(&self, raw: &str) -> Option<serde_json::Value> {
         if self.declares_value_type() {
-            return self.declared_html_value(raw);
+            return self.declared_html_value(raw, None);
         }
         Some(self.inferred_html_value(raw))
     }
@@ -341,12 +348,19 @@ impl AttrSpec {
         self.declared_type().is_some() || self.validate_types().is_some()
     }
 
-    pub(crate) fn declared_html_value(&self, raw: &str) -> Option<serde_json::Value> {
+    pub(crate) fn declared_html_value(
+        &self,
+        raw: &str,
+        html_native: Option<serde_json::Value>,
+    ) -> Option<serde_json::Value> {
         let text = serde_json::Value::String(raw.to_owned());
         if self.validate_value(&text).is_ok() {
             return Some(text);
         }
-        html_json_literal(raw).filter(|value| self.validate_value(value).is_ok())
+        html_native
+            .and_then(javascript_exact_value)
+            .filter(|value| self.validate_value(value).is_ok())
+            .or_else(|| html_json_literal(raw).filter(|value| self.validate_value(value).is_ok()))
     }
 
     fn inferred_html_value(&self, raw: &str) -> serde_json::Value {

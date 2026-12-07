@@ -130,8 +130,7 @@ fn assert_round_tripped_attrs(
     for (index, expected_node) in expected["content"].as_array().unwrap().iter().enumerate() {
         for (name, expected_value) in expected_node["attrs"].as_object().unwrap() {
             assert_eq!(
-                &round_tripped["content"][index]["attrs"][name],
-                expected_value,
+                &round_tripped["content"][index]["attrs"][name], expected_value,
                 "node {index} attribute {name:?} after the round trip of {html}"
             );
         }
@@ -147,8 +146,14 @@ fn declared_attribute_types_survive_an_html_round_trip() {
 
     assert_round_tripped_attrs(&round_tripped, &source, &html);
     assert_integer(&round_tripped["content"][0]["attrs"]["id"], "mapped id");
-    assert_integer(&round_tripped["content"][0]["attrs"]["parent"], "mapped parent");
-    assert_integer(&round_tripped["content"][0]["attrs"]["priority"], "mapped priority");
+    assert_integer(
+        &round_tripped["content"][0]["attrs"]["parent"],
+        "mapped parent",
+    );
+    assert_integer(
+        &round_tripped["content"][0]["attrs"]["priority"],
+        "mapped priority",
+    );
     assert_integer(
         &round_tripped["content"][2]["attrs"][SECTION_ORDER_ATTR],
         "unmapped section order",
@@ -187,6 +192,15 @@ fn whole_html_numbers_import_as_integers_and_fractions_stay_fractional() {
         ("-3", serde_json::json!(-3)),
         ("-0", serde_json::json!(0)),
         ("7.5", serde_json::json!(7.5)),
+        (
+            "9007199254740991",
+            serde_json::json!(9_007_199_254_740_991_i64),
+        ),
+        (
+            "-9007199254740991",
+            serde_json::json!(-9_007_199_254_740_991_i64),
+        ),
+        ("-1234567.0", serde_json::json!(-1_234_567_i64)),
     ] {
         let attrs = imported_ticket_attrs(&schema, &format!("data-id=\"{raw}\""));
         assert_eq!(attrs["id"], expected, "data-id={raw:?}");
@@ -216,14 +230,50 @@ fn unparseable_declared_html_values_fall_back_to_the_attribute_default() {
         ("data-id=\"true\"", "id", serde_json::Value::Null),
         ("data-id=\"07\"", "id", serde_json::Value::Null),
         ("data-id=\"[7]\"", "id", serde_json::Value::Null),
-        ("data-id=\"9007199254740993\"", "id", serde_json::Value::Null),
+        (
+            "data-id=\"9007199254740993\"",
+            "id",
+            serde_json::Value::Null,
+        ),
+        (
+            "data-id=\"9007199254740993.0\"",
+            "id",
+            serde_json::Value::Null,
+        ),
+        (
+            "data-id=\"9007199254740992\"",
+            "id",
+            serde_json::Value::Null,
+        ),
+        (
+            "data-id=\"-9007199254740993\"",
+            "id",
+            serde_json::Value::Null,
+        ),
+        ("data-id=\"1e300\"", "id", serde_json::Value::Null),
+        (
+            "data-id=\"18446744073709551615\"",
+            "id",
+            serde_json::Value::Null,
+        ),
         ("data-done=\"yes\"", "done", serde_json::Value::Null),
         ("data-done=\"1\"", "done", serde_json::Value::Null),
-        ("data-priority=\"high\"", "priority", serde_json::json!(DECLARED_PRIORITY_DEFAULT)),
-        ("data-priority=\"null\"", "priority", serde_json::json!(DECLARED_PRIORITY_DEFAULT)),
+        (
+            "data-priority=\"high\"",
+            "priority",
+            serde_json::json!(DECLARED_PRIORITY_DEFAULT),
+        ),
+        (
+            "data-priority=\"null\"",
+            "priority",
+            serde_json::json!(DECLARED_PRIORITY_DEFAULT),
+        ),
     ] {
         let attrs = imported_ticket_attrs(&schema, attributes);
-        assert_eq!(attrs[name], expected, "{attributes} must fall back to the default");
+        assert_eq!(
+            attrs[name], expected,
+            "{attributes} must fall back to the default"
+        );
     }
 }
 
@@ -256,6 +306,36 @@ fn unparseable_declared_values_outside_the_attr_map_fall_back_to_the_default() {
         serde_json::Value::Null,
         "html was: {html}"
     );
+}
+
+#[test]
+fn unsafe_integers_read_outside_the_attr_map_fall_back_to_the_default() {
+    const SECTION_ORDER_DEFAULT: u64 = 1;
+    let mut json = ticket_schema_json(true);
+    json["nodes"][4]["attrs"][SECTION_ORDER_ATTR] =
+        serde_json::json!({ "default": SECTION_ORDER_DEFAULT, "validate": NUMBER_ONLY });
+    let schema = Schema::from_json(&json).unwrap();
+    for (raw, expected) in [
+        ("02", serde_json::json!(2)),
+        ("9007199254740993", serde_json::json!(SECTION_ORDER_DEFAULT)),
+        (
+            "18446744073709551615",
+            serde_json::json!(SECTION_ORDER_DEFAULT),
+        ),
+    ] {
+        let html = format!("<section {SECTION_ORDER_ATTR}=\"{raw}\"><p>x</p></section>");
+        let document = from_html(&html, &schema, &default_opts()).unwrap();
+        DocumentValidator::validate(&document, &schema, &ResourceLimits::default()).unwrap();
+        let attrs = document.root().child(0).unwrap().attrs();
+        println!("{html} stored {attrs:?}");
+        let default = serde_json::json!(SECTION_ORDER_DEFAULT);
+
+        assert_eq!(
+            attrs.get(SECTION_ORDER_ATTR).unwrap_or(&default),
+            &expected,
+            "html was: {html}"
+        );
+    }
 }
 
 #[test]
@@ -338,7 +418,8 @@ fn html_imported_whole_numbers_are_stored_as_yjs_integers() {
 
 #[test]
 fn html_import_of_an_unparseable_declared_value_succeeds_with_the_default() {
-    let html = format!("<div data-type=\"{TICKET_NODE}\" data-id=\"abc\" data-priority=\"high\"></div>");
+    let html =
+        format!("<div data-type=\"{TICKET_NODE}\" data-id=\"abc\" data-priority=\"high\"></div>");
     let mut engine = ticket_engine();
     engine
         .import_html(

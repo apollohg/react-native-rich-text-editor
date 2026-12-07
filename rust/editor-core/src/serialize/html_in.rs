@@ -426,10 +426,10 @@ fn parse_attr_value(
     raw: &str,
 ) -> Option<serde_json::Value> {
     let value = html_native_attr_value(key, spec, raw);
-    if !spec.declares_value_type() || spec.validate_value(&value).is_ok() {
+    if !spec.declares_value_type() {
         return Some(value);
     }
-    spec.declared_html_value(raw)
+    spec.declared_html_value(raw, Some(value))
 }
 
 fn html_native_attr_value(

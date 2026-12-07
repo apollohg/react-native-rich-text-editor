@@ -792,3 +792,171 @@ fn audit_regression_create_payload_exemption_ignores_whitespace() {
         }
     }
 }
+
+const TYPED_TICKET_NODE: &str = "ticket";
+const TYPED_SECTION_NODE: &str = "section";
+const TYPED_TAG_MARK: &str = "tag";
+const TYPED_TAG_MARK_HTML: &str = "mark";
+const TYPED_TICKET_ATTRIBUTE: &str = "id";
+const TYPED_SECTION_ATTRIBUTE: &str = "data-order";
+const TYPED_MARK_ATTRIBUTE: &str = "data-weight";
+const TEXT_OR_NUMBER_ATTRIBUTE: &str = "data-code";
+const TYPED_HTML_FIRST_REQUEST: u64 = 68_000;
+
+fn typed_attribute_schema() -> serde_json::Value {
+    let number_or_null = json!({ "default": null, "validate": "number|null" });
+    let text_or_number = json!({ "default": 0, "validate": "string|number" });
+    json!({
+        "nodes": [
+            { "name": "doc", "content": "block+", "role": "doc" },
+            { "name": "paragraph", "content": "inline*", "group": "block", "role": "textBlock", "htmlTag": "p" },
+            { "name": "text", "content": "", "group": "inline", "role": "text" },
+            {
+                "name": TYPED_TICKET_NODE, "content": "", "group": "block", "role": "block", "isVoid": true,
+                "attrs": {
+                    TYPED_TICKET_ATTRIBUTE: number_or_null,
+                    TEXT_OR_NUMBER_ATTRIBUTE: text_or_number
+                },
+                "html": {
+                    "tag": "div",
+                    "staticAttrs": { "data-type": TYPED_TICKET_NODE },
+                    "attrMap": {
+                        TYPED_TICKET_ATTRIBUTE: "data-id",
+                        TEXT_OR_NUMBER_ATTRIBUTE: TEXT_OR_NUMBER_ATTRIBUTE
+                    }
+                }
+            },
+            {
+                "name": TYPED_SECTION_NODE, "content": "paragraph+", "group": "block", "role": "block",
+                "htmlTag": TYPED_SECTION_NODE,
+                "attrs": {
+                    TYPED_SECTION_ATTRIBUTE: number_or_null,
+                    TEXT_OR_NUMBER_ATTRIBUTE: text_or_number
+                }
+            }
+        ],
+        "marks": [{
+            "name": TYPED_TAG_MARK,
+            "htmlTag": TYPED_TAG_MARK_HTML,
+            "attrs": {
+                TYPED_MARK_ATTRIBUTE: number_or_null,
+                TEXT_OR_NUMBER_ATTRIBUTE: text_or_number
+            }
+        }]
+    })
+}
+
+fn typed_attribute_html(number: &str) -> String {
+    format!(
+        concat!(
+            "<div data-type=\"{ticket}\" data-id=\"{number}\" {code}=\"7\"></div>",
+            "<{section} {order}=\"{number}\" {code}=\"7\"><p>x</p></{section}>",
+            "<p><{mark} {weight}=\"{number}\" {code}=\"7\">m</{mark}></p>"
+        ),
+        ticket = TYPED_TICKET_NODE,
+        section = TYPED_SECTION_NODE,
+        mark = TYPED_TAG_MARK_HTML,
+        order = TYPED_SECTION_ATTRIBUTE,
+        weight = TYPED_MARK_ATTRIBUTE,
+        code = TEXT_OR_NUMBER_ATTRIBUTE,
+        number = number,
+    )
+}
+
+fn typed_attribute_values(document: &serde_json::Value) -> [(&'static str, serde_json::Value); 6] {
+    let ticket = &document["content"][0]["attrs"];
+    let section = &document["content"][1]["attrs"];
+    let mark = &document["content"][2]["content"][0]["marks"][0]["attrs"];
+    [
+        ("attrMap number", ticket[TYPED_TICKET_ATTRIBUTE].clone()),
+        ("attrMap text", ticket[TEXT_OR_NUMBER_ATTRIBUTE].clone()),
+        ("htmlTag number", section[TYPED_SECTION_ATTRIBUTE].clone()),
+        ("htmlTag text", section[TEXT_OR_NUMBER_ATTRIBUTE].clone()),
+        ("mark number", mark[TYPED_MARK_ATTRIBUTE].clone()),
+        ("mark text", mark[TEXT_OR_NUMBER_ATTRIBUTE].clone()),
+    ]
+}
+
+fn assert_typed_attribute_document(
+    document: &serde_json::Value,
+    expected_number: &serde_json::Value,
+    path: &str,
+) {
+    println!("{path}: {document}");
+    for (label, value) in typed_attribute_values(document) {
+        if label.ends_with("text") {
+            assert_eq!(
+                value,
+                json!("7"),
+                "{path}: {label} keeps the text 'string|number' accepts"
+            );
+            continue;
+        }
+        assert_eq!(&value, expected_number, "{path}: {label}");
+        if let Some(number) = value.as_number() {
+            assert!(
+                number.is_i64() || number.is_u64(),
+                "{path}: {label} must be an integer, got {number}"
+            );
+        }
+    }
+}
+
+fn typed_attribute_document(editor: &str) -> serde_json::Value {
+    let result = super::editor::editor_v2_get_document_json(editor.to_owned());
+    assert!(
+        result.error.is_none(),
+        "get_document_json: {:?}",
+        result.error
+    );
+    serde_json::from_str(result.value.as_deref().unwrap()).unwrap()
+}
+
+#[test]
+fn public_html_paths_import_validate_typed_attributes() {
+    for (number, expected) in [
+        ("7.0", json!(7)),
+        ("abc", serde_json::Value::Null),
+        ("9007199254740993.0", serde_json::Value::Null),
+    ] {
+        let html = typed_attribute_html(number);
+        let editor = create_editor(json!({
+            "schema": typed_attribute_schema(),
+            "initialization": { "type": "localHtml", "html": html },
+        }));
+        assert_typed_attribute_document(
+            &typed_attribute_document(&editor),
+            &expected,
+            &format!("localHtml {html}"),
+        );
+
+        let empty = create_editor(json!({
+            "schema": typed_attribute_schema(),
+            "initialization": { "type": "localEmpty" },
+        }));
+        let replaced = super::editor::editor_v2_replace_document(
+            empty.clone(),
+            json!({
+                "version": 1,
+                "requestId": TYPED_HTML_FIRST_REQUEST.to_string(),
+                "setHtml": html,
+                "history": "resetAndClear",
+            })
+            .to_string(),
+        );
+        assert!(
+            replaced.error.is_none(),
+            "setHtml {html}: {:?}",
+            replaced.error
+        );
+        assert_typed_attribute_document(
+            &typed_attribute_document(&empty),
+            &expected,
+            &format!("setHtml {html}"),
+        );
+
+        for editor in [editor, empty] {
+            assert_eq!(super::editor::editor_v2_destroy(editor).value, Some(true));
+        }
+    }
+}
