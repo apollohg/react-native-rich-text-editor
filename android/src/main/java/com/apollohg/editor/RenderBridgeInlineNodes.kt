@@ -12,6 +12,9 @@ private const val INLINE_NODE_ATTRS_FIELD = "attrs"
 private const val INLINE_NODE_EDGE_TEXT_FIELD = "text"
 private const val EMPTY_INLINE_NODE_ATTRS_JSON = "{}"
 
+internal fun inlineNodeMayHoldInlineAtom(nodeType: String?): Boolean =
+    EditorNodeTypes.isHardBreak(nodeType)
+
 internal class OpenInlineNode(
     val style: EditorElementStyle,
     val density: Float,

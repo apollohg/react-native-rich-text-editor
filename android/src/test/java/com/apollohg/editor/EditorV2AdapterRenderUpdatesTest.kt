@@ -1596,8 +1596,30 @@ internal class EditorV2AdapterRenderUpdatesTest : EditorV2AdapterTestFixture() {
         )
     }
 
+    @Test
+    fun `validator accepts only a hard break among void inlines inside an inline node`() {
+        fun voidInline(nodeType: String): JSONObject = JSONObject()
+            .put("type", "voidInline")
+            .put("nodeType", nodeType)
+            .put("docPos", INLINE_NODE_DOC_POS + 1)
+        fun blockHolding(element: JSONObject): List<JSONObject> =
+            inlineNodeBlock().toMutableList().apply { add(INLINE_NODE_END_INDEX, element) }
+
+        assertNotNull(
+            "a hard break inside the node is accepted",
+            adoptInlineNodeBlock(blockHolding(voidInline(HARD_BREAK_NODE_TYPE)))
+        )
+        assertInlineNodeBlockRejected(
+            "mention inside the node",
+            blockHolding(voidInline(MENTION_NODE_TYPE))
+        )
+    }
+
     private companion object {
         const val TABLE_SNAPSHOT_REVISION = 1uL
+        const val HARD_BREAK_NODE_TYPE = "hardBreak"
+        const val MENTION_NODE_TYPE = "mention"
+        const val INLINE_NODE_END_INDEX = 4
         const val INLINE_NODE_TYPE = "tag"
         const val INLINE_NODE_DOC_POS = 3
         const val INLINE_NODE_ATTR = "id"

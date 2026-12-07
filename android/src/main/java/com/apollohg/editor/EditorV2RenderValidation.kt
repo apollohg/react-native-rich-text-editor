@@ -304,14 +304,25 @@ internal fun semanticBlockTableIds(block: JSONArray): List<String>? {
     return tableIds ?: emptyList()
 }
 
-private val INLINE_NODE_CONTENT_ELEMENT_TYPES = setOf("textRun", "voidInline")
+private const val TEXT_RUN_ELEMENT_TYPE = "textRun"
+private const val VOID_INLINE_ELEMENT_TYPE = "voidInline"
+private const val NODE_TYPE_FIELD = "nodeType"
 
-internal fun inlineNodeOpenAfter(open: Boolean, type: Any?): Boolean? = when {
-    type == INLINE_NODE_START_ELEMENT_TYPE -> if (open) null else true
-    type == INLINE_NODE_END_ELEMENT_TYPE -> if (open) false else null
-    open && type !in INLINE_NODE_CONTENT_ELEMENT_TYPES -> null
-    else -> open
+private fun mayAppearInsideInlineNode(element: JSONObject): Boolean = when (element.opt("type")) {
+    TEXT_RUN_ELEMENT_TYPE -> true
+
+    VOID_INLINE_ELEMENT_TYPE ->
+        inlineNodeMayHoldInlineAtom(element.opt(NODE_TYPE_FIELD) as? String)
+
+    else -> false
 }
+
+internal fun inlineNodeOpenAfter(open: Boolean, element: JSONObject): Boolean? =
+    when (element.opt("type")) {
+        INLINE_NODE_START_ELEMENT_TYPE -> if (open) null else true
+        INLINE_NODE_END_ELEMENT_TYPE -> if (open) false else null
+        else -> if (open && !mayAppearInsideInlineNode(element)) null else open
+    }
 
 private fun validRenderBlocks(value: Any?): Boolean {
     val blocks = value as? JSONArray ?: return false
@@ -322,7 +333,7 @@ private fun validRenderBlocks(value: Any?): Boolean {
         for (index in 0 until block.length()) {
             val element = block.opt(index) as? JSONObject ?: return false
             val type = element.opt("type")
-            inlineNodeOpen = inlineNodeOpenAfter(inlineNodeOpen, type) ?: return false
+            inlineNodeOpen = inlineNodeOpenAfter(inlineNodeOpen, element) ?: return false
             if (!validSemanticRenderElement(element, type, tableKeys, null)) return false
         }
         if (inlineNodeOpen) return false

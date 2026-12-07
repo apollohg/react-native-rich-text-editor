@@ -4,6 +4,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.BackgroundColorSpan
+import com.apollohg.editor.InlineNodeRenderFixture.HARD_BREAK
 import com.apollohg.editor.InlineNodeRenderFixture.NODE_TEXT
 import com.apollohg.editor.InlineNodeRenderFixture.PARAGRAPH
 import com.apollohg.editor.InlineNodeRenderFixture.TAG_ATTRS_JSON
@@ -72,6 +73,10 @@ internal class RenderBridgeInlineNodeTest {
         const val BOLD_MARK = "bold"
         const val TEXT_STYLE_MARK_TYPE = "textStyle"
         const val CORNER_COUNT = 4
+        const val MENTION_NODE_TYPE = "mention"
+        const val EMPTY_ATTRS_JSON = "{}"
+        const val EMPTY_LABEL = ""
+        const val CELL_NODE_END_INDEX = 4
     }
 
     private val density: Float
@@ -753,5 +758,25 @@ internal class RenderBridgeInlineNodeTest {
         for ((name, sequence) in cases) {
             assertNull(name, cellInput(sequence))
         }
+    }
+
+    @Test
+    fun `table cell elements accept only a hard break among void inlines inside a node`() {
+        fun holding(nodeType: String): JSONArray? {
+            val atom = FfiViewerElement.InlineAtom(
+                nodeType,
+                (TAG_DOC_POS + 1).toUInt(),
+                EMPTY_ATTRS_JSON,
+                EMPTY_LABEL
+            )
+            val elements = cellElements().toMutableList().apply { add(CELL_NODE_END_INDEX, atom) }
+            return inputElements(
+                elements,
+                listOf(CELL_NODE_END_INDEX.toUInt())
+            ) { it + CELL_DOC_START.toUInt() }
+        }
+
+        assertNotNull("a hard break inside the node is accepted", holding(HARD_BREAK))
+        assertNull("a mention inside the node is rejected", holding(MENTION_NODE_TYPE))
     }
 }

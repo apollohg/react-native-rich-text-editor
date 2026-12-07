@@ -678,7 +678,7 @@ private val FfiViewerElement.mayAppearInsideInlineNode: Boolean
     get() = when (this) {
         is FfiViewerElement.TextRun, is FfiViewerElement.InlineNodeEnd -> true
 
-        is FfiViewerElement.InlineAtom -> com.apollohg.editor.EditorNodeTypes.isHardBreak(nodeType)
+        is FfiViewerElement.InlineAtom -> com.apollohg.editor.inlineNodeMayHoldInlineAtom(nodeType)
 
         is FfiViewerElement.Table,
         is FfiViewerElement.BlockStart,

@@ -95,6 +95,10 @@ private const val INVALID_ATTRS_JSON = "[7]"
 private const val INLINE_NODE_INTERACTIONS_PROP = "inlineNodeInteractionsEnabled"
 private const val CELL_SOURCE_INDEX = 0
 private const val NODE_PARAGRAPHS_IN_SCAN_DOCUMENT = 2
+private const val HARD_BREAK_NODE_TYPE = "hardBreak"
+private const val MENTION_NODE_TYPE = "mention"
+private const val EMPTY_ATTRS_JSON = "{}"
+private const val EMPTY_LABEL = ""
 private const val TABLE_ID = "table"
 private const val CELL_CONTENT_KEY = "content"
 private const val CELL_ATTRS_KEY = "attrs"
@@ -802,6 +806,45 @@ internal class PreparedInlineNodeTest {
             assertEquals(name, VIEWER_ERROR_DOMAIN, error.domain)
             assertEquals(name, UNPAIRED_INLINE_NODE_CODE, error.code.value)
         }
+    }
+
+    @Test
+    fun `only a hard break among inline atoms may sit inside a node`() {
+        val parent = ViewerDocument("parent", emptyList(), false, 0)
+        fun cellHolding(nodeType: String): TableSurfaceCell = TableSurfaceCell(
+            CELL_SOURCE_INDEX,
+            0,
+            0,
+            1,
+            1,
+            false,
+            CELL_ATTRS_KEY,
+            CELL_CONTENT_KEY,
+            listOf(
+                FfiViewerElement.BlockStart(PARAGRAPH, null, 0u, null, null, false),
+                FfiViewerElement.InlineNodeStart(
+                    TAG_NODE_TYPE,
+                    TAG_DOC_POS.toUInt(),
+                    TAG_ATTRS_JSON,
+                    START_EDGE
+                ),
+                FfiViewerElement.InlineAtom(
+                    nodeType,
+                    (TAG_DOC_POS + 1).toUInt(),
+                    EMPTY_ATTRS_JSON,
+                    EMPTY_LABEL
+                ),
+                FfiViewerElement.InlineNodeEnd(END_EDGE),
+                FfiViewerElement.BlockEnd
+            )
+        )
+
+        parent.cellDocument(cellHolding(HARD_BREAK_NODE_TYPE), TABLE_ID)
+        val error = assertThrows(ProseViewerError::class.java) {
+            parent.cellDocument(cellHolding(MENTION_NODE_TYPE), TABLE_ID)
+        }
+        assertEquals(VIEWER_ERROR_DOMAIN, error.domain)
+        assertEquals(UNPAIRED_INLINE_NODE_CODE, error.code.value)
     }
 
     private fun px(dp: Float): Float = dp * VIEWER_DENSITY
