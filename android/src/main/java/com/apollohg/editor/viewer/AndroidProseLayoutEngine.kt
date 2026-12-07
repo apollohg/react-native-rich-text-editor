@@ -387,6 +387,8 @@ internal class StaticLayoutAndroidProseLayoutEngine(
     /** Test seam: drawing must never increment this prepared-layout counter. */
     private val staticLayoutCount = java.util.concurrent.atomic.AtomicInteger()
     internal val staticLayoutsBuilt: Int get() = staticLayoutCount.get()
+    private val inlineNodeEdgeScanCount = java.util.concurrent.atomic.AtomicInteger()
+    internal val inlineNodeEdgeScans: Int get() = inlineNodeEdgeScanCount.get()
     internal var tableCellPreparationObserver: ((Int, String) -> Unit)? = null
     internal var incrementalTableSurface: ((String) -> Pair<ViewerTableSurface, Set<Int>>?)? = null
     internal var tableIncrementalRelayoutObserver: (() -> Unit)? = null
@@ -1110,6 +1112,9 @@ internal class StaticLayoutAndroidProseLayoutEngine(
                     } finally {
                         workers.contexts.forEach { it.close() }
                         staticLayoutCount.addAndGet(workers.engines.sumOf { it.staticLayoutsBuilt })
+                        inlineNodeEdgeScanCount.addAndGet(
+                            workers.engines.sumOf { it.inlineNodeEdgeScans }
+                        )
                     }
                 }
                 val surface = if (!cellMode && tableViewportHeight > 0) {
@@ -2034,8 +2039,13 @@ internal class StaticLayoutAndroidProseLayoutEngine(
                 }
             }
         }
-        val layout =
-            staticLayout(attributed.text, paint, availableWidth, usePlainText = plainTextLayout)
+        val layout = staticLayout(
+            attributed.text,
+            paint,
+            availableWidth,
+            usePlainText = plainTextLayout,
+            holdsInlineNodes = attributed.holdsInlineNodes
+        )
         val codeTopInset = if (block.nodeType == "codeBlock") theme.codePaddingVerticalPx else 0
         val firstLineHeight = layout.getLineBottom(0) - layout.getLineTop(0)
         val markerTopProtection = firstMarkers.maxOfOrNull { (_, marker) ->
@@ -2405,7 +2415,8 @@ internal class StaticLayoutAndroidProseLayoutEngine(
         val text: SpannableString,
         val atoms: List<PreparedAtomSpec>,
         val semanticRanges: List<PreparedSemanticRange>,
-        val retainedBytes: Long
+        val retainedBytes: Long,
+        val holdsInlineNodes: Boolean
     )
     private sealed interface PreparedSemanticRange {
         val start: Int
@@ -2686,7 +2697,8 @@ internal class StaticLayoutAndroidProseLayoutEngine(
             text,
             atoms,
             semanticRanges,
-            256L + text.length * 52L + atoms.sumOf { 256L + it.label.length * 2L }
+            256L + text.length * 52L + atoms.sumOf { 256L + it.label.length * 2L },
+            inlineNodeOrdinal > 0
         )
     }
 
@@ -2890,7 +2902,8 @@ internal class StaticLayoutAndroidProseLayoutEngine(
         text: CharSequence,
         paint: PreparedTextPaint,
         width: Int,
-        usePlainText: Boolean = false
+        usePlainText: Boolean = false,
+        holdsInlineNodes: Boolean = false
     ): StaticLayout {
         val resolved = paint.newTextPaint()
         val preparedText = if (usePlainText &&
@@ -2932,7 +2945,12 @@ internal class StaticLayoutAndroidProseLayoutEngine(
         )
         return EditorInlineNodeEdgeAttachment.build(
             preparedText,
-            EditorInlineNodeEdgeAttachment.edges(preparedText),
+            if (holdsInlineNodes) {
+                inlineNodeEdgeScanCount.incrementAndGet()
+                EditorInlineNodeEdgeAttachment.edges(preparedText)
+            } else {
+                emptyList()
+            },
             width,
             resolved,
             breakStrategy

@@ -151,10 +151,11 @@ internal enum class InlineNodeLayoutPath(val breakStrategy: Int) {
     },
     INACTIVE_TABLE_CELL(Layout.BREAK_STRATEGY_HIGH_QUALITY) {
         override fun layout(text: Spanned, widthPx: Int, textAlign: String?): Layout =
-            StaticLayoutAndroidProseLayoutEngine().staticLayout(
+            viewerStaticLayout(
                 text,
                 inactiveTableCellParagraphPaint().copy(textAlign = textAlign),
-                widthPx
+                widthPx,
+                StaticLayoutAndroidProseLayoutEngine()
             )
 
         override fun countLayoutBuilds(text: Spanned, widthPx: Int): Int =
@@ -162,10 +163,11 @@ internal enum class InlineNodeLayoutPath(val breakStrategy: Int) {
     },
     VIEWER_PARAGRAPH(Layout.BREAK_STRATEGY_HIGH_QUALITY) {
         override fun layout(text: Spanned, widthPx: Int, textAlign: String?): Layout =
-            StaticLayoutAndroidProseLayoutEngine().staticLayout(
+            viewerStaticLayout(
                 text,
                 viewerParagraphPaint().copy(textAlign = textAlign),
-                widthPx
+                widthPx,
+                StaticLayoutAndroidProseLayoutEngine()
             )
 
         override fun countLayoutBuilds(text: Spanned, widthPx: Int): Int =
@@ -794,9 +796,21 @@ private fun EditorEditText.documentLayoutBuilds(text: Spanned, widthPx: Int): In
     ).fragmentLayoutBuildCount
 }
 
+private fun viewerStaticLayout(
+    text: Spanned,
+    paint: PreparedTextPaint,
+    widthPx: Int,
+    engine: StaticLayoutAndroidProseLayoutEngine
+): Layout = engine.staticLayout(
+    text,
+    paint,
+    widthPx,
+    holdsInlineNodes = EditorInlineNodeEdgeAttachment.edges(text).isNotEmpty()
+)
+
 private fun viewerStaticLayoutBuilds(text: Spanned, paint: PreparedTextPaint, widthPx: Int): Int {
     val engine = StaticLayoutAndroidProseLayoutEngine()
-    engine.staticLayout(text, paint, widthPx)
+    viewerStaticLayout(text, paint, widthPx, engine)
     return engine.staticLayoutsBuilt
 }
 

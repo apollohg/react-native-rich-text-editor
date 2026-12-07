@@ -94,6 +94,7 @@ private const val UNPAIRED_INLINE_NODE_CODE = "UNPAIRED_INLINE_NODE"
 private const val INVALID_ATTRS_JSON = "[7]"
 private const val INLINE_NODE_INTERACTIONS_PROP = "inlineNodeInteractionsEnabled"
 private const val CELL_SOURCE_INDEX = 0
+private const val NODE_PARAGRAPHS_IN_SCAN_DOCUMENT = 2
 private const val TABLE_ID = "table"
 private const val CELL_CONTENT_KEY = "content"
 private const val CELL_ATTRS_KEY = "attrs"
@@ -732,6 +733,39 @@ internal class PreparedInlineNodeTest {
             laidOut.layout,
             view.preparedLayout
         )
+    }
+
+    @Test
+    fun `only paragraphs holding nodes are scanned for edge spans`() {
+        val withoutNodes = compile(
+            textParagraph(TEXT_BEFORE_NODE),
+            tableOf(tableCell(textParagraph(TEXT_AFTER_NODE)))
+        )
+        val withNodes = compile(
+            textParagraph(TEXT_BEFORE_NODE),
+            tagParagraph(),
+            tableOf(tableCell(tagParagraph()), tableCell(textParagraph(TEXT_AFTER_NODE)))
+        )
+        val engines = mapOf(
+            "viewer" to { StaticLayoutAndroidProseLayoutEngine() },
+            "inactive table cell" to {
+                StaticLayoutAndroidProseLayoutEngine(
+                    StaticLayoutAndroidProseLayoutEngine.EDITOR_BREAK_STRATEGY
+                ).apply { tableCellMeasurementEnabled = true }
+            }
+        )
+        for ((name, engine) in engines) {
+            val plain = engine()
+            prepare(withoutNodes, WIDE_WIDTH_PX, engine = plain)
+            val noded = engine()
+            prepare(withNodes, WIDE_WIDTH_PX, engine = noded)
+            val context = "$name: scans without nodes ${plain.inlineNodeEdgeScans} " +
+                "(${plain.staticLayoutsBuilt} layouts), with nodes ${noded.inlineNodeEdgeScans} " +
+                "(${noded.staticLayoutsBuilt} layouts)"
+
+            assertEquals(context, 0, plain.inlineNodeEdgeScans)
+            assertEquals(context, NODE_PARAGRAPHS_IN_SCAN_DOCUMENT, noded.inlineNodeEdgeScans)
+        }
     }
 
     @Test
