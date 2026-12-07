@@ -311,3 +311,5 @@ include!("codec_tests/roundtrip_limits.rs");
 include!("codec_tests/model_preparation.rs");
 
 include!("codec_tests/chained_insertion.rs");
+
+include!("codec_tests/numeric_wire_types.rs");
