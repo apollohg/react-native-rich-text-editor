@@ -837,6 +837,7 @@ validate_package_entries() {
   ' "$root" || fail "packed package codegen discovery contract failed"
   require_file "$root" "dist/index.js"
   require_file "$root" "dist/index.d.ts"
+  require_file "$root" "android/src/main/baseline-prof.txt"
   require_file "$root" "android/src/debug/java/com/apollohg/editor/viewer/PreparedProseDrawInstrumentation.kt"
   require_file "$root" "android/src/release/java/com/apollohg/editor/viewer/PreparedProseDrawInstrumentation.kt"
   require_declaration_symbol "$root" "NativeEditorBoundaryError"
