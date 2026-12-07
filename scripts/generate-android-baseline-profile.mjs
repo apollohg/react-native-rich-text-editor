@@ -7,8 +7,8 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const EXAMPLE_ANDROID_DIR = path.join(repositoryRoot, 'example/android');
+const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const EXAMPLE_ANDROID_DIR = path.join(REPOSITORY_ROOT, 'example/android');
 const EXAMPLE_PACKAGE = 'com.apollohg.nativeeditorexample';
 const EXAMPLE_ACTIVITY = `${EXAMPLE_PACKAGE}/.MainActivity`;
 const EXAMPLE_RELEASE_APK = path.join(
@@ -16,12 +16,15 @@ const EXAMPLE_RELEASE_APK = path.join(
     'app/build/outputs/apk/release/app-release.apk'
 );
 const LIBRARY_CLASSES_JAR = path.join(
-    repositoryRoot,
+    REPOSITORY_ROOT,
     'android/build/intermediates/runtime_library_classes_jar/release/bundleLibRuntimeToJarRelease/classes.jar'
 );
-const PROFILE_OUTPUT = path.join(repositoryRoot, 'android/src/main/baseline-prof.txt');
+const PROFILE_OUTPUT = path.join(REPOSITORY_ROOT, 'android/src/main/baseline-prof.txt');
 const DEVICE_PROFILE_DUMP = `/data/misc/profman/${EXAMPLE_PACKAGE}-primary.prof.txt`;
 const DEVICE_UI_DUMP = '/data/local/tmp/baseline-profile-ui.xml';
+const DEVICE_SERIAL_VARIABLES = ['ANDROID_SERIAL', 'ANDROID_DEVICE_ID'];
+const ADB_DEVICES_HEADER_LINES = 1;
+const ADB_READY_STATE = 'device';
 const EXTERNAL_PROFILE_PREFIXES = ['Lcom/sun/jna/'];
 const METHOD_RULE_FLAGS = 'HSP';
 const ALL_METHODS_RULE = '->**(**)**';
@@ -54,15 +57,47 @@ const GRADLE_ARGUMENTS = [
 
 function run(command, args, options = {}) {
     return execFileSync(command, args, {
-        cwd: repositoryRoot,
+        cwd: REPOSITORY_ROOT,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'inherit'],
         ...options,
     });
 }
 
+function attachedDeviceSerials() {
+    return run('adb', ['devices'])
+        .split('\n')
+        .slice(ADB_DEVICES_HEADER_LINES)
+        .map((line) => line.trim().split('\t'))
+        .filter(([serial, state]) => serial && state === ADB_READY_STATE)
+        .map(([serial]) => serial);
+}
+
+function resolveDeviceSerial() {
+    const attachedSerials = attachedDeviceSerials();
+    const requestedSerial = DEVICE_SERIAL_VARIABLES.map((name) => process.env[name]).find(Boolean);
+    if (requestedSerial) {
+        if (!attachedSerials.includes(requestedSerial)) {
+            throw new Error(
+                `Device ${requestedSerial} is not attached in adb state "${ADB_READY_STATE}".`
+            );
+        }
+        return requestedSerial;
+    }
+    if (attachedSerials.length === 0) {
+        throw new Error('Start an Android emulator or connect a device, then rerun this command.');
+    }
+    if (attachedSerials.length > 1) {
+        throw new Error(
+            `More than one device is attached (${attachedSerials.join(', ')}). ` +
+                `Set ${DEVICE_SERIAL_VARIABLES[0]} to the serial to profile on.`
+        );
+    }
+    return attachedSerials[0];
+}
+
 function adb(...args) {
-    return run('adb', args);
+    return run('adb', ['-s', DEVICE_SERIAL, ...args]);
 }
 
 function buildExampleRelease() {
@@ -207,25 +242,20 @@ function baselineRules(deviceProfile, libraryClasses) {
 }
 
 async function main() {
-    const devices = adb('devices')
-        .split('\n')
-        .slice(1)
-        .filter((line) => line.trim().endsWith('\tdevice'));
-    if (devices.length === 0) {
-        throw new Error('Start an Android emulator or connect a device, then rerun this command.');
-    }
     buildExampleRelease();
     adb('install', '-r', EXAMPLE_RELEASE_APK);
-    await driveEditor();
     const workDirectory = mkdtempSync(path.join(tmpdir(), 'baseline-profile-'));
     try {
+        await driveEditor();
         const rules = baselineRules(dumpDeviceProfile(workDirectory), libraryClassDescriptors());
         writeFileSync(PROFILE_OUTPUT, `${rules.join('\n')}\n`);
-        const outputPath = path.relative(repositoryRoot, PROFILE_OUTPUT);
+        const outputPath = path.relative(REPOSITORY_ROOT, PROFILE_OUTPUT);
         console.log(`Wrote ${rules.length} rules to ${outputPath}`);
     } finally {
+        adb('shell', 'rm', '-f', DEVICE_PROFILE_DUMP, DEVICE_UI_DUMP);
         rmSync(workDirectory, { recursive: true, force: true });
     }
 }
 
+const DEVICE_SERIAL = resolveDeviceSerial();
 await main();
