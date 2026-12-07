@@ -5,7 +5,8 @@
     "type": "module",
     "scripts": {
         "typecheck": "tsc -p tsconfig.json && tsc -p browser/tsconfig.json",
-        "test:unit": "tsx --test --test-concurrency=1 cases/*.test.ts",
+        "build:peer": "tsx build-peer.ts",
+        "test:unit": "npm run build:peer && tsx --test --test-concurrency=1 cases/*.test.ts",
         "test:plumbing": "tsx run.ts --suite plumbing",
         "test:awareness": "tsx run.ts --suite awareness",
         "test:schema-admission": "tsx run.ts --suite schema-admission",
