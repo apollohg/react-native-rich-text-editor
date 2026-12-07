@@ -485,6 +485,47 @@ final class EditorInlineNodeInteractionTests: XCTestCase {
         }
     }
 
+    func testReplacementThatCutsANodeInAnActiveTableCellIsRejectedAndRestoresTheCellText() throws {
+        try withFixture(config: tableConfig(), document: try tableDocument()) { fixture in
+            let view = fixture.host.richTextView
+            XCTAssertTrue(view.bindTableCell(tableID: try fixture.adapter.editableTableID(), cellIndex: 0, contentRect: .zero))
+            let input = try XCTUnwrap(view.activeTextInput as? TableCellInputTextView, "the cell input is active")
+            input.layoutManager.ensureLayout(for: input.textContainer)
+            select(NSRange(location: 0, length: 0), in: input)
+            flushMainQueue()
+            let cellText = input.textStorage.string
+            let documentBefore = fixture.adapter.documentJson()
+            let revisionBefore = fixture.adapter.baseDocumentRevision
+            let cutRange = NSRange(location: 1, length: nodeTextStart)
+            XCTAssertEqual(
+                cellText,
+                Self.textBeforeNode + InlineNodeEdgeWrapTests.startEdge + Self.nodeText + InlineNodeEdgeWrapTests.endEdge + Self.textAfterNode,
+                describe(input)
+            )
+
+            replaceThroughKeyboard(cutRange, in: input)
+            XCTAssertTrue(view.activeTextInput === input, "keyboard replacement keeps the cell active")
+            XCTAssertEqual(fixture.adapter.documentJson(), documentBefore, "keyboard replacement. \(describe(input))")
+            XCTAssertEqual(input.textStorage.string, cellText, "keyboard replacement. \(describe(input))")
+            XCTAssertEqual(try onlyNodeRange(in: input), tagNodeRange, "keyboard replacement")
+
+            replaceInNativeStorage(cutRange, in: input)
+            XCTAssertTrue(view.activeTextInput === input, "native storage replacement keeps the cell active")
+            XCTAssertEqual(fixture.adapter.documentJson(), documentBefore, "native storage replacement. \(describe(input))")
+            XCTAssertEqual(input.textStorage.string, cellText, "native storage replacement. \(describe(input))")
+            XCTAssertEqual(input.textStorage.string, input.lastAuthorizedText, "native storage replacement")
+            XCTAssertEqual(try onlyNodeRange(in: input), tagNodeRange, "native storage replacement")
+            XCTAssertEqual(fixture.adapter.baseDocumentRevision, revisionBefore, "the engine applied neither cut")
+
+            replaceThroughKeyboard(NSRange(location: 1, length: 1), in: input)
+            let expectedText = String(Self.textBeforeNode.prefix(1)) + Self.replacementText + InlineNodeEdgeWrapTests.startEdge
+                + Self.nodeText + InlineNodeEdgeWrapTests.endEdge + Self.textAfterNode
+            XCTAssertEqual(input.textStorage.string, expectedText, "a replacement beside the node applies in the cell. \(describe(input))")
+            XCTAssertEqual(input.textStorage.string, input.lastAuthorizedText)
+            XCTAssertEqual(try nodeTexts(fixture), [Self.nodeText])
+        }
+    }
+
     private func replaceThroughKeyboard(_ range: NSRange, in textView: EditorTextView) {
         guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
               let end = textView.position(from: start, offset: range.length),
