@@ -105,7 +105,8 @@ internal fun inputElements(
                 )
                 .put("attrs", JSONObject(element.attrsJson)).put("label", element.label)
         }
-        inlineNodeOpen = inlineNodeOpenAfter(inlineNodeOpen, value) ?: return null
+        inlineNodeOpen =
+            inlineNodeOpenAfter(inlineNodeOpen, value, value.opt("type")) ?: return null
         result.put(value)
     }
     return result.takeIf { !inlineNodeOpen }

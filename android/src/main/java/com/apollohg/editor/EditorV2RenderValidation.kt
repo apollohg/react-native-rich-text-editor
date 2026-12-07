@@ -308,7 +308,7 @@ private const val TEXT_RUN_ELEMENT_TYPE = "textRun"
 private const val VOID_INLINE_ELEMENT_TYPE = "voidInline"
 private const val NODE_TYPE_FIELD = "nodeType"
 
-private fun mayAppearInsideInlineNode(element: JSONObject): Boolean = when (element.opt("type")) {
+private fun mayAppearInsideInlineNode(element: JSONObject, type: Any?): Boolean = when (type) {
     TEXT_RUN_ELEMENT_TYPE -> true
 
     VOID_INLINE_ELEMENT_TYPE ->
@@ -317,11 +317,11 @@ private fun mayAppearInsideInlineNode(element: JSONObject): Boolean = when (elem
     else -> false
 }
 
-internal fun inlineNodeOpenAfter(open: Boolean, element: JSONObject): Boolean? =
-    when (element.opt("type")) {
+internal fun inlineNodeOpenAfter(open: Boolean, element: JSONObject, type: Any?): Boolean? =
+    when (type) {
         INLINE_NODE_START_ELEMENT_TYPE -> if (open) null else true
         INLINE_NODE_END_ELEMENT_TYPE -> if (open) false else null
-        else -> if (open && !mayAppearInsideInlineNode(element)) null else open
+        else -> if (open && !mayAppearInsideInlineNode(element, type)) null else open
     }
 
 private fun validRenderBlocks(value: Any?): Boolean {
@@ -333,7 +333,7 @@ private fun validRenderBlocks(value: Any?): Boolean {
         for (index in 0 until block.length()) {
             val element = block.opt(index) as? JSONObject ?: return false
             val type = element.opt("type")
-            inlineNodeOpen = inlineNodeOpenAfter(inlineNodeOpen, element) ?: return false
+            inlineNodeOpen = inlineNodeOpenAfter(inlineNodeOpen, element, type) ?: return false
             if (!validSemanticRenderElement(element, type, tableKeys, null)) return false
         }
         if (inlineNodeOpen) return false
