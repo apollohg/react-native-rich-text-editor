@@ -135,43 +135,47 @@ internal object InlineNodeRenderFixture {
 }
 
 internal enum class InlineNodeLayoutPath(val breakStrategy: Int) {
-    ROOT_EDITOR(Layout.BREAK_STRATEGY_SIMPLE) {
+    ROOT_EDITOR(StaticLayoutAndroidProseLayoutEngine.EDITOR_BREAK_STRATEGY) {
         override fun layout(text: Spanned, widthPx: Int, textAlign: String?): Layout =
             rootEditor().measuredLayout(text.withParagraphAlignment(textAlign), widthPx)
 
         override fun countLayoutBuilds(text: Spanned, widthPx: Int): Int =
             rootEditor().documentLayoutBuilds(text, widthPx)
     },
-    ACTIVE_TABLE_CELL(Layout.BREAK_STRATEGY_SIMPLE) {
+    ACTIVE_TABLE_CELL(StaticLayoutAndroidProseLayoutEngine.EDITOR_BREAK_STRATEGY) {
         override fun layout(text: Spanned, widthPx: Int, textAlign: String?): Layout =
             activeTableCellInput().measuredLayout(text.withParagraphAlignment(textAlign), widthPx)
 
         override fun countLayoutBuilds(text: Spanned, widthPx: Int): Int =
             activeTableCellInput().documentLayoutBuilds(text, widthPx)
     },
-    INACTIVE_TABLE_CELL(Layout.BREAK_STRATEGY_HIGH_QUALITY) {
+    INACTIVE_TABLE_CELL(StaticLayoutAndroidProseLayoutEngine.EDITOR_BREAK_STRATEGY) {
         override fun layout(text: Spanned, widthPx: Int, textAlign: String?): Layout =
             viewerStaticLayout(
                 text,
                 inactiveTableCellParagraphPaint().copy(textAlign = textAlign),
                 widthPx,
-                StaticLayoutAndroidProseLayoutEngine()
+                StaticLayoutAndroidProseLayoutEngine(breakStrategy)
             )
 
-        override fun countLayoutBuilds(text: Spanned, widthPx: Int): Int =
-            viewerStaticLayoutBuilds(text, inactiveTableCellParagraphPaint(), widthPx)
+        override fun countLayoutBuilds(text: Spanned, widthPx: Int): Int = viewerStaticLayoutBuilds(
+            text,
+            inactiveTableCellParagraphPaint(),
+            widthPx,
+            breakStrategy
+        )
     },
-    VIEWER_PARAGRAPH(Layout.BREAK_STRATEGY_HIGH_QUALITY) {
+    VIEWER_PARAGRAPH(StaticLayoutAndroidProseLayoutEngine.VIEWER_BREAK_STRATEGY) {
         override fun layout(text: Spanned, widthPx: Int, textAlign: String?): Layout =
             viewerStaticLayout(
                 text,
                 viewerParagraphPaint().copy(textAlign = textAlign),
                 widthPx,
-                StaticLayoutAndroidProseLayoutEngine()
+                StaticLayoutAndroidProseLayoutEngine(breakStrategy)
             )
 
         override fun countLayoutBuilds(text: Spanned, widthPx: Int): Int =
-            viewerStaticLayoutBuilds(text, viewerParagraphPaint(), widthPx)
+            viewerStaticLayoutBuilds(text, viewerParagraphPaint(), widthPx, breakStrategy)
     };
 
     abstract fun layout(text: Spanned, widthPx: Int, textAlign: String? = null): Layout
@@ -681,8 +685,8 @@ internal fun assertParagraphWithoutEdgeSpansIsBuiltOnceWithItsBreakStrategy(
                 .lineRanges()
         val widestLine = ceil(Layout.getDesiredWidth(plain, paint)).toInt()
         val width = (sweepLowerBoundPx(path, edgeWidth)..widestLine).firstOrNull {
-            referenceLines(Layout.BREAK_STRATEGY_SIMPLE, it) !=
-                referenceLines(Layout.BREAK_STRATEGY_HIGH_QUALITY, it)
+            referenceLines(StaticLayoutAndroidProseLayoutEngine.EDITOR_BREAK_STRATEGY, it) !=
+                referenceLines(StaticLayoutAndroidProseLayoutEngine.VIEWER_BREAK_STRATEGY, it)
         }
         val context = "[$path density ${testDensity()} width $width px]"
         assertNotNull("The break strategies must differ at some width. $context", width)
@@ -808,8 +812,13 @@ private fun viewerStaticLayout(
     holdsInlineNodes = EditorInlineNodeEdgeAttachment.edges(text).isNotEmpty()
 )
 
-private fun viewerStaticLayoutBuilds(text: Spanned, paint: PreparedTextPaint, widthPx: Int): Int {
-    val engine = StaticLayoutAndroidProseLayoutEngine()
+private fun viewerStaticLayoutBuilds(
+    text: Spanned,
+    paint: PreparedTextPaint,
+    widthPx: Int,
+    breakStrategy: Int
+): Int {
+    val engine = StaticLayoutAndroidProseLayoutEngine(breakStrategy)
     viewerStaticLayout(text, paint, widthPx, engine)
     return engine.staticLayoutsBuilt
 }

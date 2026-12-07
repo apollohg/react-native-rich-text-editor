@@ -280,6 +280,119 @@ internal class TableIntegrationTest : NativeEditorExpoViewTestSupport() {
             assertTrue("every path must break the cell text alike\n$report", drawn == active)
         }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `cell text holding an inline node breaks alike drawn and active at every swept width`() =
+        withTable(
+            inlineNodeSweepDocument(),
+            viewport = Size(INLINE_NODE_SWEEP_VIEW_WIDTH, VIEW_HEIGHT),
+            config = inlineNodeTableConfig()
+        ) { fixture ->
+            val positions = fixture.positions()
+            assertEquals(
+                "one cell per swept width",
+                INLINE_NODE_SWEEP_COLUMN_WIDTHS.count(),
+                positions.size
+            )
+            val drawn = positions.map { position ->
+                lineBreaks(
+                    requireNotNull(
+                        fixture.presentedCell(position).cell.content.blocks
+                            .flatMap { it.fragments }
+                            .single { it.kind == PreparedProseFragmentKind.TEXT }
+                            .layout
+                    )
+                )
+            }
+            val failures = positions.zip(INLINE_NODE_SWEEP_COLUMN_WIDTHS.toList())
+                .mapIndexedNotNull { index, (position, columnWidth) ->
+                    fixture.tapCell(position)
+                    fixture.relayout()
+                    val input = fixture.view.richTextView.activeTextInput
+                    assertTrue(
+                        "the cell at column width $columnWidth must be active",
+                        input !== fixture.root
+                    )
+                    val active = lineBreaks(requireNotNull(input.layout))
+                    if (active == drawn[index]) {
+                        null
+                    } else {
+                        "column width $columnWidth\ndrawn inactive cell:\n" +
+                            "${drawn[index].joinToString("\n")}\nactive cell input:\n" +
+                            active.joinToString("\n")
+                    }
+                }
+            println(
+                "[InlineNodeTableCellBreaks] ${positions.size} widths, " +
+                    "${failures.size} differing; line counts ${drawn.map { it.size }}"
+            )
+            assertTrue(
+                "the sweep must wrap the node: line counts ${drawn.map { it.size }}",
+                drawn.any { it.size > INLINE_NODE_SWEEP_MINIMUM_WRAPPED_LINES }
+            )
+            assertTrue(
+                "every swept width must break the cell text alike\n" +
+                    failures.joinToString("\n\n"),
+                failures.isEmpty()
+            )
+        }
+
+    private fun inlineNodeTableConfig(): String = JSONObject(PlainTableFixture.CONFIG).also {
+        it.getJSONObject("schema").getJSONArray("nodes").put(
+            JSONObject()
+                .put("name", TAG_NODE)
+                .put("content", "inline*")
+                .put("group", "inline")
+                .put("role", "inline")
+                .put("attrs", JSONObject().put("id", JSONObject().put("default", JSONObject.NULL)))
+        )
+    }.toString()
+
+    private fun inlineNodeSweepDocument(): String {
+        fun text(value: String): JSONObject = JSONObject().put("type", TEXT_NODE).put("text", value)
+        val paragraph = JSONObject().put("type", PARAGRAPH_NODE).put(
+            "content",
+            JSONArray()
+                .put(text(INLINE_NODE_SWEEP_BEFORE))
+                .put(
+                    JSONObject()
+                        .put("type", TAG_NODE)
+                        .put("attrs", JSONObject().put("id", TAG_ID))
+                        .put("content", JSONArray().put(text(INLINE_NODE_SWEEP_NODE_TEXT)))
+                )
+                .put(text(INLINE_NODE_SWEEP_AFTER))
+        )
+        val cells = JSONArray()
+        INLINE_NODE_SWEEP_COLUMN_WIDTHS.forEach { width ->
+            cells.put(
+                JSONObject()
+                    .put("type", CELL_NODE)
+                    .put("attrs", JSONObject().put("colwidth", JSONArray().put(width)))
+                    .put("content", JSONArray().put(JSONObject(paragraph.toString())))
+            )
+        }
+        return JSONObject()
+            .put("type", DOCUMENT_NODE)
+            .put(
+                "content",
+                JSONArray()
+                    .put(
+                        JSONObject().put("type", TABLE_NODE).put(
+                            "content",
+                            JSONArray().put(
+                                JSONObject().put("type", ROW_NODE).put("content", cells)
+                            )
+                        )
+                    )
+                    .put(
+                        JSONObject()
+                            .put("type", PARAGRAPH_NODE)
+                            .put("content", JSONArray().put(text(TRAILING_PROSE)))
+                    )
+            )
+            .toString()
+    }
+
     private fun lineBreaks(layout: android.text.Layout): List<String> =
         (0 until layout.lineCount).map { line ->
             val start = layout.getLineStart(line)
@@ -1961,6 +2074,14 @@ internal class TableIntegrationTest : NativeEditorExpoViewTestSupport() {
         const val LINE_BREAK_TEXT = "alpha beta gamma delta epsilon zeta eta theta iota kappa " +
             "lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega"
         const val LINE_BREAK_COLUMN_WIDTH = 132
+        const val TAG_NODE = "tag"
+        const val TAG_ID = 7
+        const val INLINE_NODE_SWEEP_BEFORE = "lorem ipsum "
+        const val INLINE_NODE_SWEEP_NODE_TEXT = "dolor consectetur"
+        const val INLINE_NODE_SWEEP_AFTER = " elit sed"
+        val INLINE_NODE_SWEEP_COLUMN_WIDTHS = 80..140
+        const val INLINE_NODE_SWEEP_VIEW_WIDTH = 8_000
+        const val INLINE_NODE_SWEEP_MINIMUM_WRAPPED_LINES = 2
         const val LINE_BREAK_DOCUMENT = """{"type":"doc","content":[{"type":"table",""" +
             """"content":[{"type":"table_row","content":[{"type":"table_cell",""" +
             """"attrs":{"colwidth":[$LINE_BREAK_COLUMN_WIDTH]},""" +
