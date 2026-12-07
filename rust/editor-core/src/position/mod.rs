@@ -7,6 +7,7 @@ pub mod update;
 use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::sync::Arc;
 use storage::Blocks;
 
 use crate::model::node::Node;
@@ -131,8 +132,8 @@ impl Clone for BlockMapping {
 pub struct PositionMap {
     blocks: Blocks,
     prefix_deltas: DeltaTree,
-    hard_break_node_types: HashSet<String>,
-    inline_content_node_types: HashSet<String>,
+    hard_break_node_types: Arc<HashSet<String>>,
+    inline_content_node_types: Arc<HashSet<String>>,
 }
 
 impl PositionMap {
@@ -146,11 +147,15 @@ impl PositionMap {
         Self {
             blocks: Blocks::Dense(blocks),
             prefix_deltas: DeltaTree::empty(),
-            hard_break_node_types: schema.hard_break_node_types().map(str::to_owned).collect(),
-            inline_content_node_types: schema
-                .inline_content_node_types()
-                .map(str::to_owned)
-                .collect(),
+            hard_break_node_types: Arc::new(
+                schema.hard_break_node_types().map(str::to_owned).collect(),
+            ),
+            inline_content_node_types: Arc::new(
+                schema
+                    .inline_content_node_types()
+                    .map(str::to_owned)
+                    .collect(),
+            ),
         }
     }
 
