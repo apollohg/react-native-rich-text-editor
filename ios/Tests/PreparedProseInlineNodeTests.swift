@@ -28,6 +28,28 @@ private final class InlineNodePressRecorder: NSObject, PreparedProseDrawingViewI
     }
 }
 
+private enum EdgeAttributeReadCapture {
+    private typealias AttributeFunction = @convention(c) (NSAttributedString, Selector, NSString, Int, NSRangePointer?) -> AnyObject?
+    private typealias AttributeBlock = @convention(block) (NSAttributedString, NSString, Int, NSRangePointer?) -> AnyObject?
+    private static let selector = #selector(NSAttributedString.attribute(_:at:effectiveRange:))
+
+    static func count(on textClass: AnyClass, _ body: () throws -> Void) throws -> Int {
+        let method = try XCTUnwrap(class_getInstanceMethod(textClass, selector), "\(textClass) answers attribute reads")
+        let original = method_getImplementation(method)
+        let originalFunction = unsafeBitCast(original, to: AttributeFunction.self)
+        let typeEncoding = method_getTypeEncoding(method)
+        var reads = 0
+        let recording: AttributeBlock = { text, key, index, range in
+            if key as String == editorInlineNodeEdgeAttribute.rawValue { reads += 1 }
+            return originalFunction(text, selector, key, index, range)
+        }
+        class_replaceMethod(textClass, selector, imp_implementationWithBlock(recording), typeEncoding)
+        defer { class_replaceMethod(textClass, selector, original, typeEncoding) }
+        try body()
+        return reads
+    }
+}
+
 final class PreparedProseInlineNodeTests: XCTestCase {
     private static let tagNodeType = "tag"
     private static let tagID = 7
@@ -260,6 +282,22 @@ final class PreparedProseInlineNodeTests: XCTestCase {
                 XCTAssertLessThanOrEqual(piece.rect.maxY, line.bounds.maxY + Self.geometryTolerance, "piece bottom leaves its line \(line.bounds). \(context)")
             }
         }
+    }
+
+    func testViewerDocumentWithoutNodesReadsNoEdgeAttributeOnAnyLine() throws {
+        let width = try wrappingWidth()
+        let plain = try compiledDocument(Self.textParagraph(Self.threeLineNodeText))
+        let withNode = try compiledDocument(Self.nodeParagraph(Self.threeLineNodeText))
+        let textClass: AnyClass = type(of: try attributedText(of: plain, themeJSON: nil).string)
+        var plainLayout: PreparedProseLayout?
+
+        let plainReads = try EdgeAttributeReadCapture.count(on: textClass) { plainLayout = try prepare(plain, width: width) }
+        let nodeReads = try EdgeAttributeReadCapture.count(on: textClass) { _ = try prepare(withNode, width: width) }
+
+        let lineCount = plainLayout?.blocks.flatMap(\.fragments).filter { $0.kind == .text }.count ?? 0
+        XCTAssertGreaterThan(lineCount, 1, "the plain paragraph must wrap at width \(width)")
+        XCTAssertGreaterThan(nodeReads, 0, "the capture must see edge reads when \(textClass) holds a node")
+        XCTAssertEqual(plainReads, 0, "a document without nodes read the edge attribute \(plainReads) times over \(lineCount) lines")
     }
 
     func testViewerKeepsEdgesWithTheirTextAtEveryWrapWidth() throws {
@@ -571,9 +609,15 @@ final class PreparedProseInlineNodeTests: XCTestCase {
 
     private func nodeLayout(_ paragraph: [String: Any], width: CGFloat, themeJSON: String? = nil) throws -> NodeLayout {
         let document = try compiledDocument(paragraph)
+        let attributed = try attributedText(of: document, themeJSON: themeJSON)
+        let node = try XCTUnwrap(attributed.inlineNodes.first, "the block holds a node: \(document.blocks)")
+        return NodeLayout(layout: try prepare(document, width: width, themeJSON: themeJSON), text: attributed.string, node: node)
+    }
+
+    private func attributedText(of document: ViewerDocument, themeJSON: String?) throws -> PreparedAttributedBlock {
         let theme = PreparedProseTheme.resolve(themeJSON: themeJSON)
         let block = try XCTUnwrap(document.blocks.first)
-        let attributed = CoreTextProseLayoutEngine().makeAttributedString(
+        return CoreTextProseLayoutEngine().makeAttributedString(
             block.inlines,
             paint: theme.paint(for: block),
             theme: theme,
@@ -581,8 +625,6 @@ final class PreparedProseInlineNodeTests: XCTestCase {
             paragraphSpacing: 0,
             ancestors: [block.nodeType]
         )
-        let node = try XCTUnwrap(attributed.inlineNodes.first, "the block holds a node: \(block.inlines)")
-        return NodeLayout(layout: try prepare(document, width: width, themeJSON: themeJSON), text: attributed.string, node: node)
     }
 
     private func wrappingWidth() throws -> CGFloat {

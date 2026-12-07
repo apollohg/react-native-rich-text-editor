@@ -1460,11 +1460,13 @@ final class CoreTextProseLayoutEngine {
         var firstLineBounds: CGRect?
         while location < attributed.string.length {
             let suggested = CTTypesetterSuggestLineBreak(typesetter, location, availableWidth)
-            let count = EditorInlineNodeEdgeTypesetting.lineLength(
-                max(1, suggested),
-                from: location,
-                keepingEdgesAttachedIn: attributed.string
-            )
+            let count = holdsInlineNodes
+                ? EditorInlineNodeEdgeTypesetting.lineLength(
+                    max(1, suggested),
+                    from: location,
+                    keepingEdgesAttachedIn: attributed.string
+                )
+                : max(1, suggested)
             let shapedLine = CTTypesetterCreateLine(typesetter, CFRange(location: location, length: count))
             let shouldJustify = paint.textValues["textAlign"] as? String == "justify" && location + count < attributed.string.length && (attributed.string.string as NSString).character(at: location + count - 1) != 10
             let line = shouldJustify ? CTLineCreateJustifiedLine(shapedLine, 1, availableWidth) ?? shapedLine : shapedLine
