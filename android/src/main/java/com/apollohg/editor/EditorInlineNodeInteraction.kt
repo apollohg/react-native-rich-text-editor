@@ -13,8 +13,6 @@ internal data class EditorInlineNodeHit(
     val end: Int
 )
 
-internal const val INLINE_NODE_PRESS_ACTION_LIMIT = 32
-
 private val INLINE_NODE_PRESS_ACTION_IDS = intArrayOf(
     R.id.inline_node_accessibility_press_0,
     R.id.inline_node_accessibility_press_1,
@@ -49,6 +47,8 @@ private val INLINE_NODE_PRESS_ACTION_IDS = intArrayOf(
     R.id.inline_node_accessibility_press_30,
     R.id.inline_node_accessibility_press_31
 )
+
+internal val INLINE_NODE_PRESS_ACTION_LIMIT = INLINE_NODE_PRESS_ACTION_IDS.size
 
 internal class EditorAccessibleText private constructor(
     val text: CharSequence,
@@ -214,15 +214,20 @@ private fun EditorEditText.inlineNodesTouchingSelection(): List<EditorInlineNode
 }
 
 internal fun EditorEditText.addInlineNodePressActions(info: AccessibilityNodeInfo) {
-    val hits = inlineNodesTouchingSelection().take(INLINE_NODE_PRESS_ACTION_LIMIT)
-    hits.zip(INLINE_NODE_PRESS_ACTION_IDS.asIterable()) { hit, id ->
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(id, hit.text))
-    }
+    inlineNodesTouchingSelection()
+        .take(INLINE_NODE_PRESS_ACTION_LIMIT)
+        .forEachIndexed { index, hit ->
+            info.addAction(
+                AccessibilityNodeInfo.AccessibilityAction(
+                    INLINE_NODE_PRESS_ACTION_IDS[index],
+                    hit.text
+                )
+            )
+        }
 }
 
 internal fun EditorEditText.performInlineNodePressAction(action: Int): Boolean {
-    val index = INLINE_NODE_PRESS_ACTION_IDS.indexOf(action)
-        .takeIf { it in 0 until INLINE_NODE_PRESS_ACTION_LIMIT } ?: return false
+    val index = INLINE_NODE_PRESS_ACTION_IDS.indexOf(action).takeIf { it >= 0 } ?: return false
     val hit = inlineNodesTouchingSelection().getOrNull(index) ?: return false
     onInlineNodePress?.invoke(hit) ?: return false
     return true
