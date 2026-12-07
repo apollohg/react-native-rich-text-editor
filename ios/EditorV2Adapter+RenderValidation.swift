@@ -295,28 +295,29 @@ extension EditorV2Adapter {
     }
 
     static func validSemanticRenderElements(_ values: [Any], tableIndex: EditorTableIndex? = nil) -> Bool {
+        validSemanticRenderBlocks([values], tableIndex: tableIndex)
+    }
+
+    static func validSemanticRenderBlocks(_ blocks: [[Any]], tableIndex: EditorTableIndex? = nil) -> Bool {
         var referenced = Set<String>()
-        var pairing = InlineNodeElementPairing()
-        let elementsAreValid = values.allSatisfy { value in
-            guard let object = value as? [String: Any], pairing.accepts(.init(renderElement: object)) else { return false }
-            if object["type"] as? String == "table" {
-                guard Set(object.keys) == ["type", "tableId"], let key = object["tableId"] as? String,
-                      !key.isEmpty, referenced.insert(key).inserted else { return false }
-                return tableIndex.map { $0.record(tableKey: key)?.host == nil } ?? true
+        return blocks.allSatisfy { values in
+            var pairing = InlineNodeElementPairing()
+            let elementsAreValid = values.allSatisfy { value in
+                guard let object = value as? [String: Any], pairing.accepts(.init(renderElement: object)) else { return false }
+                if object["type"] as? String == "table" {
+                    guard Set(object.keys) == ["type", "tableId"], let key = object["tableId"] as? String,
+                          !key.isEmpty, referenced.insert(key).inserted else { return false }
+                    return tableIndex.map { $0.record(tableKey: key)?.host == nil } ?? true
+                }
+                return isValidRenderElement(value)
             }
-            return isValidRenderElement(value)
+            return elementsAreValid && !pairing.isOpen
         }
-        return elementsAreValid && !pairing.isOpen
     }
 
     private static func isValidRenderBlocks(_ value: Any, tableIndex: EditorTableIndex? = nil) -> Bool {
-        guard let blocks = value as? [Any] else { return false }
-        var elements: [Any] = []
-        for block in blocks {
-            guard let values = block as? [Any] else { return false }
-            elements.append(contentsOf: values)
-        }
-        return validSemanticRenderElements(elements, tableIndex: tableIndex)
+        guard let blocks = value as? [[Any]] else { return false }
+        return validSemanticRenderBlocks(blocks, tableIndex: tableIndex)
     }
 
     private static func isValidRenderPatch(_ value: Any, tableIndex: EditorTableIndex? = nil) -> Bool {

@@ -533,6 +533,31 @@ extension EditorV2AdapterTests {
             "paired nodes in consecutive blocks are valid")
     }
 
+    func testValidatorRejectsInlineNodeSpanningRenderBlocks() {
+        let paragraphStart: [String: Any] = ["type": "blockStart", "nodeType": "paragraph", "depth": 0]
+        let text: [String: Any] = ["type": "textRun", "text": "xy", "marks": []]
+        let spanning: [[[String: Any]]] = [
+            [paragraphStart, Self.inlineNodeStartElement, text],
+            [Self.inlineNodeEndElement, ["type": "blockEnd"]]
+        ]
+        let spanningSnapshot = renderSnapshotJSON(renderBlocks: spanning)
+        let spanningPatch = mutatedObjectJSON(spanningSnapshot) { object in
+            object["renderPatch"] = [
+                "baseDocumentVersion": object["documentVersion"]!,
+                "startIndex": 0,
+                "deleteCount": 0,
+                "renderBlocks": spanning
+            ]
+            object["renderBlocks"] = NSNull()
+        }
+
+        XCTAssertTrue(EditorV2Adapter.validSemanticRenderElements(Array(spanning.joined())),
+            "the same elements in one block pair up: \(spanning)")
+        XCTAssertFalse(EditorV2Adapter.validSemanticRenderBlocks(spanning), "node opened in one block and closed in the next: \(spanning)")
+        XCTAssertNil(EditorV2Adapter.parseAtomicRenderSnapshot(spanningSnapshot), "render blocks with a node spanning blocks must be rejected")
+        XCTAssertNil(EditorV2Adapter.parseAtomicRenderSnapshot(spanningPatch), "a render patch with a node spanning blocks must be rejected")
+    }
+
     private enum PairingToken {
         case blockStart
         case blockEnd
