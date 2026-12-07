@@ -176,13 +176,45 @@ function validLeafRenderElement(value: unknown): value is RenderElement {
     return false;
 }
 
+const INLINE_NODE_CONTENT_ELEMENT_TYPES: ReadonlySet<unknown> = new Set([
+    'textRun',
+    'voidInline',
+]);
+
+function inlineNodeOpenAfter(open: boolean, type: unknown): boolean | null {
+    if (type === 'inlineNodeStart') return open ? null : true;
+    if (type === 'inlineNodeEnd') return open ? false : null;
+    if (open && !INLINE_NODE_CONTENT_ELEMENT_TYPES.has(type)) return null;
+    return open;
+}
+
+function validInlineNodePairing(block: unknown[]): boolean {
+    let open = false;
+    for (const element of block) {
+        const next = inlineNodeOpenAfter(
+            open,
+            isPlainRecord(element) ? element.type : undefined,
+        );
+        if (next === null) return false;
+        open = next;
+    }
+    return !open;
+}
+
+function validRenderBlocks(value: unknown): value is RenderElement[][] {
+    return (
+        Array.isArray(value) &&
+        value.every(
+            (block) => Array.isArray(block) && validInlineNodePairing(block),
+        ) &&
+        validRenderElements(value.flat())
+    );
+}
+
 export function normalizeRenderBlocks(
     value: unknown,
 ): RenderElement[][] | null {
-    if (!Array.isArray(value) || !value.every(Array.isArray)) return null;
-    return validRenderElements(value.flat())
-        ? (value as RenderElement[][])
-        : null;
+    return validRenderBlocks(value) ? value : null;
 }
 
 export function validRenderElement(value: unknown): value is RenderElement {
@@ -233,13 +265,8 @@ export function normalizeRenderPatch(
         return undefined;
     }
 
-    if (
-        !Array.isArray(value.renderBlocks) ||
-        !value.renderBlocks.every(Array.isArray) ||
-        !validRenderElements(value.renderBlocks.flat())
-    )
-        return undefined;
-    const renderBlocks = value.renderBlocks as RenderElement[][];
+    if (!validRenderBlocks(value.renderBlocks)) return undefined;
+    const renderBlocks = value.renderBlocks;
     const baseDocumentVersion = normalizeNativeEditorV2DecimalId(
         value.baseDocumentVersion,
     );
