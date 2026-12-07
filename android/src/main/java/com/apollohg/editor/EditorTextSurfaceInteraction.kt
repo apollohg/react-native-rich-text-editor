@@ -6,7 +6,6 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Bundle
-import android.text.Layout
 import android.text.Selection
 import android.text.TextPaint
 import android.util.AttributeSet
@@ -21,6 +20,7 @@ import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
+import com.apollohg.editor.viewer.StaticLayoutAndroidProseLayoutEngine
 import com.apollohg.editor.viewer.TableSelectionHandleRole
 import java.text.BreakIterator
 import kotlin.math.abs
@@ -253,7 +253,7 @@ internal class EditorTextSurfaceInteraction(
                     ).toInt()
             ).coerceAtLeast(1),
             TextPaint(view.paint),
-            Layout.BREAK_STRATEGY_SIMPLE
+            StaticLayoutAndroidProseLayoutEngine.EDITOR_BREAK_STRATEGY
         ) {
             setMaxLines(3)
             setIncludePad(false)

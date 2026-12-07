@@ -20,6 +20,7 @@ import android.text.TextPaint
 import android.text.style.AlignmentSpan
 import android.text.style.MetricAffectingSpan
 import android.text.style.ReplacementSpan
+import com.apollohg.editor.viewer.StaticLayoutAndroidProseLayoutEngine
 import kotlin.math.ceil
 
 internal class EditorDocumentLayout(
@@ -397,7 +398,7 @@ internal class EditorDocumentLayout(
                             inlineNodeEdges.orEmpty(),
                             available,
                             fragmentPaint,
-                            Layout.BREAK_STRATEGY_SIMPLE
+                            StaticLayoutAndroidProseLayoutEngine.EDITOR_BREAK_STRATEGY
                         ) {
                             fragmentLayoutBuilds++
                             setIncludePad(includeFontPadding)
