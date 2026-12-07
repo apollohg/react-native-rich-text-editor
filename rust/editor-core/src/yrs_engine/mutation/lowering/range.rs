@@ -437,7 +437,7 @@ fn structural_parent_target<T: ReadTxn>(
     branch_path: &[(BranchID, u32)],
     traversal_work: &mut usize,
     materialized_texts: &HashMap<BranchID, MaterializedText>,
-) -> OperationResult<(StructuralParentTarget, Vec<XmlOut>)> {
+) -> OperationResult<StructuralParentTarget> {
     let children = match &parent {
         XmlParentRef::Fragment(parent) => parent.children(txn).collect::<Vec<_>>(),
         XmlParentRef::Element(parent) => parent.children(txn).collect::<Vec<_>>(),
@@ -569,14 +569,11 @@ fn structural_parent_target<T: ReadTxn>(
             )),
         })
         .collect::<OperationResult<Vec<_>>>()?;
-    Ok((
-        StructuralParentTarget {
-            parent,
-            signature,
-            storage_children,
-        },
-        children,
-    ))
+    Ok(StructuralParentTarget {
+        parent,
+        signature,
+        storage_children,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -592,7 +589,7 @@ fn collect_structural_parents<T: ReadTxn>(
     output: &mut HashMap<Vec<u32>, StructuralParentTarget>,
 ) -> OperationResult<()> {
     let parent_id = parent.id();
-    let (target, children) = structural_parent_target(
+    let target = structural_parent_target(
         request_id,
         txn,
         parent,
@@ -600,6 +597,41 @@ fn collect_structural_parents<T: ReadTxn>(
         traversal_work,
         materialized_texts,
     )?;
+    let mut branch_children = Vec::new();
+    if let Some(last_branch_index) = target
+        .storage_children
+        .iter()
+        .rposition(|child| structural_branch_element(child, txn, schema).is_some())
+    {
+        let mut semantic_child_count = 0usize;
+        let mut previous_text_marks: Option<&Attrs> = None;
+        for (storage_index, child) in target.storage_children[..=last_branch_index]
+            .iter()
+            .enumerate()
+        {
+            match child {
+                StorageChildKind::Text { runs, .. } => {
+                    for run in runs {
+                        let coalesces = previous_text_marks
+                            .is_some_and(|marks| actual_marks_equal(Some(marks), Some(&run.attrs)));
+                        if !coalesces {
+                            semantic_child_count += 1;
+                            previous_text_marks = Some(&run.attrs);
+                        }
+                    }
+                }
+                StorageChildKind::Element { .. } => {
+                    previous_text_marks = None;
+                    let semantic_index = semantic_child_count;
+                    semantic_child_count += 1;
+                    if let Some(element) = structural_branch_element(child, txn, schema) {
+                        branch_children.push((semantic_index, storage_index, element.clone()));
+                    }
+                }
+                StorageChildKind::PreparedElement | StorageChildKind::PreparedChild { .. } => {}
+            }
+        }
+    }
     if output.insert(semantic_path.clone(), target).is_some() {
         return Err(OperationError::engine_invariant_failed(
             request_id,
@@ -607,39 +639,7 @@ fn collect_structural_parents<T: ReadTxn>(
             "duplicate semantic structural parent path",
         ));
     }
-    let mut semantic_child_count = 0usize;
-    let mut previous_text_marks: Option<&Attrs> = None;
-    for (storage_index, child) in children.into_iter().enumerate() {
-        let element = match child {
-            XmlOut::Text(text) => {
-                let materialized = materialized_texts
-                    .get(&AsRef::<Branch>::as_ref(&text).id())
-                    .ok_or_else(|| {
-                        OperationError::engine_invariant_failed(
-                            request_id,
-                            None,
-                            "structural text has no shared materialization",
-                        )
-                    })?;
-                for run in &materialized.prepared_runs {
-                    let coalesces = previous_text_marks
-                        .is_some_and(|marks| actual_marks_equal(Some(marks), Some(&run.attrs)));
-                    if !coalesces {
-                        semantic_child_count += 1;
-                        previous_text_marks = Some(&run.attrs);
-                    }
-                }
-                continue;
-            }
-            XmlOut::Element(element) => element,
-            XmlOut::Fragment(_) => continue,
-        };
-        previous_text_marks = None;
-        let semantic_index = semantic_child_count;
-        semantic_child_count += 1;
-        if wire_element_is_semantic_void(&element, txn, schema) {
-            continue;
-        }
+    for (semantic_index, storage_index, element) in branch_children {
         let (Ok(semantic_index), Ok(storage_index)) =
             (u32::try_from(semantic_index), u32::try_from(storage_index))
         else {
@@ -667,6 +667,21 @@ fn collect_structural_parents<T: ReadTxn>(
         )?;
     }
     Ok(())
+}
+
+fn structural_branch_element<'a, T: ReadTxn>(
+    child: &'a StorageChildKind,
+    txn: &T,
+    schema: &Schema,
+) -> Option<&'a XmlElementRef> {
+    match child {
+        StorageChildKind::Element { target, .. }
+            if !wire_element_is_semantic_void(target, txn, schema) =>
+        {
+            Some(target)
+        }
+        _ => None,
+    }
 }
 
 include!("range/text_targets.rs");
