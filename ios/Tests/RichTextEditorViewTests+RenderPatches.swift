@@ -490,12 +490,11 @@ extension RichTextEditorViewTests {
         let manager = EditorLayoutManager()
         let container = NSTextContainer(size: viewport)
         manager.addTextContainer(container)
-        first.addLayoutManager(manager)
+        manager.attach(to: first)
         manager.ensureLayout(for: container)
         let firstPaint = try renderGlyphBitmap(manager,
             glyphRange: NSRange(location: 0, length: manager.numberOfGlyphs), origin: .zero, size: viewport)
-        first.removeLayoutManager(manager)
-        second.addLayoutManager(manager)
+        manager.attach(to: second)
         XCTAssertTrue(manager.textStorage === second)
         manager.ensureLayout(for: container)
         let actual = try renderGlyphBitmap(manager,

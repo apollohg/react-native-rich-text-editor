@@ -107,7 +107,7 @@ extension NativePerformanceTests {
             let manager = EditorLayoutManager()
             manager.addTextContainer(container)
             let started = CACurrentMediaTime()
-            storage.addLayoutManager(manager)
+            manager.attach(to: storage)
             manager.ensureLayout(for: container)
             let seconds = CACurrentMediaTime() - started
             var lineCount = 0

@@ -294,10 +294,6 @@ extension EditorV2Adapter {
         return pool
     }
 
-    static func validSemanticRenderElements(_ values: [Any], tableIndex: EditorTableIndex? = nil) -> Bool {
-        validSemanticRenderBlocks([values], tableIndex: tableIndex)
-    }
-
     static func validSemanticRenderBlocks(_ blocks: [[Any]], tableIndex: EditorTableIndex? = nil) -> Bool {
         var referenced = Set<String>()
         return blocks.allSatisfy { values in

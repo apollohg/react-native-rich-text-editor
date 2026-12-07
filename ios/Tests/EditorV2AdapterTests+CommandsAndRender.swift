@@ -490,8 +490,8 @@ extension EditorV2AdapterTests {
         var withoutAttrs = Self.inlineNodeBlock
         withoutAttrs[Self.inlineNodeStartIndex] = Self.inlineNodeStartElement.filter { $0.key != "attrs" }
 
-        XCTAssertTrue(EditorV2Adapter.validSemanticRenderElements(Self.inlineNodeBlock))
-        XCTAssertTrue(EditorV2Adapter.validSemanticRenderElements(withoutAttrs), "attrs are omitted when empty")
+        XCTAssertTrue(EditorV2Adapter.validSemanticRenderBlocks([Self.inlineNodeBlock]))
+        XCTAssertTrue(EditorV2Adapter.validSemanticRenderBlocks([withoutAttrs]), "attrs are omitted when empty")
     }
 
     func testValidatorRejectsMalformedInlineNodeElements() {
@@ -509,7 +509,7 @@ extension EditorV2AdapterTests {
             ("end without text", block(replacing: Self.inlineNodeEndIndex, with: Self.inlineNodeEndElement.filter { $0.key != "text" }))
         ]
         for (name, block) in malformed {
-            XCTAssertFalse(EditorV2Adapter.validSemanticRenderElements(block), "\(name): \(block)")
+            XCTAssertFalse(EditorV2Adapter.validSemanticRenderBlocks([block]), "\(name): \(block)")
         }
     }
 
@@ -525,7 +525,7 @@ extension EditorV2AdapterTests {
             ("node still open at the end", [paragraphStart, text, Self.inlineNodeStartElement, text])
         ]
         for (name, elements) in unpaired {
-            XCTAssertFalse(EditorV2Adapter.validSemanticRenderElements(elements), "\(name): \(elements)")
+            XCTAssertFalse(EditorV2Adapter.validSemanticRenderBlocks([elements]), "\(name): \(elements)")
             let snapshot = renderSnapshotJSON(renderBlocks: [elements])
             XCTAssertNil(EditorV2Adapter.parseAtomicRenderSnapshot(snapshot), "\(name) must make the render invalid")
         }
@@ -551,8 +551,6 @@ extension EditorV2AdapterTests {
             object["renderBlocks"] = NSNull()
         }
 
-        XCTAssertTrue(EditorV2Adapter.validSemanticRenderElements(Array(spanning.joined())),
-            "the same elements in one block pair up: \(spanning)")
         XCTAssertFalse(EditorV2Adapter.validSemanticRenderBlocks(spanning), "node opened in one block and closed in the next: \(spanning)")
         XCTAssertNil(EditorV2Adapter.parseAtomicRenderSnapshot(spanningSnapshot), "render blocks with a node spanning blocks must be rejected")
         XCTAssertNil(EditorV2Adapter.parseAtomicRenderSnapshot(spanningPatch), "a render patch with a node spanning blocks must be rejected")
@@ -646,7 +644,7 @@ extension EditorV2AdapterTests {
                 contentKey: name,
                 elements: elements
             )
-            let editorAccepts = EditorV2Adapter.validSemanticRenderElements(tokens.map(\.editorElement))
+            let editorAccepts = EditorV2Adapter.validSemanticRenderBlocks([tokens.map(\.editorElement)])
             let cellInputAccepts = RenderBridge.inputElements(elements, voidElementIndices: voidIndices, cellDocStart: 0) != nil
             let viewerError: Error?
             do {

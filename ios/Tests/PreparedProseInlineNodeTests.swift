@@ -28,43 +28,6 @@ private final class InlineNodePressRecorder: NSObject, PreparedProseDrawingViewI
     }
 }
 
-enum EdgeAttributeReadCapture {
-    private typealias AttributeFunction = @convention(c) (NSAttributedString, Selector, NSString, Int, NSRangePointer?) -> AnyObject?
-    private typealias AttributeBlock = @convention(block) (NSAttributedString, NSString, Int, NSRangePointer?) -> AnyObject?
-    private typealias LongestAttributeFunction = @convention(c) (NSAttributedString, Selector, NSString, Int, NSRangePointer?, NSRange) -> AnyObject?
-    private typealias LongestAttributeBlock = @convention(block) (NSAttributedString, NSString, Int, NSRangePointer?, NSRange) -> AnyObject?
-    private static let selector = #selector(NSAttributedString.attribute(_:at:effectiveRange:))
-    private static let longestSelector = #selector(NSAttributedString.attribute(_:at:longestEffectiveRange:in:))
-
-    static func count(on textClass: AnyClass, _ body: () throws -> Void) throws -> Int {
-        let method = try XCTUnwrap(class_getInstanceMethod(textClass, selector), "\(textClass) answers attribute reads")
-        let longestMethod = try XCTUnwrap(class_getInstanceMethod(textClass, longestSelector), "\(textClass) answers longest-range attribute reads")
-        let original = method_getImplementation(method)
-        let longestOriginal = method_getImplementation(longestMethod)
-        let originalFunction = unsafeBitCast(original, to: AttributeFunction.self)
-        let longestOriginalFunction = unsafeBitCast(longestOriginal, to: LongestAttributeFunction.self)
-        let typeEncoding = method_getTypeEncoding(method)
-        let longestTypeEncoding = method_getTypeEncoding(longestMethod)
-        var reads = 0
-        let recording: AttributeBlock = { text, key, index, range in
-            if key as String == editorInlineNodeEdgeAttribute.rawValue { reads += 1 }
-            return originalFunction(text, selector, key, index, range)
-        }
-        let longestRecording: LongestAttributeBlock = { text, key, index, range, limit in
-            if key as String == editorInlineNodeEdgeAttribute.rawValue { reads += 1 }
-            return longestOriginalFunction(text, longestSelector, key, index, range, limit)
-        }
-        class_replaceMethod(textClass, selector, imp_implementationWithBlock(recording), typeEncoding)
-        class_replaceMethod(textClass, longestSelector, imp_implementationWithBlock(longestRecording), longestTypeEncoding)
-        defer {
-            class_replaceMethod(textClass, selector, original, typeEncoding)
-            class_replaceMethod(textClass, longestSelector, longestOriginal, longestTypeEncoding)
-        }
-        try body()
-        return reads
-    }
-}
-
 final class PreparedProseInlineNodeTests: XCTestCase {
     private static let tagNodeType = "tag"
     private static let tagID = 7
