@@ -29,6 +29,12 @@ impl Schema {
         })
     }
 
+    pub(crate) fn inline_content_node_types(&self) -> impl Iterator<Item = &str> {
+        self.nodes
+            .values()
+            .filter_map(|spec| spec.is_inline_content_node().then_some(spec.name.as_str()))
+    }
+
     /// Look up a mark spec by name.
     pub fn mark(&self, name: &str) -> Option<&MarkSpec> {
         self.marks.get(name)
@@ -100,6 +106,11 @@ impl Schema {
         self.node(node_type)
             .map(|spec| matches!(spec.role, NodeRole::List { ordered: true }))
             .unwrap_or(false)
+    }
+
+    pub fn is_inline_content_node(&self, node_type: &str) -> bool {
+        self.node(node_type)
+            .is_some_and(NodeSpec::is_inline_content_node)
     }
 
     /// Resolve the item node type a list of `list_type` should wrap content in.

@@ -6,9 +6,13 @@ import UIKit
 /// sentence auto-capitalization, working naturally inside list items.
 final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     private static let emptyLineUsedWidth: CGFloat = 1
+    static let inlineNodeSelectionTintAlpha: CGFloat = 0.2
     private weak var cachedStyledBoxStorage: NSTextStorage?
     private var cachedStyledBoxDrawGroups: [StyledBoxDrawGroup]?
     private var styledBoxEditGeneration: UInt64 = 0
+    private(set) var holdsInlineNodeEdges = false
+    private var inlineNodeSelectionHighlight: (range: NSRange, color: UIColor)?
+    private var inlineNodeParagraphLines: [NSRange: CTLine] = [:]
 
     override func processEditing(
         for textStorage: NSTextStorage,
@@ -20,8 +24,70 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         styledBoxEditGeneration &+= 1
         cachedStyledBoxStorage = nil
         cachedStyledBoxDrawGroups = nil
+        if !inlineNodeParagraphLines.isEmpty { inlineNodeParagraphLines.removeAll() }
+        let holdsEdgesBeforeEdit = holdsInlineNodeEdges
+        if holdsEdgesBeforeEdit {
+            removeInlineNodeEdgeLineLimits(editedIn: textStorage, range: newCharRange, changeInLength: delta)
+        }
+        if editMask.contains(.editedCharacters) {
+            let replacesWholeStorage = newCharRange.location == 0 && newCharRange.length == textStorage.length
+            if replacesWholeStorage || !holdsEdgesBeforeEdit {
+                holdsInlineNodeEdges = EditorInlineNodeEdgeTypesetting.containsEdge(textStorage, in: newCharRange)
+            }
+        }
         super.processEditing(for: textStorage, edited: editMask, range: newCharRange,
             changeInLength: delta, invalidatedRange: invalidatedCharRange)
+    }
+
+    func attach(to storage: NSTextStorage) {
+        textStorage?.removeLayoutManager(self)
+        inlineNodeParagraphLines.removeAll()
+        textContainers.forEach { ($0 as? EditorInlineNodeEdgeTextContainer)?.removeLineWidthLimits() }
+        holdsInlineNodeEdges = EditorInlineNodeEdgeTypesetting.containsEdge(storage, in: NSRange(location: 0, length: storage.length))
+        storage.addLayoutManager(self)
+    }
+
+    func adoptInlineNodeEdges(stampedIn range: NSRange) {
+        guard !holdsInlineNodeEdges else { return }
+        holdsInlineNodeEdges = true
+        invalidateGlyphs(forCharacterRange: range, changeInLength: 0, actualCharacterRange: nil)
+        invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+    }
+
+    override func textContainerChangedGeometry(_ container: NSTextContainer) {
+        if holdsInlineNodeEdges {
+            (container as? EditorInlineNodeEdgeTextContainer)?.removeLineWidthLimits()
+        }
+        super.textContainerChangedGeometry(container)
+    }
+
+    override func ensureLayout(for container: NSTextContainer) {
+        super.ensureLayout(for: container)
+        let reattached = reattachInlineNodeEdges(
+            in: characterRange(forGlyphRange: glyphRange(for: container), actualGlyphRange: nil)
+        )
+        if reattached { super.ensureLayout(for: container) }
+    }
+
+    override func ensureLayout(forCharacterRange charRange: NSRange) {
+        super.ensureLayout(forCharacterRange: charRange)
+        if reattachInlineNodeEdges(in: charRange) { super.ensureLayout(forCharacterRange: charRange) }
+    }
+
+    override func ensureLayout(forBoundingRect bounds: CGRect, in container: NSTextContainer) {
+        super.ensureLayout(forBoundingRect: bounds, in: container)
+        let reattached = reattachInlineNodeEdges(
+            in: characterRange(
+                forGlyphRange: glyphRange(forBoundingRectWithoutAdditionalLayout: bounds, in: container),
+                actualGlyphRange: nil
+            )
+        )
+        if reattached { super.ensureLayout(forBoundingRect: bounds, in: container) }
+    }
+
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        reattachInlineNodeEdges(in: characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil))
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
     }
 
     override init() {
@@ -39,10 +105,20 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         // Other attributes can split a chip into runs; reserve its width only once.
         var properties = Array(UnsafeBufferPointer(start: props, count: glyphRange.length))
         var changed = false
+        let detectsInlineNodeEdges = holdsInlineNodeEdges
+        let wholeText = NSRange(location: 0, length: storage.length)
         for index in 0..<glyphRange.length {
-            guard storage.attribute(editorMentionBoxAttribute, at: characterIndexes[index], effectiveRange: nil) is EditorMentionRenderedBox else { continue }
+            let key: NSAttributedString.Key
+            if storage.attribute(editorMentionBoxAttribute, at: characterIndexes[index], effectiveRange: nil) is EditorMentionRenderedBox {
+                key = editorMentionBoxAttribute
+            } else if detectsInlineNodeEdges,
+                      storage.attribute(editorInlineNodeEdgeAttribute, at: characterIndexes[index], effectiveRange: nil) is EditorInlineNodeEdge {
+                key = editorInlineNodeEdgeAttribute
+            } else {
+                continue
+            }
             var range = NSRange()
-            guard storage.attribute(editorMentionBoxAttribute, at: characterIndexes[index], longestEffectiveRange: &range, in: NSRange(location: 0, length: storage.length)) is EditorMentionRenderedBox else { continue }
+            storage.attribute(key, at: characterIndexes[index], longestEffectiveRange: &range, in: wholeText)
             properties[index] = characterIndexes[index] == range.location && (index == 0 || characterIndexes[index - 1] != range.location) ? .controlCharacter : .null
             changed = true
         }
@@ -52,26 +128,43 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldUse action: NSLayoutManager.ControlCharacterAction, forControlCharacterAt charIndex: Int) -> NSLayoutManager.ControlCharacterAction {
-        textStorage?.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) is EditorMentionRenderedBox ? .whitespace : action
+        guard let storage = textStorage,
+              storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) is EditorMentionRenderedBox
+                || holdsInlineNodeEdges && inlineNodeEdge(at: charIndex, in: storage) != nil
+        else { return action }
+        return .whitespace
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, boundingBoxForControlGlyphAt glyphIndex: Int, for textContainer: NSTextContainer, proposedLineFragment proposedRect: CGRect, glyphPosition: CGPoint, characterIndex charIndex: Int) -> CGRect {
-        guard let chip = textStorage?.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorMentionRenderedBox else { return .zero }
-        return CGRect(origin: .zero, size: chip.size)
+        guard let storage = textStorage else { return .zero }
+        if let chip = storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorMentionRenderedBox {
+            return CGRect(origin: .zero, size: chip.size)
+        }
+        guard holdsInlineNodeEdges, let edge = inlineNodeEdge(at: charIndex, in: storage) else { return .zero }
+        return CGRect(origin: .zero, size: CGSize(width: inlineNodeEdgeWidth(edge, at: charIndex, in: storage), height: 0))
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt charIndex: Int) -> Bool {
-        guard let storage = textStorage, charIndex < storage.length,
-              storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) is EditorMentionRenderedBox
-        else { return true }
+        guard let storage = textStorage, charIndex < storage.length else { return true }
+        if holdsInlineNodeEdges {
+            if inlineNodeEdge(at: charIndex, in: storage)?.side == .end { return false }
+            if charIndex > 0, inlineNodeEdge(at: charIndex - 1, in: storage)?.side == .start { return false }
+        }
+        guard storage.attribute(editorMentionBoxAttribute, at: charIndex, effectiveRange: nil) is EditorMentionRenderedBox else { return true }
         var range = NSRange()
         guard storage.attribute(editorMentionBoxAttribute, at: charIndex, longestEffectiveRange: &range, in: NSRange(location: 0, length: storage.length)) is EditorMentionRenderedBox else { return true }
         return charIndex == range.location
     }
 
+    private func inlineNodeEdge(at charIndex: Int, in storage: NSTextStorage) -> EditorInlineNodeEdge? {
+        storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeEdge
+    }
+
     func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<CGRect>, lineFragmentUsedRect: UnsafeMutablePointer<CGRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
         guard let storage = textStorage, storage.length > 0 else { return false }
         let characters = characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+        let laysOutInlineNodeEdges = holdsInlineNodeEdges
+        if laysOutInlineNodeEdges { markLineSeparatedFromInlineNodeEdge(characters, in: textContainer) }
         let repairsEmptyLine = lineFragmentUsedRect.pointee.isEmpty
             && (storage.string as NSString).substring(with: characters).trimmingCharacters(in: .newlines)
                 == String(EditorTextView.emptyBlockPlaceholderScalar)
@@ -92,6 +185,11 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
         var ascent = baselineOffset.pointee + (height - lineFragmentUsedRect.pointee.height) / 2
         var descent = height - ascent
+        if laysOutInlineNodeEdges {
+            let growth = EditorInlineNodeBoxSlicing.lineGrowth(in: characters, of: storage)
+            ascent += growth.above
+            descent += growth.below
+        }
         storage.enumerateAttribute(editorMentionBoxAttribute, in: characters, options: [.longestEffectiveRangeNotRequired]) { value, _, _ in
             guard let chip = value as? EditorMentionRenderedBox else { return }
             ascent = max(ascent, chip.baselineOffset)
@@ -198,6 +296,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             glyphsToShow: glyphsToShow,
             origin: origin
         )
+        drawInlineNodeBoxes(in: textStorage, glyphsToShow: glyphsToShow, origin: origin)
         super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
 
         let characterRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
@@ -281,6 +380,107 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             box.label?.draw(at: CGPoint(x: rect.minX + box.padding.left,
                 y: rect.minY + box.padding.top + (rect.height - box.padding.top - box.padding.bottom - labelHeight) / 2))
         }
+    }
+
+    func inlineNodeEdgeWidth(_ edge: EditorInlineNodeEdge, at charIndex: Int, in storage: NSTextStorage) -> CGFloat {
+        guard let node = storage.attribute(editorInlineNodeBoxAttribute, at: charIndex, effectiveRange: nil) as? EditorInlineNodeRenderedBox,
+              node.hasUnevenEdges
+        else { return edge.width }
+        var edgeRange = NSRange()
+        storage.attribute(editorInlineNodeEdgeAttribute, at: charIndex, longestEffectiveRange: &edgeRange, in: NSRange(location: 0, length: storage.length))
+        return EditorInlineNodeEdgeTypesetting.resolvedWidth(edge.side, of: node, edgeRange: edgeRange, in: storage) { paragraph in
+            let line = inlineNodeParagraphLines[paragraph] ?? CTLineCreateWithAttributedString(storage.attributedSubstring(from: paragraph))
+            inlineNodeParagraphLines[paragraph] = line
+            return line
+        }
+    }
+
+    func inlineNodeBoxPieces(forCharacterRange characters: NSRange) -> [EditorInlineNodeBoxPiece] {
+        guard let storage = textStorage, let container = textContainers.first,
+              characters.length > 0, NSMaxRange(characters) <= storage.length,
+              let node = storage.attribute(editorInlineNodeBoxAttribute, at: characters.location, effectiveRange: nil) as? EditorInlineNodeRenderedBox
+        else { return [] }
+        let glyphs = glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
+        var lines: [(fragment: CGRect, glyphs: NSRange)] = []
+        enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, lineGlyphs, _ in
+            lines.append((fragment, NSIntersectionRange(lineGlyphs, glyphs)))
+        }
+        guard !lines.isEmpty else { return [] }
+        let isRightToLeft = isRightToLeftGlyph(at: glyphs.location)
+        let lineRects = lines.enumerated().compactMap { index, line -> (rect: CGRect, isRightToLeft: Bool)? in
+            let lineCharacters = characterRange(forGlyphRange: line.glyphs, actualGlyphRange: nil)
+            let boxed = index == lines.count - 1 ? lineCharacters : EditorInlineNodeBoxSlicing.trimmingTrailingWhitespace(of: lineCharacters, in: storage)
+            var bounds = CGRect.null
+            enumerateEnclosingRects(
+                forGlyphRange: glyphRange(forCharacterRange: boxed, actualCharacterRange: nil),
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                in: container
+            ) { rect, _ in bounds = bounds.union(rect) }
+            guard !bounds.isNull else { return nil }
+            let baseline = line.fragment.minY + location(forGlyphAt: line.glyphs.location).y
+            let extent = EditorInlineNodeBoxSlicing.fontExtent(of: boxed, in: storage)
+            let rect = CGRect(x: bounds.minX, y: baseline - extent.ascender, width: bounds.width, height: extent.ascender - extent.descender)
+            return (rect, isRightToLeft)
+        }
+        return EditorInlineNodeBoxSlicing.pieces(lineRects: lineRects, box: node.box)
+    }
+
+    func highlightInlineNodeSelection(_ selection: @autoclosure () -> NSRange?, tintColor: @autoclosure () -> UIColor) {
+        guard holdsInlineNodeEdges, let storage = textStorage else {
+            inlineNodeSelectionHighlight = nil
+            return
+        }
+        let previous = inlineNodeSelectionHighlight
+        let tint = tintColor()
+        let color = tint.withAlphaComponent(tint.cgColor.alpha * Self.inlineNodeSelectionTintAlpha)
+        inlineNodeSelectionHighlight = selection().flatMap { $0.length > 0 ? ($0, color) : nil }
+        guard previous?.range != inlineNodeSelectionHighlight?.range || previous?.color != inlineNodeSelectionHighlight?.color else { return }
+        for range in [previous?.range, inlineNodeSelectionHighlight?.range].compactMap({ $0 }) {
+            let selected = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
+            guard selected.length > 0 else { continue }
+            storage.enumerateAttribute(editorInlineNodeBoxAttribute, in: selected, options: [.longestEffectiveRangeNotRequired]) { value, run, _ in
+                if value != nil { self.invalidateDisplay(forCharacterRange: run) }
+            }
+        }
+    }
+
+    private func drawInlineNodeBoxes(in storage: NSTextStorage, glyphsToShow: NSRange, origin: CGPoint) {
+        guard holdsInlineNodeEdges, let context = UIGraphicsGetCurrentContext() else { return }
+        let visible = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        let wholeText = NSRange(location: 0, length: storage.length)
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: origin.x, y: origin.y)
+        storage.enumerateAttribute(editorInlineNodeBoxAttribute, in: visible) { value, run, _ in
+            guard let node = value as? EditorInlineNodeRenderedBox else { return }
+            var nodeRange = NSRange()
+            storage.attribute(editorInlineNodeBoxAttribute, at: run.location, longestEffectiveRange: &nodeRange, in: wholeText)
+            let pieces = self.inlineNodeBoxPieces(forCharacterRange: nodeRange)
+            for piece in pieces { node.box.drawSliced(piece, in: context) }
+            guard let highlight = self.inlineNodeSelectionHighlight,
+                  NSIntersectionRange(highlight.range, nodeRange) == nodeRange
+            else { return }
+            let tintAlpha = Self.selectionTintAlpha(
+                overHighlightAlpha: highlight.color.cgColor.alpha,
+                boxAlpha: node.box.color(EditorInlineNodeRenderedBox.backgroundColorKey)?.cgColor.alpha ?? 0
+            )
+            guard tintAlpha > 0 else { return }
+            for piece in pieces { context.addPath(node.box.sliced(for: piece).path(in: piece.rect).cgPath) }
+            context.setFillColor(highlight.color.withAlphaComponent(tintAlpha).cgColor)
+            context.fillPath()
+        }
+    }
+
+    private static func selectionTintAlpha(overHighlightAlpha highlight: CGFloat, boxAlpha box: CGFloat) -> CGFloat {
+        let uncoveredHighlight = 1 - highlight * (1 - box)
+        guard uncoveredHighlight > 0 else { return 0 }
+        return highlight * box / uncoveredHighlight
+    }
+
+    private func isRightToLeftGlyph(at glyphIndex: Int) -> Bool {
+        var level: UInt8 = 0
+        getGlyphs(in: NSRange(location: glyphIndex, length: 1), glyphs: nil, properties: nil, characterIndexes: nil, bidiLevels: &level)
+        return !level.isMultiple(of: 2)
     }
 
     private struct StyledBoxDrawGroup {

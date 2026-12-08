@@ -440,3 +440,113 @@ fn first_xml_text<T: ReadTxn>(
     }
     fragment.children(txn).find_map(|child| visit(child, txn))
 }
+
+const INLINE_WIDGET_AFTER_TEXT_POSITION: u32 = 3;
+const INLINE_WIDGET_AFTER_TEXT_PATH: [u32; 2] = [0, 1];
+const SEALED_PATCH_REQUEST_ID: u64 = 124;
+const WIDGET_META: &str = "meta";
+const WIDGET_META_VALUE: &str = "patched";
+const TEXT_BEFORE_WIDGET: &str = "ab";
+
+fn inline_widget_after_text_source() -> Value {
+    json!({
+        "type": "doc",
+        "content": [{
+            "type": "paragraph",
+            "content": [
+                { "type": "text", "text": TEXT_BEFORE_WIDGET },
+                { "type": "inlineWidget", "attrs": { "id": "w" } }
+            ]
+        }]
+    })
+}
+
+fn patched_inline_widget_attrs(document: &Document) -> HashMap<String, Value> {
+    let mut attrs = document
+        .node_at(&INLINE_WIDGET_AFTER_TEXT_PATH)
+        .expect("the widget follows the text")
+        .attrs()
+        .clone();
+    attrs.insert(WIDGET_META.into(), Value::String(WIDGET_META_VALUE.into()));
+    attrs
+}
+
+#[test]
+fn a_sealed_attribute_patch_reaches_an_inline_node_after_text_and_matches_the_model() {
+    let source = inline_widget_after_text_source();
+    let schema = attribute_schema();
+    let document = from_prosemirror_json(&source, &schema, UnknownTypeMode::Preserve).unwrap();
+    let attrs = patched_inline_widget_attrs(&document);
+    let batch = crate::yrs_engine::structural_edit_batch_for_test(
+        SEALED_PATCH_REQUEST_ID,
+        &document,
+        &schema,
+        &[crate::command_planner::SemanticOperation::UpdateNodeAttrs {
+            pos: INLINE_WIDGET_AFTER_TEXT_POSITION,
+            attrs: attrs.clone(),
+        }],
+        &crate::selection::Selection::cursor(INLINE_WIDGET_AFTER_TEXT_POSITION),
+    )
+    .unwrap()
+    .expect("a patch on a node after text seals when its parent has no pending edit");
+    assert_eq!(
+        batch.edits(),
+        [crate::yrs_engine::StructuralEdit::PatchAttributes {
+            path: INLINE_WIDGET_AFTER_TEXT_PATH.to_vec(),
+            attrs,
+        }]
+    );
+
+    let (doc, schema, limits, compiled) =
+        compile_operations_with_schema(&source, vec![TypedOperation::EditStructure(batch)], schema);
+    let expected = to_prosemirror_json(&compiled.preview, &schema);
+    {
+        let mut txn = doc.transact_mut();
+        preflight_mutation_plan(SEALED_PATCH_REQUEST_ID, &compiled.mutation_plan, &txn).unwrap();
+        execute_mutation_plan(compiled.mutation_plan, &mut txn);
+    }
+    let txn = doc.transact();
+    let fragment = txn.get_xml_fragment("prosemirror").unwrap();
+    let actual = YrsDocumentCodec::new(&schema, &limits)
+        .read_json(&fragment, &txn)
+        .unwrap();
+    assert_eq!(actual, expected, "Yrs storage matches the model preview");
+    let paragraph = &actual["content"][0]["content"];
+    assert_eq!(paragraph[0]["text"], TEXT_BEFORE_WIDGET, "{actual}");
+    assert_eq!(
+        paragraph[1]["attrs"][WIDGET_META], WIDGET_META_VALUE,
+        "{actual}"
+    );
+}
+
+#[test]
+fn a_patch_on_a_node_after_text_does_not_seal_once_its_parent_has_a_pending_edit() {
+    const TYPED_TEXT: &str = "z";
+    const TEXT_START: u32 = 1;
+    let source = inline_widget_after_text_source();
+    let schema = attribute_schema();
+    let document = from_prosemirror_json(&source, &schema, UnknownTypeMode::Preserve).unwrap();
+    let attrs = patched_inline_widget_attrs(&document);
+    let batch = crate::yrs_engine::structural_edit_batch_for_test(
+        SEALED_PATCH_REQUEST_ID,
+        &document,
+        &schema,
+        &[
+            crate::command_planner::SemanticOperation::InsertText {
+                pos: TEXT_START,
+                text: TYPED_TEXT.into(),
+                marks: vec![],
+            },
+            crate::command_planner::SemanticOperation::UpdateNodeAttrs {
+                pos: INLINE_WIDGET_AFTER_TEXT_POSITION + TYPED_TEXT.chars().count() as u32,
+                attrs,
+            },
+        ],
+        &crate::selection::Selection::cursor(TEXT_START),
+    )
+    .unwrap();
+    assert!(
+        batch.is_none(),
+        "child indices after a pending text edit are not base indices: {batch:?}"
+    );
+}

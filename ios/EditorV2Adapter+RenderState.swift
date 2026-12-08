@@ -103,7 +103,7 @@ extension EditorV2Adapter {
         guard let candidate else { return nil }
         let rootKeys = Set(candidate.joined().compactMap(RenderBridge.rootTableID(of:)))
         guard (canReuseRetainedSemanticAdmission && rootKeys.isEmpty)
-            || Self.validSemanticRenderElements(candidate.joined().map { $0 as Any }, tableIndex: nextIndex)
+            || Self.validSemanticRenderBlocks(candidate, tableIndex: nextIndex)
         else { return nil }
         guard rootKeys == Set(nextIndex.rootExtents.keys) else { return nil }
         if let selection = snapshot.renderObject["selection"] as? [String: Any], selection["type"] as? String == "cell",

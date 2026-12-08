@@ -16,8 +16,8 @@ pub(crate) use lowering::{
     assert_lookup_and_branch_index_parity_for_test, force_eager_mutation_lowering_for_test,
     lookup_payload_legacy_parity_for_test, reset_import_lookup_event_count_for_test,
     reset_materialized_yrs_text_count_for_test, set_lookup_seed_hydration_failpoint_for_test,
-    take_import_lookup_event_count_for_test, take_materialized_yrs_text_count_for_test,
-    LookupSeedHydrationFailpoint,
+    take_import_lookup_event_count_for_test, take_localized_inline_content_node_lookups_for_test,
+    take_materialized_yrs_text_count_for_test, LookupSeedHydrationFailpoint,
 };
 pub(crate) use plan::{
     crdt_clock_scan_reservation, crdt_envelope, deleting_plan_undo_units,

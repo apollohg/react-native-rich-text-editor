@@ -1,4 +1,9 @@
 use super::{viewer_compile, FfiViewerCompileRequest, FfiViewerElement, FfiViewerSourceKind};
+use crate::test_support::inline_node_schema::{
+    inline_tag_node_spec_json, inline_tag_schema_json, tag_doc_json, INLINE_TAG_NODE,
+    TAG_DOC_NODE_POSITION, TAG_DOC_NODE_TEXT, TAG_DOC_TAG_ID, TAG_DOC_TEXT_AFTER_NODE,
+    TAG_DOC_TEXT_BEFORE_NODE, TAG_ID_ATTR,
+};
 
 fn local_config() -> String {
     serde_json::json!({
@@ -1010,5 +1015,135 @@ fn compiled_viewer_exposes_custom_text_block_roles_for_empty_leaves() {
         document.text_block_names(),
         vec!["body", "customTitle"],
         "only schema-declared text blocks identify empty leaves"
+    );
+}
+
+fn inline_tag_table_config() -> String {
+    let mut config: serde_json::Value = serde_json::from_str(&table_config()).unwrap();
+    config["schema"]["nodes"]
+        .as_array_mut()
+        .expect("the table schema declares its nodes")
+        .push(inline_tag_node_spec_json());
+    config.to_string()
+}
+
+fn tag_doc_with_id(id: u64) -> serde_json::Value {
+    let mut document = tag_doc_json();
+    for node in document["content"][0]["content"]
+        .as_array_mut()
+        .expect("the tag document paragraph has content")
+    {
+        if node["type"] == INLINE_TAG_NODE {
+            node["attrs"][TAG_ID_ATTR] = serde_json::json!(id);
+        }
+    }
+    document
+}
+
+fn compile_tag_doc(document: serde_json::Value) -> std::sync::Arc<super::ViewerCompiledDocument> {
+    let config = serde_json::json!({
+        "schema": inline_tag_schema_json(),
+        "initialization": {"type": "localEmpty"}
+    });
+    let result = compile_json_with(document, config.to_string(), true);
+    assert!(result.error.is_none(), "{:#?}", result.error);
+    result.value.expect("the tag document compiles")
+}
+
+fn tag_doc_inline_node_elements(doc_pos: u32) -> Vec<FfiViewerElement> {
+    vec![
+        FfiViewerElement::InlineNodeStart {
+            node_type: INLINE_TAG_NODE.to_owned(),
+            doc_pos,
+            attrs_json: serde_json::json!({ TAG_ID_ATTR: TAG_DOC_TAG_ID }).to_string(),
+            text: crate::render::INLINE_NODE_START_EDGE.to_owned(),
+        },
+        FfiViewerElement::TextRun {
+            text: TAG_DOC_NODE_TEXT.to_owned(),
+            marks: Vec::new(),
+        },
+        FfiViewerElement::InlineNodeEnd {
+            text: crate::render::INLINE_NODE_END_EDGE.to_owned(),
+        },
+    ]
+}
+
+fn inline_node_elements(elements: &[FfiViewerElement]) -> &[FfiViewerElement] {
+    let start = elements
+        .iter()
+        .position(|element| matches!(element, FfiViewerElement::InlineNodeStart { .. }))
+        .unwrap_or_else(|| panic!("no inline node start in {elements:#?}"));
+    let end = elements
+        .iter()
+        .position(|element| matches!(element, FfiViewerElement::InlineNodeEnd { .. }))
+        .unwrap_or_else(|| panic!("no inline node end in {elements:#?}"));
+    &elements[start..=end]
+}
+
+#[test]
+fn viewer_compiles_inline_node_elements() {
+    let compiled = compile_tag_doc(tag_doc_json());
+    let elements = compiled.elements();
+    assert_eq!(
+        inline_node_elements(&elements),
+        tag_doc_inline_node_elements(TAG_DOC_NODE_POSITION),
+        "{elements:#?}"
+    );
+    let texts = elements
+        .iter()
+        .filter_map(|element| match element {
+            FfiViewerElement::TextRun { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        texts,
+        [
+            TAG_DOC_TEXT_BEFORE_NODE,
+            TAG_DOC_NODE_TEXT,
+            TAG_DOC_TEXT_AFTER_NODE
+        ],
+        "the node edges are not text runs: {elements:#?}"
+    );
+}
+
+#[test]
+fn viewer_semantic_key_differs_when_only_node_attrs_differ() {
+    let original = compile_tag_doc(tag_doc_with_id(TAG_DOC_TAG_ID));
+    let same = compile_tag_doc(tag_doc_with_id(TAG_DOC_TAG_ID));
+    let changed = compile_tag_doc(tag_doc_with_id(TAG_DOC_TAG_ID + 1));
+    assert_eq!(original.semantic_key(), same.semantic_key());
+    assert_ne!(
+        original.semantic_key(),
+        changed.semantic_key(),
+        "original {:#?}\nchanged {:#?}",
+        original.elements(),
+        changed.elements()
+    );
+}
+
+#[test]
+fn viewer_table_cell_keeps_inline_node_elements() {
+    const CELL_OPEN_TOKEN: u32 = 1;
+    let paragraph = tag_doc_json()["content"][0].take();
+    let document = serde_json::json!({
+        "type": "doc",
+        "content": [{
+            "type": "table",
+            "content": [{
+                "type": "table_row",
+                "content": [{"type": "table_cell", "content": [paragraph]}]
+            }]
+        }]
+    });
+    let result = compile_json_with(document, inline_tag_table_config(), true);
+    assert!(result.error.is_none(), "{:#?}", result.error);
+    let compiled = result.value.expect("the tagged table compiles");
+    let records = compiled.table_records();
+    let cell = &records[0].cells[0];
+    assert_eq!(
+        inline_node_elements(&cell.elements),
+        tag_doc_inline_node_elements(cell.source_pos + CELL_OPEN_TOKEN + TAG_DOC_NODE_POSITION),
+        "{cell:#?}"
     );
 }

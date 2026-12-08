@@ -58,6 +58,15 @@ internal sealed interface ViewerInline {
         val attrsJson: String,
         val label: String
     ) : ViewerInline
+
+    data class InlineNodeStart(
+        val nodeType: String,
+        val docPos: Long,
+        val attrsJson: String,
+        val edge: String
+    ) : ViewerInline
+
+    data class InlineNodeEnd(val edge: String) : ViewerInline
 }
 
 internal data class ViewerContainerAncestor(
@@ -469,7 +478,9 @@ private fun lowerElements(
         }
     }
 
+    var inlineNodeOpen = false
     elements.forEach { element ->
+        if (inlineNodeOpen && !element.mayAppearInsideInlineNode) throw unpairedInlineNodeError()
         when (element) {
             is FfiViewerElement.Table -> {
                 val record = frameIndex?.record(element.tableId)
@@ -533,6 +544,24 @@ private fun lowerElements(
                 ViewerInline.Text(element.text, element.marks)
             )
 
+            is FfiViewerElement.InlineNodeStart -> {
+                inlineNodeOpen = true
+                stack.lastOrNull()?.inlines?.add(
+                    ViewerInline.InlineNodeStart(
+                        element.nodeType,
+                        u32(element.docPos),
+                        element.attrsJson,
+                        element.text
+                    )
+                )
+            }
+
+            is FfiViewerElement.InlineNodeEnd -> {
+                if (!inlineNodeOpen) throw unpairedInlineNodeError()
+                inlineNodeOpen = false
+                stack.lastOrNull()?.inlines?.add(ViewerInline.InlineNodeEnd(element.text))
+            }
+
             is FfiViewerElement.InlineAtom -> stack.lastOrNull()?.inlines?.add(
                 ViewerInline.Atom(
                     element.nodeType,
@@ -578,6 +607,7 @@ private fun lowerElements(
             }
         }
     }
+    if (inlineNodeOpen) throw unpairedInlineNodeError()
     descendantLeavesByListItem.forEach { (identity, descendantLeaves) ->
         val leaves =
             directLeavesByListItem[identity]?.takeIf { it.isNotEmpty() } ?: descendantLeaves
@@ -644,6 +674,25 @@ private fun lowerElements(
     return fallback
 }
 
+private val FfiViewerElement.mayAppearInsideInlineNode: Boolean
+    get() = when (this) {
+        is FfiViewerElement.TextRun, is FfiViewerElement.InlineNodeEnd -> true
+
+        is FfiViewerElement.InlineAtom -> com.apollohg.editor.inlineNodeMayHoldInlineAtom(nodeType)
+
+        is FfiViewerElement.Table,
+        is FfiViewerElement.BlockStart,
+        is FfiViewerElement.BlockAtom,
+        is FfiViewerElement.InlineNodeStart,
+        FfiViewerElement.BlockEnd -> false
+    }
+
+private fun unpairedInlineNodeError() = ProseViewerError.compiler(
+    VIEWER_ERROR_DOMAIN,
+    UNPAIRED_INLINE_NODE_CODE,
+    UNPAIRED_INLINE_NODE_MESSAGE
+)
+
 internal fun ViewerDocument.cellSupportsBackgroundPreparation(
     cell: TableSurfaceCell,
     tableId: String
@@ -659,7 +708,9 @@ internal fun ViewerDocument.cellSupportsBackgroundPreparation(
 
             FfiViewerElement.BlockEnd -> if (depth == 0) plain = false else depth--
 
-            is FfiViewerElement.TextRun -> if (depth == 0) plain = false
+            is FfiViewerElement.TextRun,
+            is FfiViewerElement.InlineNodeStart,
+            is FfiViewerElement.InlineNodeEnd -> if (depth == 0) plain = false
 
             is FfiViewerElement.InlineAtom,
             is FfiViewerElement.BlockAtom,
@@ -677,6 +728,10 @@ internal fun ViewerDocument.cellSupportsBackgroundPreparation(
 }
 
 internal const val INVALID_CELL_SOURCE_INDEX = -1
+private const val VIEWER_ERROR_DOMAIN = "viewer"
+private const val UNPAIRED_INLINE_NODE_CODE = "UNPAIRED_INLINE_NODE"
+private const val UNPAIRED_INLINE_NODE_MESSAGE =
+    "The compiler returned unpaired inline content node elements."
 private const val CELL_CONTENT_HASH_LENGTH = 64
 
 private fun cellSemanticKey(parent: String, tableId: String, cell: TableSurfaceCell): String =
@@ -786,7 +841,12 @@ internal fun ViewerDocument.cellDocument(cell: TableSurfaceCell, tableId: String
                 requireNotNull(frameIndex.absoluteDocPos(tableId, cell.sourceIndex, relative))
             when (element) {
                 is FfiViewerElement.InlineAtom -> element.copy(docPos = absolute(element.docPos))
+
                 is FfiViewerElement.BlockAtom -> element.copy(docPos = absolute(element.docPos))
+
+                is FfiViewerElement.InlineNodeStart ->
+                    element.copy(docPos = absolute(element.docPos))
+
                 else -> element
             }
         }

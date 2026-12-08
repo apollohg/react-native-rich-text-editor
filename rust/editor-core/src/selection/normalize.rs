@@ -1,5 +1,5 @@
 use crate::model::Document;
-use crate::position::PositionMap;
+use crate::position::{InlineNodeExit, PositionMap};
 
 use super::Selection;
 
@@ -15,8 +15,9 @@ pub fn normalize_selection(
 ) -> Selection {
     match selection {
         Selection::Text { anchor, head } => {
-            let norm_anchor = pos_map.normalize_cursor_pos(anchor, doc);
-            let norm_head = pos_map.normalize_cursor_pos(head, doc);
+            let (anchor_exit, head_exit) = InlineNodeExit::for_endpoints(anchor, head);
+            let norm_anchor = pos_map.normalize_cursor_pos(anchor, doc, anchor_exit);
+            let norm_head = pos_map.normalize_cursor_pos(head, doc, head_exit);
             Selection::Text {
                 anchor: norm_anchor,
                 head: norm_head,

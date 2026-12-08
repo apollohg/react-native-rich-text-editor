@@ -12,10 +12,16 @@ private data class RetainedVoidMetadata(
     val atom: AtomBlockSpan?
 )
 
+private data class RetainedInlineNodeMetadata(
+    val span: EditorInlineNodeSpan,
+    val documentPosition: Long
+)
+
 private data class RetainedBlockMetadata(
     val annotations: List<Annotation>,
     val childIndex: Int,
-    val voidNodes: List<RetainedVoidMetadata>
+    val voidNodes: List<RetainedVoidMetadata>,
+    val inlineNodes: List<RetainedInlineNodeMetadata>
 )
 
 private fun EditorEditText.renderBlockVisuallyEquals(
@@ -131,7 +137,9 @@ private fun EditorEditText.retainedBlockMetadata(
                 content.getSpanEnd(it) <= replaceRange.endExclusive
         }?.takeIf { it.isNotEmpty() } ?: return null
         val childIndex = if (oldIndex >= oldEnd) oldIndex + delta else oldIndex
-        val atomNodes = updated.blocks.getOrNull(childIndex)?.atomNodes ?: return null
+        val updatedBlock = updated.blocks.getOrNull(childIndex) ?: return null
+        val atomNodes = updatedBlock.atomNodes ?: return null
+        val inlineNodePositions = updatedBlock.inlineNodePositions ?: return null
         val start = childAnnotations.minOf(content::getSpanStart)
         val end = childAnnotations.maxOf(content::getSpanEnd)
         if (start < 0 || end < start) return null
@@ -145,7 +153,16 @@ private fun EditorEditText.retainedBlockMetadata(
         }
         val actual = positionsByChild[oldIndex].orEmpty()
         if (actual.size != expected.size) return null
-        if (childIndex == oldIndex && actual.isEmpty()) continue
+        val inlineNodes = if (inlineNodePositions.isEmpty()) {
+            emptyList()
+        } else {
+            val spans = content.getSpans(start, end, EditorInlineNodeSpan::class.java).filter {
+                content.getSpanStart(it) >= start && content.getSpanEnd(it) <= end
+            }.sortedBy(content::getSpanStart)
+            if (spans.size != inlineNodePositions.size) return null
+            spans.zip(inlineNodePositions, ::RetainedInlineNodeMetadata)
+        }
+        if (childIndex == oldIndex && actual.isEmpty() && inlineNodes.isEmpty()) continue
         val positions = actual.zip(expected).map { (annotation, node) ->
             val nodeStart = content.getSpanStart(annotation)
             val nodeEnd = content.getSpanEnd(annotation)
@@ -159,7 +176,7 @@ private fun EditorEditText.retainedBlockMetadata(
             if (atom != null && !atom.hasStableAtomId) return null
             RetainedVoidMetadata(annotation, node.second, atom)
         }
-        metadata.add(RetainedBlockMetadata(childAnnotations, childIndex, positions))
+        metadata.add(RetainedBlockMetadata(childAnnotations, childIndex, positions, inlineNodes))
     }
     return metadata
 }
@@ -168,9 +185,9 @@ private fun EditorEditText.refreshRetainedBlockMetadata(
     metadata: List<RetainedBlockMetadata>
 ): Boolean {
     if (metadata.any { block ->
-            (block.annotations + block.voidNodes.map { it.annotation }).any {
-                editableText.getSpanStart(it) < 0
-            }
+            block.annotations.any { editableText.getSpanStart(it) < 0 } ||
+                block.voidNodes.any { editableText.getSpanStart(it.annotation) < 0 } ||
+                block.inlineNodes.any { editableText.getSpanStart(it.span) < 0 }
         }
     ) {
         return false
@@ -212,6 +229,7 @@ private fun EditorEditText.refreshRetainedBlockMetadata(
                 }
                 node.atom?.docPos = node.documentPosition.toInt()
             }
+            for (node in block.inlineNodes) node.span.docPos = node.documentPosition
         }
     }
     return true

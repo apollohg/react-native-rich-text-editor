@@ -258,9 +258,9 @@ fn compute_inline_scalars(node: &Node, schema: &Schema) -> u32 {
             count += child.node_size(); // node_size for text = scalar count
         } else if child.is_void() {
             count += inline_visible_scalar_len(child, schema);
+        } else if schema.is_inline_content_node(child.node_type()) {
+            count += render::inline_content_node_scalar_len(child, schema);
         }
-        // Element children inside a text block shouldn't exist, but if they
-        // do we skip them (defensive).
     }
     count
 }
@@ -328,7 +328,15 @@ mod tests {
 
     use super::*;
     use crate::position::update::UpdateMode;
+    use crate::position::InlineNodeExit;
     use crate::serialize::{from_prosemirror_json, UnknownTypeMode};
+    use crate::test_support::inline_node_schema::{
+        back_to_back_tags_doc_json, edge_text_in_tag, edge_text_tag_doc_json, empty_tag_doc_json,
+        inline_node_edge_scalars, inline_tag_document, inline_tag_schema, inline_tag_table_schema,
+        nested_tag_doc_json, tag_doc_json, tag_in_containers_doc_json,
+        tags_at_block_edges_doc_json, MENTION_LABEL, TAG_IN_CONTAINERS_BLOCK_COUNT,
+        TAG_IN_CONTAINERS_TEXT,
+    };
     use crate::transform::StepMap;
 
     fn role_schema() -> Schema {
@@ -453,6 +461,345 @@ mod tests {
             render::rendered_text(&new_document, &schema)
                 .chars()
                 .count() as u32
+        );
+    }
+
+    fn inline_tag_map(value: &serde_json::Value) -> (Document, PositionMap, u32) {
+        let schema = inline_tag_schema();
+        let document = inline_tag_document(value, &schema);
+        let map = build_position_map(&document, &schema);
+        assert_render_parity(&document, &map, &schema);
+        (document, map, inline_node_edge_scalars())
+    }
+
+    fn assert_render_parity(document: &Document, map: &PositionMap, schema: &Schema) {
+        let rendered = render::rendered_text(document, schema);
+        assert_eq!(
+            map.total_scalars(),
+            rendered.chars().count() as u32,
+            "position map scalars must equal rendered scalars for {rendered:?}"
+        );
+    }
+
+    fn assert_scalars_inside_exit(
+        map: &PositionMap,
+        document: &Document,
+        inside: std::ops::Range<u32>,
+        before: u32,
+        after: u32,
+    ) {
+        assert!(!inside.is_empty());
+        for scalar in inside {
+            assert_eq!(
+                map.scalar_to_doc_exiting(scalar, document, InlineNodeExit::Before),
+                before,
+                "before {scalar}"
+            );
+            assert_eq!(
+                map.scalar_to_doc_exiting(scalar, document, InlineNodeExit::After),
+                after,
+                "after {scalar}"
+            );
+            let nearest = map.scalar_to_doc(scalar, document);
+            assert!(
+                nearest == before || nearest == after,
+                "nearest {scalar} resolved inside the node at {nearest}"
+            );
+        }
+    }
+
+    #[test]
+    fn inline_content_node_positions_are_exact_inward_and_exit_outward() {
+        let schema = inline_tag_schema();
+        let document =
+            from_prosemirror_json(&tag_doc_json(), &schema, UnknownTypeMode::Preserve).unwrap();
+        let map = build_position_map(&document, &schema);
+        let l = inline_node_edge_scalars();
+        assert_eq!(
+            map.total_scalars(),
+            render::rendered_text(&document, &schema).chars().count() as u32
+        );
+        for (doc_pos, scalar) in [
+            (1, 0),
+            (3, 2),
+            (4, 2 + l),
+            (5, 3 + l),
+            (6, 4 + l),
+            (7, 4 + 2 * l),
+            (9, 6 + 2 * l),
+        ] {
+            assert_eq!(
+                map.doc_to_scalar(doc_pos, &document),
+                scalar,
+                "doc {doc_pos}"
+            );
+        }
+        for scalar in 3..(4 + 2 * l) {
+            assert_eq!(
+                map.scalar_to_doc_exiting(scalar, &document, InlineNodeExit::Before),
+                3,
+                "before {scalar}"
+            );
+            assert_eq!(
+                map.scalar_to_doc_exiting(scalar, &document, InlineNodeExit::After),
+                7,
+                "after {scalar}"
+            );
+            let nearest = if scalar - 2 < 4 + 2 * l - scalar {
+                3
+            } else {
+                7
+            };
+            assert_eq!(
+                map.scalar_to_doc(scalar, &document),
+                nearest,
+                "nearest {scalar}"
+            );
+        }
+        assert_eq!(map.scalar_to_doc(2, &document), 3);
+        assert_eq!(map.scalar_to_doc(4 + 2 * l, &document), 7);
+        for inside in 4..=6 {
+            assert_eq!(
+                map.exit_inline_node(inside, &document, InlineNodeExit::Before),
+                3
+            );
+            assert_eq!(
+                map.exit_inline_node(inside, &document, InlineNodeExit::After),
+                7
+            );
+        }
+        assert_eq!(map.exit_inline_node(3, &document, InlineNodeExit::After), 3);
+        assert_eq!(
+            [4, 5, 6].map(|inside| map.exit_inline_node(
+                inside,
+                &document,
+                InlineNodeExit::Nearest
+            )),
+            [3, 7, 7],
+            "nearest compares document distance and a tie goes after"
+        );
+        assert_eq!(
+            map.exit_inline_node(7, &document, InlineNodeExit::Before),
+            7
+        );
+    }
+
+    #[test]
+    fn empty_node_alone_in_a_paragraph_maps_both_sides() {
+        let (document, map, l) = inline_tag_map(&empty_tag_doc_json());
+        assert_eq!(map.total_scalars(), 2 * l);
+        assert_eq!(map.scalar_to_doc(0, &document), 1);
+        assert_eq!(map.scalar_to_doc(2 * l, &document), 3);
+        assert_scalars_inside_exit(&map, &document, 1..2 * l, 1, 3);
+        assert_eq!(
+            [1, 2, 3].map(|position| map.doc_to_scalar(position, &document)),
+            [0, l, 2 * l]
+        );
+        assert_eq!(
+            map.exit_inline_node(2, &document, InlineNodeExit::Nearest),
+            3
+        );
+    }
+
+    #[test]
+    fn back_to_back_nodes_have_a_caret_position_between_them() {
+        let (document, map, l) = inline_tag_map(&back_to_back_tags_doc_json());
+        let between = 1 + 2 * l;
+        assert_eq!(map.doc_to_scalar(4, &document), between);
+        for exit in [
+            InlineNodeExit::Nearest,
+            InlineNodeExit::Before,
+            InlineNodeExit::After,
+        ] {
+            assert_eq!(
+                map.scalar_to_doc_exiting(between, &document, exit),
+                4,
+                "{exit:?}"
+            );
+            assert_eq!(map.exit_inline_node(4, &document, exit), 4, "{exit:?}");
+        }
+        assert_scalars_inside_exit(&map, &document, 1..between, 1, 4);
+        assert_scalars_inside_exit(&map, &document, between + 1..2 * between, 4, 7);
+        assert_eq!(map.total_scalars(), 2 * between);
+    }
+
+    #[test]
+    fn nodes_at_block_start_and_end_map_their_outer_positions() {
+        let (document, map, l) = inline_tag_map(&tags_at_block_edges_doc_json());
+        let node_scalars = 1 + 2 * l;
+        let content_end = 10;
+        let last_scalar = 2 * node_scalars + 3;
+        assert_eq!(map.total_scalars(), last_scalar);
+        assert_eq!(map.doc_to_scalar(1, &document), 0);
+        assert_eq!(map.scalar_to_doc(0, &document), 1);
+        assert_eq!(map.doc_to_scalar(content_end, &document), last_scalar);
+        assert_eq!(map.scalar_to_doc(last_scalar, &document), content_end);
+        assert_scalars_inside_exit(&map, &document, 1..node_scalars, 1, 4);
+        assert_scalars_inside_exit(
+            &map,
+            &document,
+            node_scalars + 3 + 1..last_scalar,
+            7,
+            content_end,
+        );
+        assert_eq!(
+            [4, 5, 6, 7].map(|position| map.doc_to_scalar(position, &document)),
+            [
+                node_scalars,
+                node_scalars + 1,
+                node_scalars + 2,
+                node_scalars + 3
+            ]
+        );
+    }
+
+    #[test]
+    fn nested_content_and_edge_characters_in_text_keep_parity() {
+        let (nested, nested_map, l) = inline_tag_map(&nested_tag_doc_json());
+        let mention = MENTION_LABEL.chars().count() as u32;
+        let content = 3 + mention;
+        assert_eq!(nested_map.total_scalars(), 2 * l + content);
+        assert_eq!(
+            (1..=9)
+                .map(|position| nested_map.doc_to_scalar(position, &nested))
+                .collect::<Vec<_>>(),
+            [
+                0,
+                l,
+                l + 1,
+                l + 2,
+                l + 2 + mention,
+                l + 2 + mention,
+                l + content,
+                l + content,
+                2 * l + content,
+            ]
+        );
+        assert_scalars_inside_exit(&nested_map, &nested, 1..2 * l + content, 1, 9);
+        for inside in 2..=8 {
+            assert_eq!(
+                nested_map.exit_inline_node(inside, &nested, InlineNodeExit::Before),
+                1,
+                "nested position {inside} leaves the outer node"
+            );
+            assert_eq!(
+                nested_map.exit_inline_node(inside, &nested, InlineNodeExit::After),
+                9
+            );
+        }
+
+        let (edged, edged_map, l) = inline_tag_map(&edge_text_tag_doc_json());
+        let text = edge_text_in_tag().chars().count() as u32;
+        assert_eq!(edged_map.total_scalars(), 2 * l + text);
+        for offset in 0..=text {
+            assert_eq!(
+                edged_map.doc_to_scalar(2 + offset, &edged),
+                l + offset,
+                "text offset {offset}"
+            );
+        }
+        assert_eq!(edged_map.doc_to_scalar(3 + text, &edged), 2 * l + text);
+        assert_scalars_inside_exit(&edged_map, &edged, 1..2 * l + text, 1, 3 + text);
+    }
+
+    #[test]
+    fn incremental_update_after_text_change_inside_a_node_matches_a_rebuild() {
+        let schema = inline_tag_schema();
+        let mut old_json = tag_doc_json();
+        let trailing = old_json["content"][0].clone();
+        old_json["content"].as_array_mut().unwrap().push(trailing);
+        let mut new_json = old_json.clone();
+        new_json["content"][0]["content"][1]["content"][0]["text"] = json!("xzy");
+        let old_document = inline_tag_document(&old_json, &schema);
+        let new_document = inline_tag_document(&new_json, &schema);
+        let mut map = build_position_map(&old_document, &schema);
+        assert_render_parity(&old_document, &map, &schema);
+        map.update(
+            &StepMap::from_replace(5, 0, 1),
+            &old_document,
+            &new_document,
+            UpdateMode::InlineTextOnly,
+            &schema,
+        );
+        assert!(
+            !map.has_effective_stored_bounds(),
+            "the edit inside the node must take the incremental path"
+        );
+        let rebuilt = build_position_map(&new_document, &schema);
+        assert_render_parity(&new_document, &map, &schema);
+        assert_eq!(map.total_scalars(), rebuilt.total_scalars());
+        for position in 0..=new_document.content_size() {
+            assert_eq!(
+                map.doc_to_scalar(position, &new_document),
+                rebuilt.doc_to_scalar(position, &new_document),
+                "doc {position}"
+            );
+        }
+        for scalar in 0..=rebuilt.total_scalars() {
+            for exit in [
+                InlineNodeExit::Nearest,
+                InlineNodeExit::Before,
+                InlineNodeExit::After,
+            ] {
+                assert_eq!(
+                    map.scalar_to_doc_exiting(scalar, &new_document, exit),
+                    rebuilt.scalar_to_doc_exiting(scalar, &new_document, exit),
+                    "scalar {scalar} {exit:?}"
+                );
+            }
+        }
+        map.compact();
+        assert_eq!(
+            format!("{:?}", map.blocks().collect::<Vec<_>>()),
+            format!("{:?}", rebuilt.blocks().collect::<Vec<_>>())
+        );
+    }
+
+    #[test]
+    fn nodes_inside_lists_quotes_headings_and_table_cells_keep_parity() {
+        let schema = inline_tag_table_schema();
+        let document = inline_tag_document(&tag_in_containers_doc_json(), &schema);
+        let map = build_position_map(&document, &schema);
+        assert_render_parity(&document, &map, &schema);
+        assert_eq!(map.block_count(), TAG_IN_CONTAINERS_BLOCK_COUNT);
+        let mut exited_before = 0;
+        let mut exited_after = 0;
+        for scalar in 0..=map.total_scalars() {
+            let nearest = map.scalar_to_doc(scalar, &document);
+            let before = map.scalar_to_doc_exiting(scalar, &document, InlineNodeExit::Before);
+            let after = map.scalar_to_doc_exiting(scalar, &document, InlineNodeExit::After);
+            for position in [nearest, before, after] {
+                assert_eq!(
+                    map.exit_inline_node(position, &document, InlineNodeExit::Nearest),
+                    position,
+                    "scalar {scalar} resolved inside a node at {position}"
+                );
+            }
+            assert!(before <= nearest && nearest <= after, "scalar {scalar}");
+            exited_before += usize::from(before < nearest);
+            exited_after += usize::from(nearest < after);
+        }
+        assert!(exited_before >= TAG_IN_CONTAINERS_BLOCK_COUNT);
+        assert!(exited_after >= TAG_IN_CONTAINERS_BLOCK_COUNT);
+        let mut positions_inside_nodes = 0;
+        for position in 0..=document.content_size() {
+            let cursor = map.normalize_cursor_pos(position, &document, InlineNodeExit::Nearest);
+            if cursor != position {
+                positions_inside_nodes += usize::from(
+                    map.exit_inline_node(position, &document, InlineNodeExit::Nearest) != position,
+                );
+                continue;
+            }
+            assert_eq!(
+                map.scalar_to_doc(map.doc_to_scalar(position, &document), &document),
+                position,
+                "cursor position {position} must round-trip"
+            );
+        }
+        let content_positions_per_node = TAG_IN_CONTAINERS_TEXT.chars().count() + 1;
+        assert_eq!(
+            positions_inside_nodes,
+            TAG_IN_CONTAINERS_BLOCK_COUNT * content_positions_per_node
         );
     }
 }

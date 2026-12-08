@@ -53,6 +53,15 @@ pub enum FfiViewerElement {
         is_container: bool,
     },
     BlockEnd,
+    InlineNodeStart {
+        node_type: String,
+        doc_pos: u32,
+        attrs_json: String,
+        text: String,
+    },
+    InlineNodeEnd {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

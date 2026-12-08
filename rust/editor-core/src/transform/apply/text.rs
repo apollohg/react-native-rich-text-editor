@@ -12,6 +12,7 @@ fn apply_insert_text(
     match parent_spec {
         Some(spec) => match spec.role {
             NodeRole::TextBlock => {} // OK
+            _ if spec.is_inline_content_node() => {}
             _ => {
                 return Err(TransformError::InvalidTarget(format!(
                     "cannot insert text into '{}' (role {:?}); text can only be inserted into text blocks",

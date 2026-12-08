@@ -279,6 +279,94 @@ describe('NativeProseViewer', () => {
         });
     });
 
+    it('enables inline node interactions only with a handler', () => {
+        const onPressInlineNode = jest.fn();
+
+        const { getByTestId, rerender } = render(
+            <NativeProseViewer contentJSON={{ type: 'doc', content: [] }} />
+        );
+
+        expect(getByTestId('prepared-prose-viewer').props.inlineNodeInteractionsEnabled).toBe(false);
+        expect(getByTestId('prepared-prose-viewer').props.onPressInlineNode).toBeUndefined();
+
+        rerender(
+            <NativeProseViewer
+                contentJSON={{ type: 'doc', content: [] }}
+                onPressInlineNode={onPressInlineNode}
+            />
+        );
+
+        expect(getByTestId('prepared-prose-viewer').props.inlineNodeInteractionsEnabled).toBe(true);
+        expect(getByTestId('prepared-prose-viewer').props.onPressInlineNode).toBeDefined();
+
+        rerender(<NativeProseViewer contentJSON={{ type: 'doc', content: [] }} />);
+
+        expect(getByTestId('prepared-prose-viewer').props.inlineNodeInteractionsEnabled).toBe(false);
+        expect(getByTestId('prepared-prose-viewer').props.onPressInlineNode).toBeUndefined();
+    });
+
+    it('delivers a parsed inline node press', () => {
+        const onPressInlineNode = jest.fn();
+        const onError = jest.fn();
+
+        const { getByTestId } = render(
+            <NativeProseViewer
+                contentJSON={{ type: 'doc', content: [] }}
+                onPressInlineNode={onPressInlineNode}
+                onError={onError}
+            />
+        );
+
+        fireEvent(getByTestId('prepared-prose-viewer'), 'onPressInlineNode', {
+            nativeEvent: {
+                nodeType: 'tag',
+                docPos: 4_294_967_295,
+                attrsJson: '{"id":7,"meta":{"kind":"label"}}',
+                text: 'xy',
+            },
+        });
+
+        expect(onPressInlineNode).toHaveBeenCalledTimes(1);
+
+        expect(onPressInlineNode).toHaveBeenCalledWith({
+            nodeType: 'tag',
+            docPos: 4_294_967_295,
+            attrs: { id: 7, meta: { kind: 'label' } },
+            text: 'xy',
+        });
+
+        expect(onError).not.toHaveBeenCalled();
+    });
+
+    it.each([ '[1]', 'null', '{' ])(
+        'reports INVALID_INLINE_NODE_ATTRIBUTES for a non-object payload %s',
+        attrsJson => {
+            const onPressInlineNode = jest.fn();
+            const onError = jest.fn();
+
+            const { getByTestId } = render(
+                <NativeProseViewer
+                    contentJSON={{ type: 'doc', content: [] }}
+                    onPressInlineNode={onPressInlineNode}
+                    onError={onError}
+                />
+            );
+
+            fireEvent(getByTestId('prepared-prose-viewer'), 'onPressInlineNode', {
+                nativeEvent: { nodeType: 'tag', docPos: 3, attrsJson, text: 'xy' },
+            });
+
+            expect(onPressInlineNode).not.toHaveBeenCalled();
+
+            expect(onError).toHaveBeenCalledWith({
+                domain: 'viewer',
+                code: 'INVALID_INLINE_NODE_ATTRIBUTES',
+                message: 'The prepared inline node attributes are not a JSON object.',
+                fatal: false,
+            });
+        }
+    );
+
     it('passes normal ViewProps through to the Fabric component', () => {
         const { getByTestId } = render(
             <NativeProseViewer

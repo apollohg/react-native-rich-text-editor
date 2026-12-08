@@ -106,6 +106,12 @@ impl<'session> NativeTransactionBridge<'session> {
         let selection = scalar_selection(resolved.anchor, resolved.head, scalar_limit);
         let request_id = envelope.request_id;
         let selection_only = matches!(envelope.intent, NativeIntentEnvelope::SetSelection { .. });
+        if !selection_only {
+            self.admit_writable(request_id)?;
+            if resolved.left_table_cell {
+                return Err(crate::position_epoch::table_cell_removed(request_id));
+            }
+        }
         let document_revision_before = self.session.engine.revision();
         let outcome = match envelope.intent {
             NativeIntentEnvelope::SetSelection { .. } => {
@@ -142,11 +148,17 @@ impl<'session> NativeTransactionBridge<'session> {
                 .map_err(operation_error)?;
                 typed_outcome(request_id, result)?
             }
+            intent
+                if intent.replaces_a_range_with_content()
+                    && range_reaches_into_an_inline_node(
+                        &self.session.engine,
+                        resolved.anchor,
+                        resolved.head,
+                    ) =>
+            {
+                NativeBridgeOutcome::NotApplicable
+            }
             intent => {
-                self.admit_writable(request_id)?;
-                if resolved.left_table_cell {
-                    return Err(crate::position_epoch::table_cell_removed(request_id));
-                }
                 let intent = match intent {
                     NativeIntentEnvelope::InsertText { anchor, head, text } => apply_input_filter(
                         self.session.policy.input_filter_regex(),
@@ -556,6 +568,28 @@ impl NativeIntentEnvelope {
             | Self::Command { anchor, head, .. } => (*anchor, *head),
         }
     }
+
+    fn replaces_a_range_with_content(&self) -> bool {
+        matches!(
+            self,
+            Self::InsertText { .. }
+                | Self::ReplaceSelectionText { .. }
+                | Self::InsertContentHtml { .. }
+                | Self::InsertContentJson { .. }
+        )
+    }
+}
+
+fn range_reaches_into_an_inline_node(engine: &YrsDocumentEngine, anchor: u32, head: u32) -> bool {
+    if anchor == head {
+        return false;
+    }
+    let (Some(position_map), Some(document)) = (engine.position_map(), engine.document()) else {
+        return false;
+    };
+    [anchor, head]
+        .into_iter()
+        .any(|scalar| position_map.scalar_is_inside_inline_node(scalar, document))
 }
 
 fn scalar_position(offset: u32, scalar_limit: u32, affinity: Affinity) -> RevisionedPosition {

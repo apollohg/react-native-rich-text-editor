@@ -823,7 +823,7 @@ fn effective_marks_for_selection(
     let from = (*anchor).min(*head);
     let to = (*anchor).max(*head);
     let mut overlapping = Vec::new();
-    collect_text_marks(document.root(), 0, from, to, &mut overlapping, true);
+    collect_text_marks(document.root(), schema, 0, from, to, &mut overlapping, true);
     let Some(mut common) = overlapping.first().cloned() else {
         return marks_at_position(document, schema, from);
     };
@@ -835,6 +835,7 @@ fn effective_marks_for_selection(
 
 fn collect_text_marks(
     node: &Node,
+    schema: &Schema,
     start: u32,
     from: u32,
     to: u32,
@@ -860,8 +861,11 @@ fn collect_text_marks(
     };
     for child in content.iter() {
         let child_end = child_start.saturating_add(child.node_size());
-        if child_end > from && child_start < to {
-            collect_text_marks(child, child_start, from, to, out, false);
+        if child_end > from
+            && child_start < to
+            && (child.is_text() || !schema.is_inline_content_node(child.node_type()))
+        {
+            collect_text_marks(child, schema, child_start, from, to, out, false);
         }
         child_start = child_end;
     }

@@ -464,3 +464,207 @@ extension EditorV2AdapterTests {
         XCTAssertTrue((paragraph["attrs"] as? [String: Any])?["textAlign"] == nil || (paragraph["attrs"] as? [String: Any])?["textAlign"] is NSNull)
     }
 }
+
+extension EditorV2AdapterTests {
+    private static let inlineNodeStartIndex = 2
+    private static let inlineNodeEndIndex = 4
+    private static let inlineNodeStartElement: [String: Any] = [
+        "type": "inlineNodeStart",
+        "nodeType": "tag",
+        "docPos": 3,
+        "attrs": ["id": 7],
+        "text": InlineNodeEdgeWrapTests.startEdge
+    ]
+    private static let inlineNodeEndElement: [String: Any] = ["type": "inlineNodeEnd", "text": InlineNodeEdgeWrapTests.endEdge]
+    private static let inlineNodeBlock: [[String: Any]] = [
+        ["type": "blockStart", "nodeType": "paragraph", "depth": 0],
+        ["type": "textRun", "text": "ab", "marks": []],
+        inlineNodeStartElement,
+        ["type": "textRun", "text": "xy", "marks": []],
+        inlineNodeEndElement,
+        ["type": "textRun", "text": "cd", "marks": []],
+        ["type": "blockEnd"]
+    ]
+
+    func testValidatorAcceptsInlineNodeElements() {
+        var withoutAttrs = Self.inlineNodeBlock
+        withoutAttrs[Self.inlineNodeStartIndex] = Self.inlineNodeStartElement.filter { $0.key != "attrs" }
+
+        XCTAssertTrue(EditorV2Adapter.validSemanticRenderBlocks([Self.inlineNodeBlock]))
+        XCTAssertTrue(EditorV2Adapter.validSemanticRenderBlocks([withoutAttrs]), "attrs are omitted when empty")
+    }
+
+    func testValidatorRejectsMalformedInlineNodeElements() {
+        func block(replacing index: Int, with element: [String: Any]) -> [[String: Any]] {
+            var block = Self.inlineNodeBlock
+            block[index] = element
+            return block
+        }
+        let malformed: [(name: String, block: [[String: Any]])] = [
+            ("start without text", block(replacing: Self.inlineNodeStartIndex, with: Self.inlineNodeStartElement.filter { $0.key != "text" })),
+            ("start with negative docPos", block(replacing: Self.inlineNodeStartIndex, with: Self.inlineNodeStartElement.merging(["docPos": -1]) { _, new in new })),
+            ("start with array attrs", block(replacing: Self.inlineNodeStartIndex, with: Self.inlineNodeStartElement.merging(["attrs": [Any]()]) { _, new in new })),
+            ("start with extra label key", block(replacing: Self.inlineNodeStartIndex, with: Self.inlineNodeStartElement.merging(["label": "tag"]) { _, new in new })),
+            ("end with extra nodeType key", block(replacing: Self.inlineNodeEndIndex, with: Self.inlineNodeEndElement.merging(["nodeType": "tag"]) { _, new in new })),
+            ("end without text", block(replacing: Self.inlineNodeEndIndex, with: Self.inlineNodeEndElement.filter { $0.key != "text" }))
+        ]
+        for (name, block) in malformed {
+            XCTAssertFalse(EditorV2Adapter.validSemanticRenderBlocks([block]), "\(name): \(block)")
+        }
+    }
+
+    func testValidatorRejectsUnpairedInlineNodeSequences() {
+        let paragraphStart: [String: Any] = ["type": "blockStart", "nodeType": "paragraph", "depth": 0]
+        let paragraphEnd: [String: Any] = ["type": "blockEnd"]
+        let text: [String: Any] = ["type": "textRun", "text": "xy", "marks": []]
+        let unpaired: [(name: String, elements: [[String: Any]])] = [
+            ("end with no open node", [paragraphStart, text, Self.inlineNodeEndElement, paragraphEnd]),
+            ("start while a node is open", [paragraphStart, Self.inlineNodeStartElement, Self.inlineNodeStartElement, text, Self.inlineNodeEndElement, Self.inlineNodeEndElement, paragraphEnd]),
+            ("blockStart while a node is open", [paragraphStart, Self.inlineNodeStartElement, text, paragraphStart, Self.inlineNodeEndElement, paragraphEnd, paragraphEnd]),
+            ("blockEnd while a node is open", [paragraphStart, Self.inlineNodeStartElement, text, paragraphEnd, paragraphStart, text, Self.inlineNodeEndElement, paragraphEnd]),
+            ("node still open at the end", [paragraphStart, text, Self.inlineNodeStartElement, text])
+        ]
+        for (name, elements) in unpaired {
+            XCTAssertFalse(EditorV2Adapter.validSemanticRenderBlocks([elements]), "\(name): \(elements)")
+            let snapshot = renderSnapshotJSON(renderBlocks: [elements])
+            XCTAssertNil(EditorV2Adapter.parseAtomicRenderSnapshot(snapshot), "\(name) must make the render invalid")
+        }
+        XCTAssertNotNil(EditorV2Adapter.parseAtomicRenderSnapshot(renderSnapshotJSON(renderBlocks: [Self.inlineNodeBlock, Self.inlineNodeBlock])),
+            "paired nodes in consecutive blocks are valid")
+    }
+
+    func testValidatorRejectsInlineNodeSpanningRenderBlocks() {
+        let paragraphStart: [String: Any] = ["type": "blockStart", "nodeType": "paragraph", "depth": 0]
+        let text: [String: Any] = ["type": "textRun", "text": "xy", "marks": []]
+        let spanning: [[[String: Any]]] = [
+            [paragraphStart, Self.inlineNodeStartElement, text],
+            [Self.inlineNodeEndElement, ["type": "blockEnd"]]
+        ]
+        let spanningSnapshot = renderSnapshotJSON(renderBlocks: spanning)
+        let spanningPatch = mutatedObjectJSON(spanningSnapshot) { object in
+            object["renderPatch"] = [
+                "baseDocumentVersion": object["documentVersion"]!,
+                "startIndex": 0,
+                "deleteCount": 0,
+                "renderBlocks": spanning
+            ]
+            object["renderBlocks"] = NSNull()
+        }
+
+        XCTAssertFalse(EditorV2Adapter.validSemanticRenderBlocks(spanning), "node opened in one block and closed in the next: \(spanning)")
+        XCTAssertNil(EditorV2Adapter.parseAtomicRenderSnapshot(spanningSnapshot), "render blocks with a node spanning blocks must be rejected")
+        XCTAssertNil(EditorV2Adapter.parseAtomicRenderSnapshot(spanningPatch), "a render patch with a node spanning blocks must be rejected")
+    }
+
+    private enum PairingToken {
+        case blockStart
+        case blockEnd
+        case text
+        case nodeStart
+        case nodeEnd
+        case hardBreak
+        case opaqueMention
+        case voidMention
+        case voidRule
+        case blockAtom
+
+        static let docPos: UInt32 = 5
+        static let mentionLabel = "@a"
+        static let blockAtomLabel = "card"
+
+        var viewerElement: FfiViewerElement {
+            switch self {
+            case .blockStart: .blockStart(nodeType: "paragraph", language: nil, depth: 0, listContextJson: nil, textAlign: nil, isContainer: false)
+            case .blockEnd: .blockEnd
+            case .text: .textRun(text: "xy", marks: [])
+            case .nodeStart: .inlineNodeStart(nodeType: "tag", docPos: 3, attrsJson: "{\"id\":7}", text: InlineNodeEdgeWrapTests.startEdge)
+            case .nodeEnd: .inlineNodeEnd(text: InlineNodeEdgeWrapTests.endEdge)
+            case .hardBreak: .inlineAtom(nodeType: "hardBreak", docPos: Self.docPos, attrsJson: "{}", label: "")
+            case .opaqueMention, .voidMention: .inlineAtom(nodeType: "mention", docPos: Self.docPos, attrsJson: "{}", label: Self.mentionLabel)
+            case .voidRule: .inlineAtom(nodeType: "horizontalRule", docPos: Self.docPos, attrsJson: "{}", label: "")
+            case .blockAtom: .blockAtom(nodeType: Self.blockAtomLabel, docPos: Self.docPos, attrsJson: "{}", label: Self.blockAtomLabel)
+            }
+        }
+
+        var isVoid: Bool {
+            switch self {
+            case .hardBreak, .voidMention, .voidRule: true
+            default: false
+            }
+        }
+
+        var editorElement: [String: Any] {
+            switch self {
+            case .blockStart: ["type": "blockStart", "nodeType": "paragraph", "depth": 0]
+            case .blockEnd: ["type": "blockEnd"]
+            case .text: ["type": "textRun", "text": "xy", "marks": []]
+            case .nodeStart: EditorV2AdapterTests.inlineNodeStartElement
+            case .nodeEnd: EditorV2AdapterTests.inlineNodeEndElement
+            case .hardBreak: ["type": "voidInline", "nodeType": "hardBreak", "docPos": Self.docPos]
+            case .opaqueMention: ["type": "opaqueInlineAtom", "nodeType": "mention", "label": Self.mentionLabel, "docPos": Self.docPos]
+            case .voidMention: ["type": "voidInline", "nodeType": "mention", "docPos": Self.docPos]
+            case .voidRule: ["type": "voidInline", "nodeType": "horizontalRule", "docPos": Self.docPos]
+            case .blockAtom: ["type": "opaqueBlockAtom", "nodeType": Self.blockAtomLabel, "label": Self.blockAtomLabel, "docPos": Self.docPos]
+            }
+        }
+    }
+
+    func testEditorCellInputAndViewerAcceptTheSameInlineNodeStreams() throws {
+        let wellFormed: [(name: String, tokens: [PairingToken])] = [
+            ("text and hard break inside a node", [.blockStart, .text, .nodeStart, .text, .hardBreak, .text, .nodeEnd, .blockEnd]),
+            ("empty node", [.blockStart, .nodeStart, .nodeEnd, .blockEnd]),
+            ("opaque mention beside a node", [.blockStart, .opaqueMention, .nodeStart, .text, .nodeEnd, .blockEnd]),
+            ("void mention beside a node", [.blockStart, .nodeStart, .text, .nodeEnd, .voidMention, .blockEnd]),
+            ("nodes in consecutive blocks", [.blockStart, .nodeStart, .text, .nodeEnd, .blockEnd, .blockStart, .nodeStart, .text, .nodeEnd, .blockEnd])
+        ]
+        let malformed: [(name: String, tokens: [PairingToken])] = [
+            ("opaque mention inside a node", [.blockStart, .nodeStart, .opaqueMention, .nodeEnd, .blockEnd]),
+            ("void mention inside a node", [.blockStart, .nodeStart, .voidMention, .nodeEnd, .blockEnd]),
+            ("void rule inside a node", [.blockStart, .nodeStart, .voidRule, .nodeEnd, .blockEnd]),
+            ("block atom inside a node", [.blockStart, .nodeStart, .blockAtom, .nodeEnd, .blockEnd]),
+            ("end with no open node", [.blockStart, .text, .nodeEnd, .blockEnd]),
+            ("start while a node is open", [.blockStart, .nodeStart, .nodeStart, .text, .nodeEnd, .nodeEnd, .blockEnd]),
+            ("blockStart while a node is open", [.blockStart, .nodeStart, .text, .blockStart, .nodeEnd, .blockEnd, .blockEnd]),
+            ("blockEnd while a node is open", [.blockStart, .nodeStart, .text, .blockEnd, .blockStart, .nodeEnd, .blockEnd]),
+            ("node still open at the end", [.blockStart, .text, .nodeStart, .text])
+        ]
+        let viewer = ViewerDocument(semanticKey: "pairing", blocks: [], isEmpty: true, retainedBytes: 0)
+        for (name, tokens) in wellFormed + malformed {
+            let expected = wellFormed.contains { $0.name == name }
+            let elements = tokens.map(\.viewerElement)
+            let voidIndices = tokens.indices.filter { tokens[$0].isVoid }.map(UInt32.init)
+            let cell = TableSurfaceCell(
+                sourceIndex: 0,
+                row: 0,
+                column: 0,
+                rowspan: 1,
+                colspan: 1,
+                header: false,
+                attrsKey: "attrs",
+                contentKey: name,
+                elements: elements
+            )
+            let editorAccepts = EditorV2Adapter.validSemanticRenderBlocks([tokens.map(\.editorElement)])
+            let cellInputAccepts = RenderBridge.inputElements(elements, voidElementIndices: voidIndices, cellDocStart: 0) != nil
+            let viewerError: Error?
+            do {
+                _ = try viewer.cellDocument(for: cell, in: "table")
+                viewerError = nil
+            } catch {
+                viewerError = error
+            }
+
+            XCTAssertEqual(editorAccepts, expected, "editor validator, \(name): \(tokens)")
+            XCTAssertEqual(cellInputAccepts, expected, "cell input, \(name): \(tokens) void indices \(voidIndices)")
+            XCTAssertEqual(viewerError == nil, expected, "viewer, \(name): \(tokens) error \(String(describing: viewerError))")
+        }
+    }
+
+    private func renderSnapshotJSON(renderBlocks: [[[String: Any]]]) -> String {
+        let adapter = makeAdapter()
+        let raw = editorV2RenderUpdate(editorId: adapter.editorId, mirrorScalarAnchor: nil, mirrorScalarHead: nil).value ?? ""
+        return mutatedObjectJSON(raw) { object in
+            object["renderBlocks"] = renderBlocks
+        }
+    }
+}

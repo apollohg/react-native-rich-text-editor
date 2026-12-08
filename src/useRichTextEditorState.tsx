@@ -64,6 +64,7 @@ export function useRichTextEditorState(
         onToolbarAction,
         onRequestLink,
         onRequestImage,
+        onPressInlineNode,
         imageLoadingPolicy,
         accessibilityLabel,
         accessibilityHint,
@@ -389,6 +390,10 @@ export function useRichTextEditorState(
 
     onRequestImageRef.current = onRequestImage;
 
+    const onPressInlineNodeRef = useRef(onPressInlineNode);
+
+    onPressInlineNodeRef.current = onPressInlineNode;
+
     const onLocalCommitRef = useRef(onLocalCommit);
 
     onLocalCommitRef.current = onLocalCommit;
@@ -617,6 +622,7 @@ export function useRichTextEditorState(
         documentDescriptor,
         onRequestLinkRef,
         onRequestImageRef,
+        onPressInlineNodeRef,
         ref,
         externalCompositionManager,
         lastAcceptedNativeCommitRevisionRef,
@@ -657,6 +663,7 @@ export function useRichTextEditorState(
         activeState,
         onRequestLink,
         onRequestImage,
+        onPressInlineNode,
         toolbarItemsSerializationCacheRef,
         toolbarItems,
         renderToolbarIcon,

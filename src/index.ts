@@ -139,6 +139,7 @@ export type {
     EditorTaskCheckboxStyle,
     EditorHorizontalRuleStyle,
     EditorMentionStyle,
+    EditorInlineNodeStyle,
 } from './EditorStyleSheetTypes';
 
 export {
@@ -192,6 +193,18 @@ export {
     type AtomInstance,
     type AtomUpdateAttrsErrorCode,
 } from './atomInstances';
+
+export {
+    EditorNodeUpdateError,
+    InlineNodeUpdateError,
+    type EditorNodeUpdateErrorCode,
+} from './nodeUpdateErrors';
+
+export type {
+    InlineNodePressEvent,
+    InlineNodeUpdate,
+    RichTextEditorInlineNodePressEvent,
+} from './inlineNodes';
 
 export {
     defineSchema,

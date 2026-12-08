@@ -32,6 +32,7 @@ fn revisioned_scalar_and_utf16_offsets_create_affinity_aware_relative_points() {
             &document,
             &schema,
             None,
+            crate::position::InlineNodeExit::Nearest,
         )
     };
 
@@ -93,6 +94,7 @@ fn revisioned_offsets_preserve_affinity_at_rendered_inter_block_break() {
                 &document,
                 &schema,
                 None,
+                crate::position::InlineNodeExit::Nearest,
             )
             .unwrap()
         };
@@ -110,6 +112,7 @@ fn revisioned_offsets_preserve_affinity_at_rendered_inter_block_break() {
             &document,
             &schema,
             None,
+            crate::position::InlineNodeExit::Nearest,
         )
         .is_none());
         assert_eq!(

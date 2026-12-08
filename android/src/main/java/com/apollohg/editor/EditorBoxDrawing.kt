@@ -184,6 +184,34 @@ internal object EditorBoxDrawing {
         }
     }
 
+    fun drawSliced(
+        canvas: Canvas,
+        bounds: RectF,
+        box: EditorBoxStyle,
+        startCap: Boolean,
+        endCap: Boolean,
+        isRightToLeft: Boolean
+    ) {
+        val leftCap = if (isRightToLeft) endCap else startCap
+        val rightCap = if (isRightToLeft) startCap else endCap
+        draw(
+            canvas,
+            bounds,
+            box.copy(
+                border = box.border.copy(
+                    left = if (leftCap) box.border.left else 0f,
+                    right = if (rightCap) box.border.right else 0f
+                ),
+                corners = EditorCorners(
+                    topLeft = if (leftCap) box.corners.topLeft else 0f,
+                    topRight = if (rightCap) box.corners.topRight else 0f,
+                    bottomRight = if (rightCap) box.corners.bottomRight else 0f,
+                    bottomLeft = if (leftCap) box.corners.bottomLeft else 0f
+                )
+            )
+        )
+    }
+
     fun innerCorners(box: EditorBoxStyle) = EditorCorners(
         (box.corners.topLeft - maxOf(box.border.top, box.border.left)).coerceAtLeast(0f),
         (box.corners.topRight - maxOf(box.border.top, box.border.right)).coerceAtLeast(0f),

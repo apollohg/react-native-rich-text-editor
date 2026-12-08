@@ -47,6 +47,7 @@ fn staged_authority_supplies_every_unavailable_seed_consumer_without_installed_r
         &state.rendered_text,
         &state.position_map,
         &state.document,
+        crate::position::InlineNodeExit::Nearest,
     )
     .unwrap();
     let format_to = crate::yrs_engine::position::editor_offset_to_doc_pos(
@@ -55,6 +56,7 @@ fn staged_authority_supplies_every_unavailable_seed_consumer_without_installed_r
         &state.rendered_text,
         &state.position_map,
         &state.document,
+        crate::position::InlineNodeExit::Nearest,
     )
     .unwrap();
     let format_block = state

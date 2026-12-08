@@ -1035,7 +1035,7 @@ extension RenderBridgeTests {
             let manager = EditorLayoutManager()
             let container = NSTextContainer(size: CGSize(width: 320, height: 1_000))
             manager.addTextContainer(container)
-            storage.addLayoutManager(manager)
+            manager.attach(to: storage)
             manager.ensureLayout(for: container)
             let firstLine = manager.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil)
             let secondGlyph = manager.glyphIndexForCharacter(at: (rendered.string as NSString).range(of: "Second").location)
@@ -1227,7 +1227,7 @@ extension RenderBridgeTests {
         let container = NSTextContainer(size: CGSize(width: 160, height: 10_000))
         container.lineFragmentPadding = 0
         manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
+        manager.attach(to: storage)
         manager.ensureLayout(for: container)
         let first = manager.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil)
         XCTAssertEqual(first.minX, 11)
@@ -1255,7 +1255,7 @@ extension RenderBridgeTests {
         let storage = NSTextStorage(attributedString: rendered)
         let manager = EditorLayoutManager()
         let container = NSTextContainer(size: CGSize(width: 200, height: 500))
-        manager.addTextContainer(container); storage.addLayoutManager(manager)
+        manager.addTextContainer(container); manager.attach(to: storage)
         manager.ensureLayout(for: container)
         XCTAssertEqual(manager.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil).height, 60)
         XCTAssertLessThan(manager.lineFragmentUsedRect(forGlyphAt: manager.numberOfGlyphs - 1, effectiveRange: nil).height, 60)
@@ -1319,7 +1319,7 @@ extension RenderBridgeTests {
         let manager = EditorLayoutManager()
         let container = NSTextContainer(size: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude))
         manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
+        manager.attach(to: storage)
         manager.ensureLayout(for: container)
         XCTAssertEqual(storage.string, rendered.string)
         XCTAssertGreaterThan(manager.usedRect(for: container).height, 844)
@@ -1349,7 +1349,7 @@ extension RenderBridgeTests {
         let container = NSTextContainer(size: CGSize(width: chip.size.width + baseFont.pointSize, height: 500))
         container.lineFragmentPadding = 0
         manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
+        manager.attach(to: storage)
         manager.ensureLayout(for: container)
         let followingGlyph = manager.glyphIndexForCharacter(at: mentionLabel.utf16.count)
         XCTAssertEqual(manager.location(forGlyphAt: followingGlyph).x, chip.size.width, accuracy: 1)
@@ -1377,7 +1377,7 @@ extension RenderBridgeTests {
         let container = NSTextContainer(size: CGSize(width: 300, height: 500))
         container.lineFragmentPadding = 0
         manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
+        manager.attach(to: storage)
         manager.ensureLayout(for: container)
         let font = try XCTUnwrap(rendered.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
         let labelSize = ("Jay Den" as NSString).size(withAttributes: [.font: font])
@@ -1402,7 +1402,7 @@ extension RenderBridgeTests {
         let manager = EditorLayoutManager()
         let container = NSTextContainer(size: CGSize(width: 300, height: 500))
         manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
+        manager.attach(to: storage)
         manager.ensureLayout(for: container)
         var lines: [CGRect] = []
         manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) { _, used, _, _, _ in lines.append(used) }
@@ -1514,7 +1514,7 @@ extension RenderBridgeTests {
                 height: CGFloat.greatestFiniteMagnitude))
             container.lineFragmentPadding = 0
             manager.addTextContainer(container)
-            storage.addLayoutManager(manager)
+            manager.attach(to: storage)
             let headingRange = (storage.string as NSString).range(of: headingText)
             XCTAssertNotEqual(headingRange.location, NSNotFound)
             let visibleCharacters = NSRange(location: 0, length: NSMaxRange(headingRange))
@@ -1628,7 +1628,7 @@ extension RenderBridgeTests {
             let container = NSTextContainer(size: CGSize(width: 300, height: 240))
             container.lineFragmentPadding = 0
             manager.addTextContainer(container)
-            storage.addLayoutManager(manager)
+            manager.attach(to: storage)
             manager.ensureLayout(for: container)
             let pixels = try renderGlyphBitmap(manager, glyphRange: manager.glyphRange(for: container),
                 origin: CGPoint(x: 0, y: 20), size: CGSize(width: 300, height: 240), scale: 2)
@@ -1697,7 +1697,7 @@ extension RenderBridgeTests {
             let container = NSTextContainer(size: CGSize(width: 300, height: 1_000))
             container.lineFragmentPadding = 0
             manager.addTextContainer(container)
-            storage.addLayoutManager(manager)
+            manager.attach(to: storage)
             manager.ensureLayout(for: container)
             origins.append(manager.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil).minX)
         }

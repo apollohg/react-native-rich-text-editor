@@ -14,6 +14,8 @@ import android.text.style.AbsoluteSizeSpan
 import android.text.style.CharacterStyle
 import android.text.style.ForegroundColorSpan
 import android.text.style.ReplacementSpan
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -555,6 +557,95 @@ class EditorDocumentLayoutTest {
     }
 
     @Test
+    fun `inline node restyle rebuilds its paragraph and draws the new box`() {
+        val text = InlineNodeRenderFixture.render(
+            InlineNodeRenderFixture.tagBlock(),
+            InlineNodeRenderFixture.tagTheme(JSONObject().put("backgroundColor", "#ff0000ff"))
+        )
+        val first = EditorDocumentLayout(text, paint(), INLINE_NODE_LAYOUT_WIDTH)
+        val unchanged = EditorDocumentLayout(
+            text,
+            paint(),
+            INLINE_NODE_LAYOUT_WIDTH,
+            previous = first
+        )
+        assertEquals("an unchanged node reuses its paragraph", 1, unchanged.reusedFragmentCount)
+        val node = text.getSpans(0, text.length, EditorInlineNodeSpan::class.java).single()
+        val start = text.getSpanStart(node)
+        val end = text.getSpanEnd(node)
+        text.removeSpan(node)
+        text.setSpan(
+            node.copy(
+                style = node.style.copy(box = node.style.box.copy(backgroundColor = Color.BLUE))
+            ),
+            start,
+            end,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+
+        val restyled = EditorDocumentLayout(
+            text,
+            paint(),
+            INLINE_NODE_LAYOUT_WIDTH,
+            previous = unchanged
+        )
+
+        assertEquals("a restyled node rebuilds its paragraph", 0, restyled.reusedFragmentCount)
+        val bitmap = Bitmap.createBitmap(restyled.width, restyled.height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.WHITE)
+        restyled.draw(Canvas(bitmap))
+        val edgeCentre = (restyled.getPrimaryHorizontal(start) + 1).toInt()
+        assertEquals(
+            Integer.toHexString(Color.BLUE),
+            Integer.toHexString(bitmap.getPixel(edgeCentre, restyled.height / 2))
+        )
+    }
+
+    @Test
+    fun `inline node pieces of an unchanged paragraph are reused after an edit elsewhere`() {
+        val elements = JSONArray()
+        listOf(
+            InlineNodeRenderFixture.paragraph(InlineNodeRenderFixture.textRun(EDITED_PARAGRAPH)),
+            InlineNodeRenderFixture.tagBlock()
+        ).forEach { block -> (0 until block.length()).forEach { elements.put(block.get(it)) } }
+        val text = InlineNodeRenderFixture.render(elements)
+        val first = EditorDocumentLayout(text, paint(), INLINE_NODE_LAYOUT_WIDTH)
+        val firstPieces = first.drawnInlineNodePiecesForTesting
+        assertEquals("the node paragraph builds its pieces once", 1, first.inlineNodeBoxBuildCount)
+
+        text.insert(INSERTION_OFFSET_IN_RUN, INSERTED_TEXT)
+        val editedElsewhere =
+            EditorDocumentLayout(text, paint(), INLINE_NODE_LAYOUT_WIDTH, previous = first)
+
+        assertEquals(1, editedElsewhere.reusedFragmentCount)
+        assertEquals(
+            "an edit in another paragraph reuses the node paragraph's pieces",
+            0,
+            editedElsewhere.inlineNodeBoxBuildCount
+        )
+        assertEquals(firstPieces, editedElsewhere.drawnInlineNodePiecesForTesting)
+
+        text.insert(text.indexOf('\n') + 1 + INSERTION_OFFSET_IN_RUN, INSERTED_TEXT)
+        val editedNodeParagraph = EditorDocumentLayout(
+            text,
+            paint(),
+            INLINE_NODE_LAYOUT_WIDTH,
+            previous = editedElsewhere
+        )
+
+        assertEquals(
+            "an edit in the node's paragraph rebuilds its pieces",
+            1,
+            editedNodeParagraph.inlineNodeBoxBuildCount
+        )
+        assertTrue(
+            "the rebuilt pieces follow the edit",
+            editedNodeParagraph.drawnInlineNodePiecesForTesting.single().bounds.left >
+                firstPieces.single().bounds.left
+        )
+    }
+
+    @Test
     fun `reuse keys share shaped paragraph text instead of retaining a second copy`() {
         val text = SpannableStringBuilder("First paragraph\nSecond paragraph\nThird paragraph")
         val first = EditorDocumentLayout(text, paint(), 260)
@@ -647,5 +738,9 @@ class EditorDocumentLayoutTest {
         const val LONG_SELECTION_PARAGRAPHS = 160
         const val SELECTION_DRAW_BUDGET_MILLIS = 500L
         const val NANOS_PER_MILLI = 1_000_000L
+        const val INLINE_NODE_LAYOUT_WIDTH = 400
+        const val EDITED_PARAGRAPH = "First paragraph"
+        const val INSERTED_TEXT = "Edited "
+        const val INSERTION_OFFSET_IN_RUN = 1
     }
 }

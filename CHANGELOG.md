@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Inline content nodes: schema nodes with inline text content render as styled, pressable boxes in the editor and viewer. Style them with `theme.inlineNodes`, handle taps with `onPressInlineNode`, and change them with `updateInlineNode()`.
+- `validate` on attribute specs, which types attributes imported from HTML. It takes ProseMirror type names joined by `|`, such as `'number|null'`.
+
+### Changed
+
+- Attributes declared with `type` or `validate` are now typed on HTML import. Values that fail to parse, and whole numbers beyond the safe-integer range, now use the attribute default instead of the raw text.
+
 ## [2.3.1] - 2026-12-06
 
 ### Added
@@ -873,6 +884,7 @@ This is a hard cutover to shared native document, collaboration, and viewer boun
 - Controlled and uncontrolled content modes (HTML and JSON).
 - Undo/redo history.
 
+[Unreleased]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.3.1...HEAD
 [2.3.1]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.3.0...2.3.1
 [2.3.0]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.5...2.3.0
 [2.2.5]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.4...2.2.5

@@ -57,8 +57,18 @@ internal fun cellShapeStyleDigest(
         },
         theme.sourceTheme?.styleSheet?.shapingDigest(),
         theme.tableDirection
-    ).joinToString("|") + "|$nativeFontRevision|$fontEnvironmentRevision"
+    ).joinToString("|") + "|$nativeFontRevision|$fontEnvironmentRevision" +
+        inlineNodeStyleDigest(theme)
 )
+
+private const val INLINE_NODE_STYLE_DIGEST_PREFIX = "|inlineNodes="
+private const val INLINE_NODE_STYLE_SEPARATOR = ";"
+
+private fun inlineNodeStyleDigest(theme: PreparedProseTheme): String =
+    theme.sourceTheme?.inlineNodes?.takeIf { it.isNotEmpty() }?.toSortedMap()?.entries
+        ?.joinToString(INLINE_NODE_STYLE_SEPARATOR, INLINE_NODE_STYLE_DIGEST_PREFIX) {
+            "${it.key}=${it.value}"
+        }.orEmpty()
 
 internal fun cellShapeKey(
     contentKey: String,

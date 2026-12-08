@@ -70,7 +70,7 @@ impl LocalizedSplitCompiler {
             return Ok(None);
         }
         let mut root_traversal_work = 0usize;
-        let (root, _) = structural_parent_target(
+        let root = structural_parent_target(
             request_id,
             txn,
             XmlParentRef::Fragment(fragment.clone()),

@@ -508,6 +508,7 @@ data class EditorTheme(
     val contentInsets: EditorContentInsets? = null,
     val table: com.apollohg.editor.tables.TableStyle? = null,
     val styleSheet: EditorStyleSheet? = null,
+    val inlineNodes: Map<String, EditorElementStyle> = emptyMap(),
     val fontScale: Float = UNSCALED_FONT_SCALE
 ) {
     companion object {

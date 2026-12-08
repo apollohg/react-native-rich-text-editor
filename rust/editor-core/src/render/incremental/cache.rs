@@ -323,6 +323,9 @@ impl CachedRenderBlocks {
             }
             | RenderElement::VoidBlock {
                 node_type, attrs, ..
+            }
+            | RenderElement::InlineNodeStart {
+                node_type, attrs, ..
             } => node_type
                 .capacity()
                 .checked_add(Self::snapshot_boxed_json_map_bytes(attrs)?),
@@ -362,7 +365,7 @@ impl CachedRenderBlocks {
                     std::mem::size_of_val(context)
                         .saturating_add(context.kind.as_ref().map_or(0, String::capacity))
                 })),
-            RenderElement::BlockEnd => Some(0),
+            RenderElement::BlockEnd | RenderElement::InlineNodeEnd => Some(0),
         }
     }
 

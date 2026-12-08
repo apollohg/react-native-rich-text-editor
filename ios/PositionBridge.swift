@@ -210,6 +210,52 @@ final class PositionBridge {
         return biasForward ? NSMaxRange(range) : range.location
     }
 
+    static func inlineNodeRange(containing utf16Offset: Int, in text: NSAttributedString) -> NSRange? {
+        guard utf16Offset >= 0, utf16Offset < text.length,
+              text.attribute(editorInlineNodeBoxAttribute, at: utf16Offset, effectiveRange: nil) != nil
+        else { return nil }
+        var node = NSRange()
+        text.attribute(editorInlineNodeBoxAttribute, at: utf16Offset, longestEffectiveRange: &node, in: NSRange(location: 0, length: text.length))
+        return node
+    }
+
+    static func inlineNodeRange(strictlyContaining boundary: Int, in text: NSAttributedString) -> NSRange? {
+        guard let node = inlineNodeRange(containing: boundary, in: text), node.location < boundary else { return nil }
+        return node
+    }
+
+    static func nearerInlineNodeSide(of node: NSRange, to boundary: Int) -> Int {
+        boundary - node.location < NSMaxRange(node) - boundary ? node.location : NSMaxRange(node)
+    }
+
+    static func selectionOutsideInlineNodes(_ selection: NSRange, previous: NSRange?, in text: NSAttributedString) -> NSRange {
+        guard selection.length > 0 else {
+            let caret = boundaryOutsideInlineNode(selection.location, previous: previous?.length == 0 ? previous?.location : nil, in: text) {
+                nearerInlineNodeSide(of: $0, to: selection.location)
+            }
+            return NSRange(location: caret, length: 0)
+        }
+        if let node = inlineNodeRange(strictlyContaining: selection.location, in: text),
+           inlineNodeRange(strictlyContaining: NSMaxRange(selection), in: text) == node {
+            return node
+        }
+        let start = boundaryOutsideInlineNode(selection.location, previous: previous?.location, in: text) { $0.location }
+        let end = boundaryOutsideInlineNode(NSMaxRange(selection), previous: previous.map(NSMaxRange), in: text) { NSMaxRange($0) }
+        return NSRange(location: min(start, end), length: abs(end - start))
+    }
+
+    private static func boundaryOutsideInlineNode(
+        _ boundary: Int,
+        previous: Int?,
+        in text: NSAttributedString,
+        otherwise side: (NSRange) -> Int
+    ) -> Int {
+        guard let node = inlineNodeRange(strictlyContaining: boundary, in: text) else { return boundary }
+        if previous == node.location { return NSMaxRange(node) }
+        if previous == NSMaxRange(node) { return node.location }
+        return side(node)
+    }
+
     // MARK: - UITextRange <-> Scalar Range
 
     static func textRangeToScalarRange(

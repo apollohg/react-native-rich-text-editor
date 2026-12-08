@@ -13,6 +13,14 @@ use super::types::{
 };
 
 const VIEWER_SEMANTIC_KEY_VERSION: u8 = 1;
+const TEXT_RUN_HASH_TAG: u8 = 0;
+const INLINE_ATOM_HASH_TAG: u8 = 1;
+const BLOCK_ATOM_HASH_TAG: u8 = 2;
+const BLOCK_START_HASH_TAG: u8 = 3;
+const BLOCK_END_HASH_TAG: u8 = 4;
+const TABLE_HASH_TAG: u8 = 5;
+const INLINE_NODE_START_HASH_TAG: u8 = 6;
+const INLINE_NODE_END_HASH_TAG: u8 = 7;
 
 pub(crate) fn compile(request: FfiViewerCompileRequest) -> FfiViewerCompileResult {
     let result = crate::boundary::with_document_stack(|| {
@@ -141,7 +149,9 @@ fn is_image_atom(element: &RenderElement) -> bool {
         RenderElement::Table { .. }
         | RenderElement::TextRun { .. }
         | RenderElement::BlockStart { .. }
-        | RenderElement::BlockEnd => return false,
+        | RenderElement::BlockEnd
+        | RenderElement::InlineNodeStart { .. }
+        | RenderElement::InlineNodeEnd => return false,
     };
 
     is_image_node_identity(node_type, attrs)
@@ -320,6 +330,19 @@ pub(crate) fn viewer_leaf_element(
             is_container,
         },
         RenderElement::BlockEnd => FfiViewerElement::BlockEnd,
+        RenderElement::InlineNodeStart {
+            node_type,
+            doc_pos,
+            attrs,
+        } => FfiViewerElement::InlineNodeStart {
+            node_type,
+            doc_pos: origin + doc_pos,
+            attrs_json: canonical_attrs_json(&attrs),
+            text: crate::render::INLINE_NODE_START_EDGE.to_owned(),
+        },
+        RenderElement::InlineNodeEnd => FfiViewerElement::InlineNodeEnd {
+            text: crate::render::INLINE_NODE_END_EDGE.to_owned(),
+        },
     }
 }
 
@@ -415,11 +438,11 @@ fn semantic_key(
 fn hash_element(digest: &mut Sha256, element: &FfiViewerElement) {
     match element {
         FfiViewerElement::Table { table_id } => {
-            digest.update([5]);
+            digest.update([TABLE_HASH_TAG]);
             hash_string(digest, table_id);
         }
         FfiViewerElement::TextRun { text, marks } => {
-            digest.update([0]);
+            digest.update([TEXT_RUN_HASH_TAG]);
             hash_string(digest, text);
             hash_u32(digest, u32::try_from(marks.len()).unwrap_or(u32::MAX));
             for mark in marks {
@@ -433,7 +456,7 @@ fn hash_element(digest: &mut Sha256, element: &FfiViewerElement) {
             attrs_json,
             label,
         } => {
-            digest.update([1]);
+            digest.update([INLINE_ATOM_HASH_TAG]);
             hash_string(digest, node_type);
             hash_u32(digest, *doc_pos);
             hash_string(digest, attrs_json);
@@ -445,7 +468,7 @@ fn hash_element(digest: &mut Sha256, element: &FfiViewerElement) {
             attrs_json,
             label,
         } => {
-            digest.update([2]);
+            digest.update([BLOCK_ATOM_HASH_TAG]);
             hash_string(digest, node_type);
             hash_u32(digest, *doc_pos);
             hash_string(digest, attrs_json);
@@ -459,14 +482,30 @@ fn hash_element(digest: &mut Sha256, element: &FfiViewerElement) {
             list_context_json,
             is_container: _,
         } => {
-            digest.update([3]);
+            digest.update([BLOCK_START_HASH_TAG]);
             hash_string(digest, node_type);
             digest.update(depth.to_be_bytes());
             hash_optional_string(digest, list_context_json.as_deref());
             hash_optional_string(digest, language.as_deref());
             hash_optional_string(digest, text_align.as_deref());
         }
-        FfiViewerElement::BlockEnd => digest.update([4]),
+        FfiViewerElement::BlockEnd => digest.update([BLOCK_END_HASH_TAG]),
+        FfiViewerElement::InlineNodeStart {
+            node_type,
+            doc_pos,
+            attrs_json,
+            text,
+        } => {
+            digest.update([INLINE_NODE_START_HASH_TAG]);
+            hash_string(digest, node_type);
+            hash_u32(digest, *doc_pos);
+            hash_string(digest, attrs_json);
+            hash_string(digest, text);
+        }
+        FfiViewerElement::InlineNodeEnd { text } => {
+            digest.update([INLINE_NODE_END_HASH_TAG]);
+            hash_string(digest, text);
+        }
     }
 }
 
@@ -755,5 +794,15 @@ fn element_retained_bytes(element: &FfiViewerElement) -> usize {
             .saturating_add(language.as_ref().map_or(0, String::capacity))
             .saturating_add(text_align.as_ref().map_or(0, String::capacity)),
         FfiViewerElement::BlockEnd => 0,
+        FfiViewerElement::InlineNodeStart {
+            node_type,
+            attrs_json,
+            text,
+            ..
+        } => node_type
+            .capacity()
+            .saturating_add(attrs_json.capacity())
+            .saturating_add(text.capacity()),
+        FfiViewerElement::InlineNodeEnd { text } => text.capacity(),
     }
 }

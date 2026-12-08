@@ -92,7 +92,8 @@ impl YrsDocumentEngine {
                 )
             })?;
         let resolve_point = |field: &'static str,
-                             point: yrs_engine::RevisionedPosition|
+                             point: yrs_engine::RevisionedPosition,
+                             exit: crate::position::InlineNodeExit|
          -> yrs_engine::OperationResult<u32> {
             yrs_engine::position::editor_offset_to_doc_pos(
                 point.offset,
@@ -100,6 +101,7 @@ impl YrsDocumentEngine {
                 rendered_text,
                 &current.position_map,
                 &current.document,
+                exit,
             )
             .ok_or_else(|| {
                 yrs_engine::OperationError::selection_position_invalid(
@@ -110,9 +112,10 @@ impl YrsDocumentEngine {
             })
         };
         let relative_point = |field: &'static str,
-                              point: yrs_engine::RevisionedPosition|
+                              point: yrs_engine::RevisionedPosition,
+                              exit: crate::position::InlineNodeExit|
          -> yrs_engine::OperationResult<yrs_engine::RelativePoint> {
-            let document_position = resolve_point(field, point)?;
+            let document_position = resolve_point(field, point, exit)?;
             yrs_engine::position::doc_pos_to_relative_point(
                 &txn,
                 &fragment,
@@ -133,11 +136,17 @@ impl YrsDocumentEngine {
             yrs_engine::SelectionIntent::Preserve
             | yrs_engine::SelectionIntent::UseOperationResult => current.relative_selection.clone(),
             yrs_engine::SelectionIntent::Set(yrs_engine::SelectionInput::Text { anchor, head }) => {
-                let anchor_document = resolve_point("selection.anchor", *anchor)?;
+                let (anchor_exit, head_exit) = yrs_engine::position::inline_node_exits(
+                    *anchor,
+                    *head,
+                    rendered_text,
+                    &current.position_map,
+                );
+                let anchor_document = resolve_point("selection.anchor", *anchor, anchor_exit)?;
                 let head_document = if anchor == head {
                     anchor_document
                 } else {
-                    resolve_point("selection.head", *head)?
+                    resolve_point("selection.head", *head, head_exit)?
                 };
                 let normalized = Selection::text(anchor_document, head_document)
                     .normalized(&current.document, &current.position_map);
@@ -191,8 +200,8 @@ impl YrsDocumentEngine {
                     }
                 } else {
                     yrs_engine::RelativeSelection::Text {
-                        anchor: relative_point("selection.anchor", *anchor)?,
-                        head: relative_point("selection.head", *head)?,
+                        anchor: relative_point("selection.anchor", *anchor, anchor_exit)?,
+                        head: relative_point("selection.head", *head, head_exit)?,
                     }
                 }
             }

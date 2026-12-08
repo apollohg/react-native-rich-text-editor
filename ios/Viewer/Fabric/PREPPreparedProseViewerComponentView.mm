@@ -183,6 +183,7 @@ int64_t ComponentTagFromState(
   BOOL _atomDispatchSuspended;
 #if DEBUG
   void (^_atomEventSink)(NSDictionary<NSString *, id> *event);
+  void (^_inlineNodePressEventSink)(NSDictionary<NSString *, id> *event);
 #endif
   id _codeHighlightingObserver;
   id _codeHighlightingFailureObserver;
@@ -294,6 +295,33 @@ int64_t ComponentTagFromState(
   return YES;
 }
 
+- (BOOL)preparedProseDrawingView:(PREPPreparedProseDrawingView *)view
+            didActivateInlineNode:(NSString *)nodeType
+                           docPos:(uint32_t)docPos
+                             text:(NSString *)text
+                        attrsJSON:(NSString *)attrsJSON
+{
+  const auto eventEmitter = std::static_pointer_cast<const PreparedProseViewerEventEmitter>(_eventEmitter);
+  if (!eventEmitter) return NO;
+#if DEBUG
+  if (_inlineNodePressEventSink) {
+    _inlineNodePressEventSink(@{
+      @"nodeType": nodeType,
+      @"docPos": @(static_cast<double>(docPos)),
+      @"text": text,
+      @"attrsJson": attrsJSON,
+    });
+  }
+#endif
+  eventEmitter->onPressInlineNode({
+      .nodeType = std::string(nodeType.UTF8String ?: ""),
+      .docPos = static_cast<double>(docPos),
+      .attrsJson = std::string(attrsJSON.UTF8String ?: ""),
+      .text = std::string(text.UTF8String ?: ""),
+  });
+  return YES;
+}
+
 - (void)updateProps:(const Props::Shared &)props oldProps:(const Props::Shared &)oldProps
 {
   [super updateProps:props oldProps:oldProps];
@@ -308,6 +336,7 @@ int64_t ComponentTagFromState(
   _viewerProps = nextProps;
   [self beginSemanticImageGenerationIfPossible];
   _drawingView.linkInteractionsEnabled = nextProps->enableLinkTaps;
+  _drawingView.inlineNodeInteractionsEnabled = nextProps->inlineNodeInteractionsEnabled;
   if (generationChanged && _hasReceivedUsableLayoutMetrics) {
     [self installMeasuredArtifactIfAttached];
   }
@@ -557,6 +586,11 @@ int64_t ComponentTagFromState(
 - (void)prep_setAtomEventSink:(void (^)(NSDictionary<NSString *, id> *event))sink
 {
   _atomEventSink = [sink copy];
+}
+
+- (void)prep_setInlineNodePressEventSink:(void (^)(NSDictionary<NSString *, id> *event))sink
+{
+  _inlineNodePressEventSink = [sink copy];
 }
 #endif
 

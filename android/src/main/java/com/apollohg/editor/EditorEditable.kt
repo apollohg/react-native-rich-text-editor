@@ -54,7 +54,9 @@ internal class EditorEditable(text: CharSequence = "") : SpannableStringBuilder(
 
     override fun setSpan(what: Any?, start: Int, end: Int, flags: Int) {
         if (what !is NoCopySpan) spanVersion++
-        if (what is Annotation) contentVersion = nextContentVersion()
+        if (what is Annotation || what is EditorInlineNodeSpan) {
+            contentVersion = nextContentVersion()
+        }
         rememberWatcher(what)
         try {
             super.setSpan(what, start, end, flags)
@@ -65,7 +67,9 @@ internal class EditorEditable(text: CharSequence = "") : SpannableStringBuilder(
 
     override fun removeSpan(what: Any?) {
         if (what !is NoCopySpan) spanVersion++
-        if (what is Annotation) contentVersion = nextContentVersion()
+        if (what is Annotation || what is EditorInlineNodeSpan) {
+            contentVersion = nextContentVersion()
+        }
         watcherSpans.removeAll { it === what }
         super.removeSpan(what)
     }

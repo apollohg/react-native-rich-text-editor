@@ -10,7 +10,7 @@ import android.view.inputmethod.CursorAnchorInfo
 
 internal fun EditorEditText.buildSurfaceCursorAnchorInfo(): CursorAnchorInfo {
     val mapper = imeTextCoordinateMapperForEditor()
-        ?: ImeTextCoordinateMapper.build(editableText, inputConnectionGeneration)
+        ?: ImeTextCoordinateMapper.build(editableText, inputConnectionGeneration, holdsInlineNodes)
     val raw = editableText
     val layout = layout
     val originX = totalPaddingLeft.toFloat() - scrollX

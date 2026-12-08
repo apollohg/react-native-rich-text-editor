@@ -1,5 +1,5 @@
 use crate::model::{Document, Node};
-use crate::position::PositionMap;
+use crate::position::{InlineNodeExit, PositionMap};
 use crate::schema::content_rule::WorkBudget;
 use crate::schema::Schema;
 use crate::yrs_engine;
@@ -196,11 +196,16 @@ pub(super) fn resolve_insert_node_base_position(
     })?;
 
     let mut exhausted = false;
-    let fallback = position_map.scalar_to_doc_metered(scalar_offset, document, |amount| {
-        let admitted = resolver_budget.consume_n(amount);
-        exhausted |= !admitted;
-        admitted
-    });
+    let fallback = position_map.scalar_to_doc_metered(
+        scalar_offset,
+        document,
+        InlineNodeExit::Nearest,
+        |amount| {
+            let admitted = resolver_budget.consume_n(amount);
+            exhausted |= !admitted;
+            admitted
+        },
+    );
     if exhausted {
         return Err(resolver_budget_exhausted(
             request_id,

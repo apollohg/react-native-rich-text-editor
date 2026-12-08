@@ -267,6 +267,16 @@ enum CommandEnvelope {
         #[serde(default)]
         attrs: HashMap<String, serde_json::Value>,
     },
+    UpdateInlineNode {
+        #[serde(rename = "docPos")]
+        doc_pos: u32,
+        #[serde(rename = "nodeType")]
+        node_type: String,
+        #[serde(default)]
+        attrs: Option<HashMap<String, serde_json::Value>>,
+        #[serde(default)]
+        text: Option<String>,
+    },
     ResizeImage {
         at: PositionEnvelope,
         width: u32,
@@ -548,6 +558,17 @@ impl From<CommandEnvelope> for TypedCommand {
             CommandEnvelope::UpdateNodeAttrs { doc_pos, attrs } => {
                 Self::UpdateNodeAttrs { doc_pos, attrs }
             }
+            CommandEnvelope::UpdateInlineNode {
+                doc_pos,
+                node_type,
+                attrs,
+                text,
+            } => Self::UpdateInlineNode {
+                doc_pos,
+                node_type,
+                attrs,
+                text,
+            },
             CommandEnvelope::ResizeImage { at, width, height } => Self::ResizeImage {
                 at: at.into(),
                 width,

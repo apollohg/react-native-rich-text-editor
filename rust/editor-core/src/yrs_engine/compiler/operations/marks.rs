@@ -11,9 +11,11 @@ use crate::yrs_engine::compiler::text_boundaries::text_boundaries;
 use crate::yrs_engine::compiler::{
     map_transform_error, merge_history_class, HistoryClass, MutationLookupTransition,
 };
-use crate::yrs_engine::mutation::{mark_attr, removed_mark_attr};
+use crate::yrs_engine::mutation::{mark_attr, removed_mark_attr, MutationCompiler};
 use crate::yrs_engine::{OperationError, OperationResult, TypedOperation};
+use smallvec::SmallVec;
 use std::borrow::Cow;
+use yrs::types::Attrs;
 
 impl OperationCompiler<'_> {
     #[inline]
@@ -122,7 +124,13 @@ impl OperationCompiler<'_> {
                             context.schema,
                             lowering,
                         )?;
-                        lowering.format(operation_index, from, to, &boundaries, mark_attr(mark))?;
+                        format_outside_inline_nodes(
+                            lowering,
+                            operation_index,
+                            base_position_map.ranges_outside_inline_nodes(from, to, &preview),
+                            &boundaries,
+                            mark_attr(mark),
+                        )?;
                     } else if localized_format.is_some() {
                         let boundaries = text_boundaries(
                             request_id,
@@ -216,10 +224,10 @@ impl OperationCompiler<'_> {
                             context.schema,
                             lowering,
                         )?;
-                        lowering.format(
+                        format_outside_inline_nodes(
+                            lowering,
                             operation_index,
-                            from,
-                            to,
+                            base_position_map.ranges_outside_inline_nodes(from, to, &preview),
                             &boundaries,
                             removed_mark_attr(mark_type),
                         )?;
@@ -321,7 +329,13 @@ impl OperationCompiler<'_> {
                             context.schema,
                             lowering,
                         )?;
-                        lowering.format(operation_index, from, to, &boundaries, mark_attr(mark))?;
+                        format_outside_inline_nodes(
+                            lowering,
+                            operation_index,
+                            base_position_map.ranges_outside_inline_nodes(from, to, &preview),
+                            &boundaries,
+                            mark_attr(mark),
+                        )?;
                     }
                 }
                 let step_map = remove_map.compose(&add_map);
@@ -384,4 +398,20 @@ impl OperationCompiler<'_> {
             },
         ))
     }
+}
+
+fn format_outside_inline_nodes(
+    lowering: &mut MutationCompiler,
+    operation_index: usize,
+    ranges: SmallVec<[(u32, u32); 1]>,
+    boundaries: &[u32],
+    attrs: Attrs,
+) -> OperationResult<()> {
+    let Some((&(last_from, last_to), leading)) = ranges.split_last() else {
+        return Ok(());
+    };
+    for &(from, to) in leading {
+        lowering.format(operation_index, from, to, boundaries, attrs.clone())?;
+    }
+    lowering.format(operation_index, last_from, last_to, boundaries, attrs)
 }

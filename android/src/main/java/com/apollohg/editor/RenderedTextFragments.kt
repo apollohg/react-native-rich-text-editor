@@ -8,8 +8,10 @@ import android.text.SpannedString
 import android.text.TextUtils
 import java.util.IdentityHashMap
 
-internal fun concatenateRenderedText(fragments: List<Spanned>): SpannableStringBuilder =
-    SpannableStringBuilder(RenderedTextFragments(fragments))
+internal fun concatenateRenderedText(fragments: List<RenderTextBuilder>): RenderTextBuilder =
+    RenderTextBuilder(RenderedTextFragments(fragments)).also { text ->
+        text.holdsInlineNodes = fragments.any { it.holdsInlineNodes }
+    }
 
 internal fun immutableRenderedText(
     text: CharSequence,

@@ -186,7 +186,7 @@ fn mark_value_projection_equal(left: &Any, right: &Any) -> bool {
         || (!left_omits_attrs && !right_omits_attrs && any_projection_equal(left, right))
 }
 
-fn actual_marks_equal(left: Option<&Attrs>, right: Option<&Attrs>) -> bool {
+pub(crate) fn actual_marks_equal(left: Option<&Attrs>, right: Option<&Attrs>) -> bool {
     let left_len = left.map_or(0, Attrs::len);
     let right_len = right.map_or(0, Attrs::len);
     if left_len != right_len {

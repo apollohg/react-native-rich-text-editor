@@ -8,7 +8,19 @@ import {
     type TableNamingPreset,
 } from '@apollohg/react-native-rich-text-editor';
 
-import { BOLD, ITALIC, STRIKE, UNDERLINE, heading, link, listItem, paragraph, text } from './documentNodes';
+import {
+    BOLD,
+    ITALIC,
+    STATUS_STATES,
+    STRIKE,
+    UNDERLINE,
+    heading,
+    link,
+    listItem,
+    paragraph,
+    statusNode,
+    text,
+} from './documentNodes';
 import {
     table,
     tableRow,
@@ -104,6 +116,11 @@ export const INITIAL_DOCUMENT: DocumentJSON = {
             content: [ text('const greet = (name: string) => {\n    return `Hello, ${name}!`;\n};') ],
         },
         heading(2, 'Today'),
+        paragraph(
+            text('The launch review is currently '),
+            statusNode(STATUS_STATES[1]),
+            text(' and this sentence wraps around it. Tap the badge to move it to the next state.')
+        ),
         {
             type: TASK_LIST_NODE_NAME,
             content: [

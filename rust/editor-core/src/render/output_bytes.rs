@@ -36,6 +36,9 @@ pub(crate) fn render_element_bytes(element: &RenderElement) -> usize {
         }
         | RenderElement::VoidBlock {
             node_type, attrs, ..
+        }
+        | RenderElement::InlineNodeStart {
+            node_type, attrs, ..
         } => string_bytes(node_type)
             .saturating_add(4)
             .saturating_add(attrs_bytes(attrs)),
@@ -73,7 +76,7 @@ pub(crate) fn render_element_bytes(element: &RenderElement) -> usize {
             .saturating_add(list_context.as_ref().map_or(0, |context| {
                 18usize.saturating_add(context.kind.as_ref().map_or(0, |kind| string_bytes(kind)))
             })),
-        RenderElement::BlockEnd => 0,
+        RenderElement::BlockEnd | RenderElement::InlineNodeEnd => 0,
     };
     1usize.saturating_add(payload)
 }

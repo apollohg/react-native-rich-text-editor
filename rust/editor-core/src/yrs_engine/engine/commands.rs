@@ -218,7 +218,8 @@ impl YrsDocumentEngine {
             .as_ref()
             .ok_or_else(|| yrs_engine::OperationError::engine_not_ready(request_id))?;
         let resolve = |field: &'static str,
-                       point: yrs_engine::RevisionedPosition|
+                       point: yrs_engine::RevisionedPosition,
+                       exit: crate::position::InlineNodeExit|
          -> yrs_engine::OperationResult<u32> {
             yrs_engine::position::editor_offset_to_doc_pos(
                 point.offset,
@@ -226,6 +227,7 @@ impl YrsDocumentEngine {
                 &state.rendered_text,
                 &state.position_map,
                 &state.document,
+                exit,
             )
             .ok_or_else(|| {
                 yrs_engine::OperationError::selection_position_invalid(
@@ -264,8 +266,14 @@ impl YrsDocumentEngine {
             };
         match selection {
             yrs_engine::SelectionInput::Text { anchor, head } => {
-                let anchor = resolve("selection.anchor", *anchor)?;
-                let head = resolve("selection.head", *head)?;
+                let (anchor_exit, head_exit) = yrs_engine::position::inline_node_exits(
+                    *anchor,
+                    *head,
+                    &state.rendered_text,
+                    &state.position_map,
+                );
+                let anchor = resolve("selection.anchor", *anchor, anchor_exit)?;
+                let head = resolve("selection.head", *head, head_exit)?;
                 let normalized =
                     Selection::text(anchor, head).normalized(&state.document, &state.position_map);
                 let Selection::Text { anchor, head } = normalized else {

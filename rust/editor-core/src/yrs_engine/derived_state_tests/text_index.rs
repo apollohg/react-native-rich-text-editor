@@ -499,3 +499,48 @@ fn localized_text_index_fails_closed_at_each_fallible_allocation_stage() {
         assert!(state.localized_text_index.is_none(), "stage {stage:?}");
     }
 }
+
+#[test]
+fn localized_text_index_counts_inline_content_node_scalars() {
+    use crate::test_support::inline_node_schema::{inline_tag_schema, tag_doc_json};
+
+    let schema = inline_tag_schema();
+    let state = initialize_test_document(&schema, tag_doc_json()).expect("valid indexed state");
+    let leaves = state
+        .localized_text_index
+        .as_ref()
+        .expect("a document holding an inline content node keeps its text leaf index")
+        .leaves();
+    let node_scalars = crate::render::inline_content_node_scalar_len(
+        state.document.root().child(0).unwrap().child(1).unwrap(),
+        &schema,
+    );
+    assert_eq!(
+        leaves
+            .iter()
+            .map(|leaf| (
+                leaf.doc_start,
+                leaf.doc_end,
+                leaf.scalar_start,
+                leaf.scalar_end
+            ))
+            .collect::<Vec<_>>(),
+        [(1, 3, 0, 2), (7, 9, 2 + node_scalars, 4 + node_scalars)],
+        "only the paragraph's own text is addressable, after the node's scalars"
+    );
+    for leaf in &leaves {
+        assert_eq!(
+            state
+                .position_map
+                .doc_to_scalar(leaf.doc_start, &state.document),
+            leaf.scalar_start
+        );
+        assert_eq!(
+            state
+                .position_map
+                .doc_to_scalar(leaf.doc_end, &state.document),
+            leaf.scalar_end
+        );
+    }
+    assert_eq!(state.rendered_scalars, state.position_map.total_scalars());
+}

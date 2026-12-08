@@ -7,17 +7,61 @@ pub mod update;
 use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::sync::Arc;
 use storage::Blocks;
 
 use crate::model::node::Node;
 use crate::model::resolved_pos::ResolvedPos;
 use crate::model::Document;
 use crate::render;
+use crate::render::InlineNodeRoles;
 use crate::schema::Schema;
 
 use delta_tree::DeltaTree;
 
 const BLOCK_PATH_INLINE_CAPACITY: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InlineNodeExit {
+    Nearest,
+    Before,
+    After,
+}
+
+impl InlineNodeExit {
+    pub(crate) fn for_endpoints(first: u32, second: u32) -> (Self, Self) {
+        match first.cmp(&second) {
+            std::cmp::Ordering::Equal => (Self::Nearest, Self::Nearest),
+            std::cmp::Ordering::Less => (Self::Before, Self::After),
+            std::cmp::Ordering::Greater => (Self::After, Self::Before),
+        }
+    }
+
+    fn side(self, before: u32, after: u32, distance_before: u32, distance_after: u32) -> u32 {
+        match self {
+            Self::Before => before,
+            Self::After => after,
+            Self::Nearest if distance_before < distance_after => before,
+            Self::Nearest => after,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct InlineNodeTypes<'a> {
+    hard_breaks: &'a HashSet<String>,
+    inline_content_nodes: &'a HashSet<String>,
+}
+
+impl InlineNodeRoles for InlineNodeTypes<'_> {
+    fn is_hard_break(&self, node_type: &str) -> bool {
+        self.hard_breaks.contains(node_type)
+    }
+
+    fn is_inline_content_node(&self, node_type: &str) -> bool {
+        self.inline_content_nodes.contains(node_type)
+    }
+}
 
 #[cfg(test)]
 std::thread_local! {
@@ -88,7 +132,8 @@ impl Clone for BlockMapping {
 pub struct PositionMap {
     blocks: Blocks,
     prefix_deltas: DeltaTree,
-    hard_break_node_types: HashSet<String>,
+    hard_break_node_types: Arc<HashSet<String>>,
+    inline_content_node_types: Arc<HashSet<String>>,
 }
 
 impl PositionMap {
@@ -102,7 +147,22 @@ impl PositionMap {
         Self {
             blocks: Blocks::Dense(blocks),
             prefix_deltas: DeltaTree::empty(),
-            hard_break_node_types: schema.hard_break_node_types().map(str::to_owned).collect(),
+            hard_break_node_types: Arc::new(
+                schema.hard_break_node_types().map(str::to_owned).collect(),
+            ),
+            inline_content_node_types: Arc::new(
+                schema
+                    .inline_content_node_types()
+                    .map(str::to_owned)
+                    .collect(),
+            ),
+        }
+    }
+
+    fn inline_node_types(&self) -> InlineNodeTypes<'_> {
+        InlineNodeTypes {
+            hard_breaks: &self.hard_break_node_types,
+            inline_content_nodes: &self.inline_content_node_types,
         }
     }
 
@@ -154,9 +214,159 @@ impl PositionMap {
     /// fall on a block break are mapped to the end of the preceding block's
     /// content.
     pub fn scalar_to_doc(&self, scalar_offset: u32, doc: &Document) -> u32 {
-        self.scalar_to_doc_metered(scalar_offset, doc, |_| true)
+        self.scalar_to_doc_exiting(scalar_offset, doc, InlineNodeExit::Nearest)
+    }
+
+    pub(crate) fn scalar_to_doc_exiting(
+        &self,
+        scalar_offset: u32,
+        doc: &Document,
+        exit: InlineNodeExit,
+    ) -> u32 {
+        self.scalar_to_doc_metered(scalar_offset, doc, exit, |_| true)
             .map(|(position, _)| position)
             .unwrap_or(0)
+    }
+
+    pub(crate) fn scalar_range_to_doc(
+        &self,
+        scalar_from: u32,
+        scalar_to: u32,
+        doc: &Document,
+    ) -> (u32, u32) {
+        (
+            self.scalar_to_doc_exiting(scalar_from, doc, InlineNodeExit::Before),
+            self.scalar_to_doc_exiting(scalar_to, doc, InlineNodeExit::After),
+        )
+    }
+
+    pub(crate) fn exit_inline_node(
+        &self,
+        doc_pos: u32,
+        doc: &Document,
+        exit: InlineNodeExit,
+    ) -> u32 {
+        if !self.declares_inline_content_nodes() {
+            return doc_pos;
+        }
+        self.find_block_for_doc_pos(doc_pos)
+            .and_then(|block_idx| self.enclosing_inline_node_bounds(block_idx, doc_pos, doc))
+            .map_or(doc_pos, |(before, after)| {
+                exit.side(before, after, doc_pos - before, after - doc_pos)
+            })
+    }
+
+    pub(crate) fn declares_inline_content_nodes(&self) -> bool {
+        !self.inline_content_node_types.is_empty()
+    }
+
+    pub(crate) fn scalar_is_inside_inline_node(&self, scalar_offset: u32, doc: &Document) -> bool {
+        if !self.declares_inline_content_nodes() {
+            return false;
+        }
+        let before = self.scalar_to_doc_exiting(scalar_offset, doc, InlineNodeExit::Before);
+        self.inline_content_node_at(before, doc)
+            .and_then(|node| self.inline_content_node_scalar_len(node))
+            .is_some_and(|node_scalars| {
+                let node_start = self.doc_to_scalar(before, doc);
+                node_start < scalar_offset
+                    && scalar_offset < node_start.saturating_add(node_scalars)
+            })
+    }
+
+    fn inline_content_node_at<'doc>(
+        &self,
+        doc_pos: u32,
+        doc: &'doc Document,
+    ) -> Option<&'doc Node> {
+        let resolved = doc.resolve(doc_pos).ok()?;
+        let mut child_start = 0u32;
+        for child in resolved.parent(doc).content()?.iter() {
+            if child_start == resolved.parent_offset {
+                return self.is_inline_content_node(child).then_some(child);
+            }
+            if child_start > resolved.parent_offset {
+                return None;
+            }
+            child_start = child_start.checked_add(child.node_size())?;
+        }
+        None
+    }
+
+    pub(crate) fn ranges_outside_inline_nodes(
+        &self,
+        from: u32,
+        to: u32,
+        doc: &Document,
+    ) -> SmallVec<[(u32, u32); 1]> {
+        let whole = SmallVec::from_buf([(from, to)]);
+        if !self.declares_inline_content_nodes() {
+            return whole;
+        }
+        let Ok(resolved) = doc.resolve(from) else {
+            return whole;
+        };
+        let Some(content) = resolved.parent(doc).content() else {
+            return whole;
+        };
+        let mut ranges = SmallVec::new();
+        let mut start = from;
+        let mut child_start = from - resolved.parent_offset;
+        for child in content.iter() {
+            if child_start >= to {
+                break;
+            }
+            let child_end = child_start.saturating_add(child.node_size());
+            if child_end > start && self.is_inline_content_node(child) {
+                if child_start > start {
+                    ranges.push((start, child_start));
+                }
+                start = child_end;
+            }
+            child_start = child_end;
+        }
+        if start < to {
+            ranges.push((start, to));
+        }
+        ranges
+    }
+
+    pub(crate) fn is_inside_inline_node(
+        &self,
+        block_idx: usize,
+        doc_pos: u32,
+        doc: &Document,
+    ) -> bool {
+        self.declares_inline_content_nodes()
+            && self
+                .enclosing_inline_node_bounds(block_idx, doc_pos, doc)
+                .is_some()
+    }
+
+    fn enclosing_inline_node_bounds(
+        &self,
+        block_idx: usize,
+        doc_pos: u32,
+        doc: &Document,
+    ) -> Option<(u32, u32)> {
+        let block = self.blocks.get(block_idx)?;
+        if block.is_void_block {
+            return None;
+        }
+        let mut child_start = self.effective_doc_start(block_idx);
+        for child in doc.node_at(&block.node_path)?.content()?.iter() {
+            if doc_pos <= child_start {
+                return None;
+            }
+            let child_end = child_start.checked_add(child.node_size())?;
+            if doc_pos < child_end {
+                return self
+                    .is_inline_content_node(child)
+                    .then_some((child_start, child_end));
+            }
+            child_start = child_end;
+        }
+        None
     }
 
     pub(crate) fn block_range_for_path(&self, path: &[u32]) -> std::ops::Range<usize> {
@@ -212,7 +422,8 @@ impl PositionMap {
                 doc_start.checked_add(scalar_to_doc_intra_block_metered(
                     node,
                     intra - block.scalar_prefix_len,
-                    &self.hard_break_node_types,
+                    self.inline_node_types(),
+                    InlineNodeExit::Nearest,
                     &mut |_| true,
                 )?)?
             };
@@ -225,6 +436,7 @@ impl PositionMap {
         &self,
         scalar_offset: u32,
         doc: &Document,
+        exit: InlineNodeExit,
         mut consume: impl FnMut(usize) -> bool,
     ) -> Option<(u32, usize)> {
         if self.blocks.is_empty() {
@@ -279,7 +491,8 @@ impl PositionMap {
             Some(node) => scalar_to_doc_intra_block_metered(
                 node,
                 intra_scalar,
-                &self.hard_break_node_types,
+                self.inline_node_types(),
+                exit,
                 &mut consume,
             )?,
             None => intra_scalar, // fallback: assume 1:1 mapping
@@ -332,7 +545,7 @@ impl PositionMap {
                 let block_node = doc.node_at(&block.node_path);
                 let intra_scalar = match block_node {
                     Some(node) => {
-                        doc_to_scalar_intra_block(node, intra_doc, &self.hard_break_node_types)
+                        doc_to_scalar_intra_block(node, intra_doc, self.inline_node_types())
                     }
                     None => intra_doc, // fallback
                 };
@@ -357,7 +570,16 @@ impl PositionMap {
     ///   - Node close tag: snap to last content position inside the node.
     ///   - Between blocks: snap to start of next block's content, or end of
     ///     previous block's content.
-    pub fn normalize_cursor_pos(&self, doc_pos: u32, _doc: &Document) -> u32 {
+    pub(crate) fn normalize_cursor_pos(
+        &self,
+        doc_pos: u32,
+        doc: &Document,
+        exit: InlineNodeExit,
+    ) -> u32 {
+        self.exit_inline_node(self.snap_to_block_content(doc_pos), doc, exit)
+    }
+
+    fn snap_to_block_content(&self, doc_pos: u32) -> u32 {
         if self.blocks.is_empty() {
             return 0;
         }
@@ -388,23 +610,23 @@ impl PositionMap {
     }
 
     pub(crate) fn forward_cursor_pos(&self, doc_pos: u32, doc: &Document) -> u32 {
-        let normalized = self.normalize_cursor_pos(doc_pos, doc);
-        if normalized == doc_pos {
-            return doc_pos;
+        let snapped = self.snap_to_block_content(doc_pos);
+        if snapped == doc_pos {
+            return self.exit_inline_node(doc_pos, doc, InlineNodeExit::After);
         }
         self.next_block_start(doc_pos)
             .or_else(|| self.previous_block_end(doc_pos))
-            .unwrap_or(normalized)
+            .unwrap_or(snapped)
     }
 
     pub(crate) fn backward_cursor_pos(&self, doc_pos: u32, doc: &Document) -> u32 {
-        let normalized = self.normalize_cursor_pos(doc_pos, doc);
-        if normalized == doc_pos {
-            return doc_pos;
+        let snapped = self.snap_to_block_content(doc_pos);
+        if snapped == doc_pos {
+            return self.exit_inline_node(doc_pos, doc, InlineNodeExit::Before);
         }
         self.previous_block_end(doc_pos)
             .or_else(|| self.next_block_start(doc_pos))
-            .unwrap_or(normalized)
+            .unwrap_or(snapped)
     }
 
     fn next_block_start(&self, doc_pos: u32) -> Option<u32> {
@@ -479,6 +701,15 @@ impl PositionMap {
             .then(|| inline_void_visible_scalar_len(node, &self.hard_break_node_types))
     }
 
+    pub(crate) fn is_inline_content_node(&self, node: &Node) -> bool {
+        node.is_element() && self.inline_content_node_types.contains(node.node_type())
+    }
+
+    pub(crate) fn inline_content_node_scalar_len(&self, node: &Node) -> Option<u32> {
+        self.is_inline_content_node(node)
+            .then(|| render::inline_content_node_scalar_len(node, &self.inline_node_types()))
+    }
+
     pub(crate) fn has_effective_stored_bounds(&self) -> bool {
         self.prefix_deltas.is_empty()
     }
@@ -492,32 +723,38 @@ impl PositionMap {
             .capacity()
             .checked_mul(std::mem::size_of::<BlockMapping>())?;
         let spilled_path_bytes = self.blocks.spilled_path_bytes()?;
-        let hard_break_capacity = self.hard_break_node_types.capacity();
-        let hard_break_bucket_count_bound = if hard_break_capacity == 0 {
-            0
-        } else {
-            // `HashSet::capacity()` reports the element capacity at its load
-            // factor. Twice that capacity plus one bounds both buckets and the
-            // trailing control group without relying on hashbrown internals.
-            hard_break_capacity.checked_mul(2)?.checked_add(1)?
-        };
-        // A bucket stores one String plus control metadata. One usize of
-        // control charge per bucket also covers the trailing SIMD control
-        // group used by the standard hash-table implementation.
-        let hard_break_table_bytes = hard_break_bucket_count_bound.checked_mul(
-            std::mem::size_of::<String>().checked_add(std::mem::size_of::<usize>())?,
-        )?;
-        let hard_break_string_bytes = self
-            .hard_break_node_types
-            .iter()
-            .try_fold(0usize, |total, value| total.checked_add(value.capacity()))?;
 
         block_bytes
             .checked_add(spilled_path_bytes)?
             .checked_add(self.prefix_deltas.history_snapshot_clone_retained_bytes()?)?
-            .checked_add(hard_break_table_bytes)?
-            .checked_add(hard_break_string_bytes)
+            .checked_add(node_type_set_clone_retained_bytes(
+                &self.hard_break_node_types,
+            )?)?
+            .checked_add(node_type_set_clone_retained_bytes(
+                &self.inline_content_node_types,
+            )?)
     }
+}
+
+fn node_type_set_clone_retained_bytes(node_types: &HashSet<String>) -> Option<usize> {
+    let capacity = node_types.capacity();
+    let bucket_count_bound = if capacity == 0 {
+        0
+    } else {
+        // `HashSet::capacity()` reports the element capacity at its load
+        // factor. Twice that capacity plus one bounds both buckets and the
+        // trailing control group without relying on hashbrown internals.
+        capacity.checked_mul(2)?.checked_add(1)?
+    };
+    // A bucket stores one String plus control metadata. One usize of
+    // control charge per bucket also covers the trailing SIMD control
+    // group used by the standard hash-table implementation.
+    let table_bytes = bucket_count_bound
+        .checked_mul(std::mem::size_of::<String>().checked_add(std::mem::size_of::<usize>())?)?;
+    let string_bytes = node_types
+        .iter()
+        .try_fold(0usize, |total, value| total.checked_add(value.capacity()))?;
+    table_bytes.checked_add(string_bytes)
 }
 
 /// Walk a text block node's content and convert a scalar offset to a doc
@@ -528,7 +765,8 @@ impl PositionMap {
 fn scalar_to_doc_intra_block_metered(
     block_node: &Node,
     scalar_offset: u32,
-    hard_break_node_types: &HashSet<String>,
+    types: InlineNodeTypes<'_>,
+    exit: InlineNodeExit,
     consume: &mut impl FnMut(usize) -> bool,
 ) -> Option<u32> {
     let content = block_node.content()?;
@@ -555,19 +793,57 @@ fn scalar_to_doc_intra_block_metered(
             if !consume(inline_void_render_work(child)?) {
                 return None;
             }
-            let visible_len = inline_void_visible_scalar_len(child, hard_break_node_types);
+            let visible_len = inline_void_visible_scalar_len(child, types.hard_breaks);
             if scalars_consumed.checked_add(visible_len)? > scalar_offset {
                 return Some(doc_offset);
             }
             scalars_consumed = scalars_consumed.checked_add(visible_len)?;
             doc_offset = doc_offset.checked_add(1)?; // void = 1 doc token
+        } else if types.is_inline_content_node(child.node_type()) {
+            consume_inline_content_node_work(child, types, consume)?;
+            let node_scalars = render::inline_content_node_scalar_len(child, &types);
+            let scalars_after = scalars_consumed.checked_add(node_scalars)?;
+            let doc_after = doc_offset.checked_add(child.node_size())?;
+            if scalars_after > scalar_offset {
+                let scalars_inside = scalar_offset - scalars_consumed;
+                return Some(if scalars_inside == 0 {
+                    doc_offset
+                } else {
+                    exit.side(
+                        doc_offset,
+                        doc_after,
+                        scalars_inside,
+                        scalars_after - scalar_offset,
+                    )
+                });
+            }
+            scalars_consumed = scalars_after;
+            doc_offset = doc_after;
         } else {
-            // Nested element inside a "text block" — shouldn't happen normally.
             doc_offset = doc_offset.checked_add(child.node_size())?;
         }
     }
 
     Some(doc_offset)
+}
+
+fn consume_inline_content_node_work(
+    node: &Node,
+    types: InlineNodeTypes<'_>,
+    consume: &mut impl FnMut(usize) -> bool,
+) -> Option<()> {
+    for inline in render::flattened_inline_content(node, &types) {
+        let work = match inline.kind {
+            render::FlattenedInlineKind::Text => inline.node.text_str()?.len(),
+            render::FlattenedInlineKind::HardBreak | render::FlattenedInlineKind::Void => {
+                inline_void_render_work(inline.node)?
+            }
+        };
+        if !consume(1) || !consume(work) {
+            return None;
+        }
+    }
+    Some(())
 }
 
 fn inline_void_render_work(node: &Node) -> Option<usize> {
@@ -595,7 +871,7 @@ fn inline_void_render_work(node: &Node) -> Option<usize> {
 fn doc_to_scalar_intra_block(
     block_node: &Node,
     doc_offset: u32,
-    hard_break_node_types: &HashSet<String>,
+    types: InlineNodeTypes<'_>,
 ) -> u32 {
     let content = match block_node.content() {
         Some(c) => c,
@@ -619,21 +895,52 @@ fn doc_to_scalar_intra_block(
                 return scalar_offset;
             }
             doc_consumed += 1;
-            scalar_offset += inline_void_visible_scalar_len(child, hard_break_node_types);
+            scalar_offset += inline_void_visible_scalar_len(child, types.hard_breaks);
         } else {
             let node_size = child.node_size();
+            let is_inline_content_node = types.is_inline_content_node(child.node_type());
             if doc_consumed + node_size > doc_offset {
-                // Position is inside a nested element in a text block.
-                // This shouldn't happen in well-formed documents, but
-                // snap to the scalar position before it.
+                if is_inline_content_node {
+                    scalar_offset += inline_content_node_offset_to_scalar(
+                        child,
+                        doc_offset - doc_consumed,
+                        types,
+                    );
+                }
                 return scalar_offset;
             }
             doc_consumed += node_size;
-            // Nested elements don't contribute scalars in a text block.
+            if is_inline_content_node {
+                scalar_offset += render::inline_content_node_scalar_len(child, &types);
+            }
         }
     }
 
     scalar_offset
+}
+
+fn inline_content_node_offset_to_scalar(
+    node: &Node,
+    node_offset: u32,
+    types: InlineNodeTypes<'_>,
+) -> u32 {
+    let Some(content_offset) = node_offset.checked_sub(render::INLINE_NODE_TOKEN_SIZE) else {
+        return 0;
+    };
+    let mut scalars = render::inline_node_edge_scalar_len(render::INLINE_NODE_START_EDGE);
+    for inline in render::flattened_inline_content(node, &types) {
+        if content_offset <= inline.content_offset {
+            break;
+        }
+        let entered = content_offset - inline.content_offset;
+        scalars += match inline.kind {
+            render::FlattenedInlineKind::Text => entered.min(inline.node.node_size()),
+            render::FlattenedInlineKind::HardBreak | render::FlattenedInlineKind::Void => {
+                inline.scalar_len()
+            }
+        };
+    }
+    scalars
 }
 
 fn inline_void_visible_scalar_len(node: &Node, hard_break_node_types: &HashSet<String>) -> u32 {

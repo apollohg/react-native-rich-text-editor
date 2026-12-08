@@ -15,13 +15,13 @@ import {
     serializeCollaborationProtocolAdapterResult,
     type NativeCollaborationTransportEvent,
 } from './NativeEditorCollaborationTransport';
+import { isPlainRecord } from './JsonObject';
 import {
     destroyedHandleError,
     unwrapNativeEditorV2Result,
     invalidV2RequestError,
     requireV2DecimalId,
     normalizeNativeEditorV2Unit,
-    isPlainRecord,
     invalidV2ResultError,
     type NativeEditorState,
     normalizeNativeEditorV2StateValue,

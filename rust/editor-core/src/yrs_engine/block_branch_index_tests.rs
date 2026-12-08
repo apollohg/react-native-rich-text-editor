@@ -1,6 +1,11 @@
 use super::block_branch_index::BlockBranchIndex;
+use crate::test_support::inline_node_schema::{
+    back_to_back_tags_doc_json, empty_tag_doc_json, inline_tag_schema, nested_tag_doc_json,
+    tag_doc_json, tags_at_block_edges_doc_json,
+};
 use crate::test_support::large_table_fixture::{
     multi_paragraph_cell_document, plain_table_document, session_with_document,
+    session_with_schema_and_document,
 };
 use serde_json::json;
 use yrs::Assoc;
@@ -24,9 +29,28 @@ fn index_conversions_equal_root_walks_at_every_position() {
         ),
         ("table", plain_table_document(3, 3)),
         ("nested-rich", multi_paragraph_cell_document()),
-    ];
-    for (name, input) in fixtures {
-        let session = session_with_document(&input);
+    ]
+    .map(|(name, input)| (name, session_with_document(&input)));
+    let inline_node_fixtures = [
+        ("inline content node", tag_doc_json()),
+        (
+            "inline content nodes at block edges",
+            tags_at_block_edges_doc_json(),
+        ),
+        (
+            "back-to-back inline content nodes",
+            back_to_back_tags_doc_json(),
+        ),
+        ("empty inline content node", empty_tag_doc_json()),
+        ("nested inline content", nested_tag_doc_json()),
+    ]
+    .map(|(name, input)| {
+        (
+            name,
+            session_with_schema_and_document(inline_tag_schema(), &input),
+        )
+    });
+    for (name, session) in fixtures.into_iter().chain(inline_node_fixtures) {
         let document = session.engine.document().unwrap();
         let map = session.engine.position_map().unwrap();
         let schema = session.engine.schema();
@@ -70,11 +94,12 @@ fn index_conversions_equal_root_walks_at_every_position() {
                         let walked = super::position::doc_pos_to_sticky_index(
                             txn, fragment, position, assoc, schema,
                         );
-                        let indexed = index.sticky_at_doc_pos(txn, position, assoc, map, document);
+                        let indexed =
+                            index.sticky_at_doc_pos(txn, position, assoc, map, document, schema);
                         if let Some(sticky) = &indexed {
                             let offset = sticky.get_offset(txn).unwrap();
                             assert_eq!(
-                                index.doc_pos_of_offset(txn, &offset, map, document),
+                                index.doc_pos_of_offset(txn, &offset, map, document, schema),
                                 super::position::sticky_index_to_doc_pos(
                                     txn, fragment, sticky, schema
                                 ),
@@ -86,11 +111,24 @@ fn index_conversions_equal_root_walks_at_every_position() {
                                 "{name}: position {position}, {assoc:?}"
                             );
                         }
-                        let is_content = (0..map.block_count()).any(|block| {
-                            !map.block(block).unwrap().is_void_block
-                                && (map.effective_doc_start(block)..=map.effective_doc_end(block))
-                                    .contains(&position)
-                        });
+                        let is_inside_inline_node = map.exit_inline_node(
+                            position,
+                            document,
+                            crate::position::InlineNodeExit::Nearest,
+                        ) != position;
+                        let is_content = !is_inside_inline_node
+                            && (0..map.block_count()).any(|block| {
+                                !map.block(block).unwrap().is_void_block
+                                    && (map.effective_doc_start(block)
+                                        ..=map.effective_doc_end(block))
+                                        .contains(&position)
+                            });
+                        if is_inside_inline_node {
+                            assert_eq!(
+                                indexed, None,
+                                "{name}: {position}, {assoc:?} inside an inline content node is not indexed"
+                            );
+                        }
                         if is_content {
                             assert_eq!(
                                 indexed, walked,
@@ -110,7 +148,7 @@ fn index_conversions_equal_root_walks_at_every_position() {
                         if let Some(sticky) = walked {
                             let offset = sticky.get_offset(txn).unwrap();
                             if let Some(actual) =
-                                index.doc_pos_of_offset(txn, &offset, map, document)
+                                index.doc_pos_of_offset(txn, &offset, map, document, schema)
                             {
                                 assert_eq!(
                                     Some(actual),

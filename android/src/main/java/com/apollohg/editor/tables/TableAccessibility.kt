@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.apollohg.editor.AndroidApiCompat
+import com.apollohg.editor.EditorAccessibleText
 import com.apollohg.editor.EditorEditText
 import com.apollohg.editor.LayoutConstants
 import com.apollohg.editor.R
@@ -271,9 +272,14 @@ internal object TableAccessibility {
         text.replace(LayoutConstants.OBJECT_REPLACEMENT_CHARACTER, "").trim()
 
     fun text(layout: PreparedProseLayout): List<String> = layout.blocks.flatMap { block ->
+        val holdsInlineNodes = block.fragments.any {
+            it.kind == PreparedProseFragmentKind.INLINE_NODE
+        }
         block.fragments.mapNotNull { fragment ->
             when (fragment.kind) {
-                PreparedProseFragmentKind.TEXT -> fragment.layout?.text?.toString()
+                PreparedProseFragmentKind.TEXT -> fragment.layout?.text?.let {
+                    EditorAccessibleText.of(it, holdsInlineNodes).text
+                }?.toString()
 
                 PreparedProseFragmentKind.ATOM -> fragment.labelLayout?.text?.toString()
                     ?: fragment.label

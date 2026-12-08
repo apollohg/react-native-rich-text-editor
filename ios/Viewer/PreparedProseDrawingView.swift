@@ -73,6 +73,13 @@ internal enum PreparedProseImagePixelMapAccounting {
 @objc public protocol PreparedProseDrawingViewInteractionDelegate: AnyObject {
     func preparedProseDrawingView(_ view: PreparedProseDrawingView, didActivateLink href: String, text: String) -> Bool
     func preparedProseDrawingView(_ view: PreparedProseDrawingView, didActivateMention docPos: UInt32, label: String, attrsJSON: String) -> Bool
+    func preparedProseDrawingView(
+        _ view: PreparedProseDrawingView,
+        didActivateInlineNode nodeType: String,
+        docPos: UInt32,
+        text: String,
+        attrsJSON: String
+    ) -> Bool
 }
 
 /// A rendering-only view: it consumes already prepared Core Text lines.
@@ -822,6 +829,12 @@ public final class PreparedProseDrawingView: UIView {
             invalidateAccessibilityNodes()
         }
     }
+    @objc public var inlineNodeInteractionsEnabled = false {
+        didSet {
+            guard oldValue != inlineNodeInteractionsEnabled else { return }
+            invalidateAccessibilityNodes()
+        }
+    }
     private var accessibilityElementsByIndex: [Int: NSObject] = [:]
     private var accessibilityItemsCache: (generation: Int, items: [TableAccessibilityItem])?
     private enum AccessibilityAnnouncement {
@@ -987,6 +1000,7 @@ public final class PreparedProseDrawingView: UIView {
     func interaction(at point: CGPoint) -> PreparedProseInteraction? {
         presentationSnapshot()?.interactions.first { interaction in
             (linkInteractionsEnabled || interaction.interaction.kind != .link) &&
+                (inlineNodeInteractionsEnabled || interaction.interaction.kind != .inlineNode) &&
                 interaction.rects.contains { $0.contains(point) } && interaction.clip.contains(point)
         }?.interaction
     }
@@ -1011,6 +1025,19 @@ public final class PreparedProseDrawingView: UIView {
                 self,
                 didActivateMention: docPos,
                 label: interaction.label,
+                attrsJSON: attrsJSON
+            ) ?? false
+        case .inlineNode:
+            guard inlineNodeInteractionsEnabled,
+                  let nodeType = interaction.nodeType,
+                  let docPos = interaction.docPos,
+                  let attrsJSON = interaction.attrsJSON
+            else { return false }
+            return interactionDelegate?.preparedProseDrawingView(
+                self,
+                didActivateInlineNode: nodeType,
+                docPos: docPos,
+                text: interaction.label,
                 attrsJSON: attrsJSON
             ) ?? false
         }
@@ -1142,6 +1169,7 @@ public final class PreparedProseDrawingView: UIView {
             items = TableAccessibility.items(
                 root: layout, rootNodes: readableAccessibilityNodes(snapshot.accessibilityNodes).filter { $0.layout === layout },
                 linksEnabled: linkInteractionsEnabled,
+                inlineNodesPressable: inlineNodeInteractionsEnabled,
                 detachedFrames: tableAccessibilityEditing?.detachedTableAccessibilityFrames() ?? [],
                 tableDocumentPosition: tableDocumentPosition
             )
@@ -1217,7 +1245,8 @@ public final class PreparedProseDrawingView: UIView {
     private func readableAccessibilityNodes(
         _ nodes: [ViewerTablePresentedAccessibilityNode]
     ) -> [ViewerTablePresentedAccessibilityNode] {
-        nodes.map { presented in
+        nodes.compactMap { presented in
+            guard presented.node.presence.isPresent(inlineNodesPressable: inlineNodeInteractionsEnabled) else { return nil }
             guard !linkInteractionsEnabled, presented.node.role == .link else { return presented }
             return ViewerTablePresentedAccessibilityNode(
                 node: PreparedProseAccessibilityNode(
@@ -1225,7 +1254,8 @@ public final class PreparedProseDrawingView: UIView {
                     role: .text,
                     label: presented.node.label,
                     rects: presented.rects,
-                    sourceBlockIndex: presented.node.sourceBlockIndex
+                    sourceBlockIndex: presented.node.sourceBlockIndex,
+                    presence: presented.node.presence
                 ),
                 sourceIdentity: presented.sourceIdentity,
                 interactionSourceIdentity: nil,
@@ -1813,13 +1843,17 @@ public final class PreparedProseDrawingView: UIView {
     }
 
     private func drawBackground(_ fragment: PreparedProseFragment, in context: CGContext) {
-        guard fragment.kind == .background || fragment.kind == .atom || fragment.kind == .image else { return }
+        guard fragment.kind == .background || fragment.kind == .atom || fragment.kind == .image || fragment.kind == .inlineNode else { return }
         let rect = drawingRect(for: fragment)
         if let box = fragment.styleBox {
             context.saveGState()
             context.translateBy(x: 0, y: bounds.height)
             context.scaleBy(x: 1, y: -1)
-            box.draw(in: fragment.bounds, context: context)
+            if let piece = fragment.inlineNodePiece {
+                box.drawSliced(piece, in: context)
+            } else {
+                box.draw(in: fragment.bounds, context: context)
+            }
             context.restoreGState()
             return
         }
@@ -1905,7 +1939,7 @@ public final class PreparedProseDrawingView: UIView {
             context.setFillColor(fragment.color ?? UIColor.clear.cgColor)
             context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: fragment.cornerRadius).cgPath)
             context.fillPath()
-        case .background, .border, .rule:
+        case .background, .border, .rule, .inlineNode:
             break
         }
     }
@@ -1958,7 +1992,7 @@ private final class PreparedProseDrawingAccessibilityElement: UIAccessibilityEle
                 return [.staticText, .header]
             case .link:
                 return .link
-            case .mention:
+            case .mention, .inlineNode:
                 return .button
             case .image:
                 return .image

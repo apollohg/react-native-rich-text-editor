@@ -40,6 +40,13 @@ struct PendingText {
     marks: Vec<Mark>,
 }
 
+struct PendingReplacement {
+    parent_path: Vec<u32>,
+    from_offset: u32,
+    to_offset: u32,
+    content: Fragment,
+}
+
 struct BatchBuilder<'a> {
     request_id: u64,
     base: &'a Document,
@@ -48,6 +55,7 @@ struct BatchBuilder<'a> {
     plans: HashMap<Vec<u32>, ParentPlan>,
     patches: Vec<(Vec<u32>, HashMap<String, Value>)>,
     texts: Vec<PendingText>,
+    replacements: Vec<PendingReplacement>,
 }
 
 pub(super) fn structural_edit_batch(
@@ -65,6 +73,7 @@ pub(super) fn structural_edit_batch(
         plans: HashMap::new(),
         patches: Vec::new(),
         texts: Vec::new(),
+        replacements: Vec::new(),
     };
     for operation in operations {
         if builder.absorb(operation)?.is_none() {
@@ -90,6 +99,10 @@ fn child_index_at_offset(parent: &Node, offset: u32) -> Option<u32> {
         cursor = cursor.checked_add(child.node_size())?;
     }
     (cursor == offset).then(|| u32::try_from(content.child_count()).ok())?
+}
+
+fn is_strict_descendant(path: &[u32], ancestor: &[u32]) -> bool {
+    path.len() > ancestor.len() && path.starts_with(ancestor)
 }
 
 fn rebuild_at(
@@ -127,8 +140,10 @@ impl BatchBuilder<'_> {
             SemanticOperation::InsertText { pos, text, marks } => {
                 self.absorb_text(self.resolve(*pos)?, text, marks)
             }
-            SemanticOperation::DeleteRange { .. }
-            | SemanticOperation::AddMark { .. }
+            SemanticOperation::DeleteRange { from, to } => {
+                self.absorb_delete(self.resolve(*from)?, self.resolve(*to)?)
+            }
+            SemanticOperation::AddMark { .. }
             | SemanticOperation::RemoveMark { .. }
             | SemanticOperation::ReplaceMark { .. }
             | SemanticOperation::SplitBlock { .. }
@@ -197,6 +212,23 @@ impl BatchBuilder<'_> {
         self.patches.retain(|(path, _)| !path.starts_with(deleted));
         self.texts
             .retain(|text| !text.parent_path.starts_with(deleted));
+        self.replacements
+            .retain(|replacement| !replacement.parent_path.starts_with(deleted));
+    }
+
+    fn replacement_holds_child(&self, path: &[u32]) -> bool {
+        self.replacements
+            .iter()
+            .any(|replacement| is_strict_descendant(path, &replacement.parent_path))
+    }
+
+    fn content_edit_pending(&self, edited: impl Fn(&[u32]) -> bool) -> bool {
+        self.plans.keys().any(|path| edited(path))
+            || self.texts.iter().any(|text| edited(&text.parent_path))
+            || self
+                .replacements
+                .iter()
+                .any(|replacement| edited(&replacement.parent_path))
     }
 
     fn resolve(&self, position: u32) -> OperationResult<ResolvedPos> {
@@ -253,6 +285,10 @@ impl BatchBuilder<'_> {
                     .texts
                     .iter()
                     .any(|text| text.parent_path == base_parent)
+                    || self
+                        .replacements
+                        .iter()
+                        .any(|replacement| replacement.parent_path == base_parent)
                 {
                     return None;
                 }
@@ -298,15 +334,31 @@ impl BatchBuilder<'_> {
         Some(())
     }
 
+    fn child_path_in_untouched_parent(&self, resolved: &ResolvedPos) -> Option<Vec<u32>> {
+        let shadow_parent: Vec<u32> = resolved.node_path.iter().copied().collect();
+        let LocatedTarget::Base(base_parent) = self.locate(&shadow_parent)? else {
+            return None;
+        };
+        if self.content_edit_pending(|path| path == base_parent) {
+            return None;
+        }
+        crate::tables::commands::node_path_starting_at(&self.shadow, resolved.pos)
+    }
+
     fn absorb_patch(
         &mut self,
         resolved: ResolvedPos,
         attrs: &HashMap<String, Value>,
     ) -> Option<()> {
         let parent = resolved.parent(&self.shadow);
-        let child = child_index_at_offset(parent, resolved.parent_offset)?;
-        let mut shadow_path: Vec<u32> = resolved.node_path.iter().copied().collect();
-        shadow_path.push(child);
+        let shadow_path = match child_index_at_offset(parent, resolved.parent_offset) {
+            Some(child) => {
+                let mut shadow_path: Vec<u32> = resolved.node_path.iter().copied().collect();
+                shadow_path.push(child);
+                shadow_path
+            }
+            None => self.child_path_in_untouched_parent(&resolved)?,
+        };
         match self.locate(&shadow_path)? {
             LocatedTarget::Created {
                 parent,
@@ -326,6 +378,9 @@ impl BatchBuilder<'_> {
                 ))
             }),
             LocatedTarget::Base(base_path) => {
+                if self.replacement_holds_child(&base_path) {
+                    return None;
+                }
                 match self
                     .patches
                     .iter_mut()
@@ -386,6 +441,20 @@ impl BatchBuilder<'_> {
                 if self.plans.contains_key(&base_parent) {
                     return None;
                 }
+                if let Some(replacement) = self
+                    .replacements
+                    .iter_mut()
+                    .find(|replacement| replacement.parent_path == base_parent)
+                {
+                    if replacement.from_offset != resolved.parent_offset
+                        || replacement.content.child_count() != NO_CHILDREN
+                    {
+                        return None;
+                    }
+                    replacement.content =
+                        Fragment::from(vec![Node::text(text.to_owned(), marks.to_vec())]);
+                    return Some(());
+                }
                 self.texts.push(PendingText {
                     parent_path: base_parent,
                     parent_offset: resolved.parent_offset,
@@ -395,6 +464,31 @@ impl BatchBuilder<'_> {
                 Some(())
             }
         }
+    }
+
+    fn absorb_delete(&mut self, from: ResolvedPos, to: ResolvedPos) -> Option<()> {
+        if from.node_path != to.node_path || from.parent_offset >= to.parent_offset {
+            return None;
+        }
+        let shadow_path: Vec<u32> = from.node_path.iter().copied().collect();
+        let LocatedTarget::Base(base_parent) = self.locate(&shadow_path)? else {
+            return None;
+        };
+        if self.content_edit_pending(|path| path.starts_with(&base_parent))
+            || self
+                .patches
+                .iter()
+                .any(|(path, _)| is_strict_descendant(path, &base_parent))
+        {
+            return None;
+        }
+        self.replacements.push(PendingReplacement {
+            parent_path: base_parent,
+            from_offset: from.parent_offset,
+            to_offset: to.parent_offset,
+            content: Fragment::empty(),
+        });
+        Some(())
     }
 
     fn into_edits(self) -> Option<Vec<StructuralEdit>> {
@@ -463,6 +557,14 @@ impl BatchBuilder<'_> {
                 parent_offset: text.parent_offset,
                 text: text.text,
                 marks: text.marks,
+            });
+        }
+        for replacement in self.replacements {
+            edits.push(StructuralEdit::ReplaceContentRange {
+                parent_path: replacement.parent_path,
+                from_offset: replacement.from_offset,
+                to_offset: replacement.to_offset,
+                content: replacement.content,
             });
         }
         Some(edits)

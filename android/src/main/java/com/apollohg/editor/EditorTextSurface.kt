@@ -36,6 +36,7 @@ import android.view.ViewGroup
 import android.view.ViewOverlay
 import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -64,6 +65,8 @@ open class EditorTextSurface @JvmOverloads constructor(
     private var textChangeDepth = 0
     private var batchDepth = 0
     private var pendingInputState = false
+    internal var holdsInlineNodes = false
+    private var accessibleTextBeforeChange: EditorAccessibleText? = null
     private var textBeforeAccessibilityChange: CharSequence = ""
     private var lastSelectionStart = -1
     private var lastSelectionEnd = -1
@@ -223,7 +226,9 @@ open class EditorTextSurface @JvmOverloads constructor(
 
     private val changeWatcher = object : TextWatcher, SpanWatcher, NoCopySpan {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
-            textBeforeAccessibilityChange = s?.toString() ?: ""
+            accessibleTextBeforeChange = s?.takeIf { isSurfaceAccessibilityEnabled() }
+                ?.let { EditorAccessibleText.of(it, holdsInlineNodes) }
+                ?.also { textBeforeAccessibilityChange = it.text.toString() }
             textChangeDepth++
             watchers.toList().forEach { it.beforeTextChanged(s, start, count, after) }
         }
@@ -231,13 +236,19 @@ open class EditorTextSurface @JvmOverloads constructor(
             shiftLayoutChangedRange(TextReplacement(start, before, count))
             invalidateTextLayout(start, start + count)
             watchers.toList().forEach { it.onTextChanged(s, start, before, count) }
+            val previous = accessibleTextBeforeChange ?: return
+            accessibleTextBeforeChange = null
+            val current = EditorAccessibleText.of(s ?: "", holdsInlineNodes)
+            val from = previous.accessibleOffset(start)
+
             // Event constructors require API 30; keep API 24 support.
             @Suppress("DEPRECATION")
             val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
             event.beforeText = textBeforeAccessibilityChange
-            event.fromIndex = start
-            event.removedCount = before
-            event.addedCount = count
+            event.fromIndex = from
+            event.removedCount = previous.accessibleOffset(start + before) - from
+            event.addedCount =
+                current.accessibleOffset(start + count) - current.accessibleOffset(start)
             sendSurfaceAccessibilityEvent(event)
         }
         override fun afterTextChanged(s: Editable?) {
@@ -309,6 +320,8 @@ open class EditorTextSurface @JvmOverloads constructor(
     @JvmOverloads
     fun setText(value: CharSequence?, type: BufferType = BufferType.EDITABLE) {
         val previousText = buffer.toString()
+        val previousAccessibleText = buffer.takeIf { isSurfaceAccessibilityEnabled() }
+            ?.let { EditorAccessibleText.of(it, holdsInlineNodes).text.toString() }
         val next = EditorEditable(value ?: "")
         watchers.toList().forEach { it.beforeTextChanged(buffer, 0, buffer.length, next.length) }
         val before = buffer.length
@@ -329,14 +342,14 @@ open class EditorTextSurface @JvmOverloads constructor(
         } finally {
             textChangeDepth--
         }
-        if (previousText != buffer.toString()) {
+        if (previousAccessibleText != null && previousText != buffer.toString()) {
             // Event constructors require API 30; keep API 24 support.
             @Suppress("DEPRECATION")
             val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
-            event.beforeText = previousText
+            event.beforeText = previousAccessibleText
             event.fromIndex = 0
-            event.removedCount = previousText.length
-            event.addedCount = buffer.length
+            event.removedCount = previousAccessibleText.length
+            event.addedCount = EditorAccessibleText.of(buffer, holdsInlineNodes).text.length
             sendSurfaceAccessibilityEvent(event)
         }
         notifySelectionChanged()
@@ -751,23 +764,28 @@ open class EditorTextSurface @JvmOverloads constructor(
         else -> false
     }
 
+    private fun isSurfaceAccessibilityEnabled(): Boolean =
+        (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isEnabled
+
     internal fun sendSurfaceAccessibilityEvent(event: AccessibilityEvent) {
-        val manager = context.getSystemService(
-            Context.ACCESSIBILITY_SERVICE
-        ) as android.view.accessibility.AccessibilityManager
         // Events are pooled before API 33.
         @Suppress("DEPRECATION")
-        if (manager.isEnabled) sendAccessibilityEventUnchecked(event) else event.recycle()
+        if (isSurfaceAccessibilityEnabled()) {
+            sendAccessibilityEventUnchecked(event)
+        } else {
+            event.recycle()
+        }
     }
 
     override fun onInitializeAccessibilityEvent(event: AccessibilityEvent) {
         super.onInitializeAccessibilityEvent(event)
         event.className = "android.widget.EditText"
-        event.text.add(buffer.toString())
+        val accessible = EditorAccessibleText.of(buffer, holdsInlineNodes)
+        event.text.add(accessible.text.toString())
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
-            event.fromIndex = selectionStart
-            event.toIndex = selectionEnd
-            event.itemCount = buffer.length
+            event.fromIndex = accessible.accessibleOffset(selectionStart)
+            event.toIndex = accessible.accessibleOffset(selectionEnd)
+            event.itemCount = accessible.text.length
         }
     }
 

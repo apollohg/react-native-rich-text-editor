@@ -32,7 +32,59 @@ pub fn prosemirror_schema() -> Schema {
 }
 
 #[cfg(any(feature = "table-interop", test))]
+pub(crate) use inline_tag::with_inline_tag_node;
+#[cfg(test)]
+pub(crate) use inline_tag::{INLINE_TAG_NODE, TAG_ID_ATTR};
+#[cfg(any(feature = "table-interop", test))]
 pub(crate) use tabled::{prosemirror_table_schema, tiptap_table_schema};
+
+#[cfg(any(feature = "table-interop", test))]
+mod inline_tag {
+    use std::collections::HashMap;
+
+    use crate::schema::content_rule::ContentRule;
+    use crate::schema::{AttrSpec, NodeRole, NodeSpec, Schema};
+
+    pub(crate) const INLINE_TAG_NODE: &str = "tag";
+    pub(crate) const TAG_ID_ATTR: &str = "id";
+    const INLINE_TAG_CONTENT: &str = "inline*";
+    const INLINE_GROUP: &str = "inline";
+
+    fn inline_tag_node_spec() -> NodeSpec {
+        NodeSpec {
+            name: INLINE_TAG_NODE.to_string(),
+            content: ContentRule::parse(INLINE_TAG_CONTENT).unwrap(),
+            group: Some(INLINE_GROUP.to_string()),
+            attrs: HashMap::from([(
+                TAG_ID_ATTR.to_string(),
+                AttrSpec {
+                    default: Some(serde_json::Value::Null),
+                    has_default: true,
+                    ..AttrSpec::default()
+                },
+            )]),
+            role: NodeRole::Inline,
+            html_tag: None,
+            html_rules: None,
+            html_class_map: Vec::new(),
+            json_projection: None,
+            is_void: false,
+            deletable_on_backspace: None,
+            allow_undeclared_attrs: false,
+            table_role: None,
+        }
+    }
+
+    pub(crate) fn with_inline_tag_node(base: Schema) -> Schema {
+        Schema::new(
+            base.all_nodes()
+                .cloned()
+                .chain([inline_tag_node_spec()])
+                .collect(),
+            base.all_marks().cloned().collect(),
+        )
+    }
+}
 
 #[cfg(any(feature = "table-interop", test))]
 mod tabled {

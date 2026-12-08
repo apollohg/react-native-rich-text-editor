@@ -20,6 +20,7 @@ import android.text.TextPaint
 import android.text.style.AlignmentSpan
 import android.text.style.MetricAffectingSpan
 import android.text.style.ReplacementSpan
+import com.apollohg.editor.viewer.StaticLayoutAndroidProseLayoutEngine
 import kotlin.math.ceil
 
 internal class EditorDocumentLayout(
@@ -78,9 +79,49 @@ internal class EditorDocumentLayout(
         val topTrim: Int,
         val bottomTrim: Int,
         val afterSpacing: Int,
-        val emptyExtra: Int
+        val emptyExtra: Int,
+        val inlineNodeBoxes: FragmentInlineNodeBoxes?
     )
     private data class Line(val fragment: Fragment, val local: Int)
+    private data class ShapedParagraph(
+        val key: Key,
+        val layout: StaticLayout,
+        val emptyExtra: Int,
+        val inlineNodeBoxes: FragmentInlineNodeBoxes?
+    )
+    private class InlineNodeBox(
+        val start: Int,
+        val box: EditorBoxStyle,
+        val pieces: List<EditorInlineNodeBoxPiece>
+    )
+    private class FragmentInlineNodeBoxes(private val layout: StaticLayout) {
+        val boxes: List<InlineNodeBox> by lazy {
+            val text = layout.text as Spanned
+            text.getSpans(0, text.length, EditorInlineNodeSpan::class.java).map { node ->
+                val start = text.getSpanStart(node)
+                val end = text.getSpanEnd(node)
+                val edges = text.getSpans(start, end, EditorInlineNodeEdgeSpan::class.java)
+                val startsHere = edges.any { it.side == EditorInlineNodeEdgeSpan.Side.START }
+                val endsHere = edges.any { it.side == EditorInlineNodeEdgeSpan.Side.END }
+                InlineNodeBox(
+                    start,
+                    node.style.box.scaled(node.density),
+                    EditorInlineNodeBoxDrawing.pieces(
+                        layout,
+                        start,
+                        end,
+                        node.style.box,
+                        node.density
+                    ).map {
+                        it.copy(
+                            hasStartCap = it.hasStartCap && startsHere,
+                            hasEndCap = it.hasEndCap && endsHere
+                        )
+                    }
+                )
+            }
+        }
+    }
 
     private val fragmentSpacingMultiplier = spacingMultiplier
     private val fragmentSpacingAdd = spacingAdd
@@ -109,7 +150,19 @@ internal class EditorDocumentLayout(
         get() = fragments.all { it.key.text === it.layout.text.toString() }
     internal val reusedFragmentCount: Int
     internal val retainedParagraphCount: Int
+    internal val fragmentLayoutBuildCount: Int
     internal val hasPostCaretDecoration: Boolean
+    internal val inlineNodeBoxBuildCount: Int
+    internal val drawnInlineNodePiecesForTesting: List<EditorInlineNodeBoxPiece>
+        get() = fragments.flatMap { fragment ->
+            fragment.inlineNodeBoxes?.boxes.orEmpty().flatMap { node ->
+                node.pieces.map {
+                    it.copy(
+                        bounds = RectF(it.bounds).apply { offset(fragment.x, fragment.y.toFloat()) }
+                    )
+                }
+            }
+        }
 
     init {
         var postCaretDecoration = false
@@ -212,6 +265,8 @@ internal class EditorDocumentLayout(
         var y = 0
         var reused = 0
         var retainedParagraphs = 0
+        var fragmentLayoutBuilds = 0
+        var inlineNodeBoxBuilds = 0
         for ((index, paragraph) in paragraphs.withIndex()) {
             opens[index].sortBy { it.depth }
             for (box in opens[index]) {
@@ -224,7 +279,7 @@ internal class EditorDocumentLayout(
             }
             val available = (this.width - ceil(left).toInt() - ceil(right).toInt()).coerceAtLeast(1)
             val retained = retainedFragment(paragraph, available)
-            val (key, shaped, emptyExtra) = if (retained != null) {
+            val (key, shaped, emptyExtra, inlineNodeBoxes) = if (retained != null) {
                 retainedParagraphs++
                 reused++
                 if (retained.key.spans.any {
@@ -233,7 +288,12 @@ internal class EditorDocumentLayout(
                 ) {
                     postCaretDecoration = true
                 }
-                Triple(retained.key, retained.layout, retained.emptyExtra)
+                ShapedParagraph(
+                    retained.key,
+                    retained.layout,
+                    retained.emptyExtra,
+                    retained.inlineNodeBoxes
+                )
             } else {
                 val local = SpannableStringBuilder(content, paragraph.start, paragraph.end)
                 if (local.isEmpty() && paragraph.start in trailingCodeLines) {
@@ -273,9 +333,20 @@ internal class EditorDocumentLayout(
                         AlignmentSpan::class.java
                     ).forEach(local::removeSpan)
                 }
+                var holdsInlineNodes = false
+                var inlineNodeEdges: MutableList<EditorInlineNodeEdgeSpan>? = null
                 val spanKeys = local.getSpans(0, local.length, Any::class.java).filterNot {
                     it is Annotation
                 }.map { span ->
+                    if (span is EditorInlineNodeSpan) holdsInlineNodes = true
+                    if (span is EditorInlineNodeEdgeSpan) {
+                        (
+                            inlineNodeEdges
+                                ?: mutableListOf<EditorInlineNodeEdgeSpan>().also {
+                                    inlineNodeEdges = it
+                                }
+                            ).add(span)
+                    }
                     if (span is EditorResolvedTextSpan && span.style.hasCustomDecoration()) {
                         postCaretDecoration = true
                     }
@@ -322,37 +393,46 @@ internal class EditorDocumentLayout(
                 }
                 val shaped =
                     cached?.layout
-                        ?: StaticLayout.Builder.obtain(
+                        ?: EditorInlineNodeEdgeAttachment.build(
                             SpannedString(local),
-                            0,
-                            local.length,
+                            inlineNodeEdges.orEmpty(),
+                            available,
                             fragmentPaint,
-                            available
-                        )
-                            .setIncludePad(includeFontPadding)
-                            .setAlignment(alignment)
-                            .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
-                            .setLineSpacing(spacingAdd, spacingMultiplier)
-                            .apply {
-                                if (Build.VERSION.SDK_INT >=
-                                    26
-                                ) {
-                                    setJustificationMode(
-                                        if (key.justify) {
-                                            LineBreaker.JUSTIFICATION_MODE_INTER_WORD
-                                        } else {
-                                            LineBreaker.JUSTIFICATION_MODE_NONE
-                                        }
-                                    )
-                                }
+                            StaticLayoutAndroidProseLayoutEngine.EDITOR_BREAK_STRATEGY
+                        ) {
+                            fragmentLayoutBuilds++
+                            setIncludePad(includeFontPadding)
+                            setAlignment(alignment)
+                            setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+                            setLineSpacing(spacingAdd, spacingMultiplier)
+                            if (Build.VERSION.SDK_INT >=
+                                26
+                            ) {
+                                setJustificationMode(
+                                    if (key.justify) {
+                                        LineBreaker.JUSTIFICATION_MODE_INTER_WORD
+                                    } else {
+                                        LineBreaker.JUSTIFICATION_MODE_NONE
+                                    }
+                                )
                             }
-                            .build()
+                        }
                 if (cached != null) reused++
                 val emptyExtra = (
                     (emptyStyles.maxOfOrNull { it.lineHeightPx ?: 0 } ?: 0) -
                         shaped.height
                     ).coerceAtLeast(0)
-                Triple(cached?.key ?: key.copy(text = shaped.text.toString()), shaped, emptyExtra)
+                ShapedParagraph(
+                    cached?.key ?: key.copy(text = shaped.text.toString()),
+                    shaped,
+                    emptyExtra,
+                    cached?.inlineNodeBoxes ?: if (holdsInlineNodes) {
+                        inlineNodeBoxBuilds++
+                        FragmentInlineNodeBoxes(shaped)
+                    } else {
+                        null
+                    }
+                )
             }
             val topTrim =
                 (if (includeFontPadding && index > 0) -shaped.topPadding else 0) - emptyExtra / 2
@@ -385,7 +465,7 @@ internal class EditorDocumentLayout(
                         left
                     ),
                     y - topTrim, builtLines.size, shaped, key, topTrim, bottomTrim, afterSpacing,
-                    emptyExtra
+                    emptyExtra, inlineNodeBoxes
                 )
             built += fragment
             repeat(shaped.lineCount) { builtLines += Line(fragment, it) }
@@ -416,6 +496,8 @@ internal class EditorDocumentLayout(
         documentHeight = y
         reusedFragmentCount = reused
         retainedParagraphCount = retainedParagraphs
+        fragmentLayoutBuildCount = fragmentLayoutBuilds
+        inlineNodeBoxBuildCount = inlineNodeBoxBuilds
     }
 
     internal fun emptyLinePaint(offset: Int): TextPaint? =
@@ -446,6 +528,16 @@ internal class EditorDocumentLayout(
             } else {
                 0
             }
+    }
+    internal fun lineHoldsInlineNodes(line: Int): Boolean =
+        lines[line].fragment.inlineNodeBoxes != null
+    internal fun inlineNodeOffsetAt(x: Float, y: Float): Int? {
+        val fragment = lines[getLineForVertical(y.toInt())].fragment
+        val nodes = fragment.inlineNodeBoxes?.boxes ?: return null
+        val localX = x - fragment.x
+        val localY = y - fragment.y
+        return nodes.firstOrNull { node -> node.pieces.any { it.bounds.contains(localX, localY) } }
+            ?.let { fragment.start + it.start }
     }
     internal fun boxBounds(span: EditorBlockBoxSpan): RectF? =
         boxes.firstOrNull { it.span === span }?.bounds?.let(::RectF)
@@ -674,6 +766,9 @@ internal class EditorDocumentLayout(
             }
             val saved = canvas.save()
             canvas.translate(fragment.x, fragment.y.toFloat())
+            fragment.inlineNodeBoxes?.boxes?.forEach { node ->
+                node.pieces.forEach { EditorInlineNodeBoxDrawing.draw(canvas, it, node.box) }
+            }
             highlight?.run {
                 reset()
                 addSelectionPath(fragment, from, to, this)

@@ -35,17 +35,10 @@ private fun EditorEditText.insertTableCellTextInRust(
     globalPosition: Int,
     localPosition: Int
 ) {
-    val boundEditor = editorId
-    val boundMap = tableCellPositionMap
+    val stillBound = tableCellBindingCheck(driver) ?: return
     val consumer = tableCellUpdateConsumer ?: return
-    val authority = tableCellInputAuthority ?: return
-    val generation = inputConnectionGeneration
     val authorizedText = lastAuthorizedText
     val authorizedRenderedText = lastAuthorizedRenderedText ?: authorizedText
-    fun stillBound(): Boolean = editorId == boundEditor && v2Driver === driver &&
-        tableCellPositionMap === boundMap && tableCellUpdateConsumer === consumer &&
-        inputConnectionGeneration == generation && tableCellInputAuthority === authority &&
-        isEditable && hasLiveEditor() && authority()
 
     val update = driver.insertText(insertedText, globalPosition)
     if (!stillBound()) return
@@ -53,6 +46,31 @@ private fun EditorEditText.insertTableCellTextInRust(
         applyRustUpdateJSON(update)
         return
     }
+    val cursor = PositionBridge.scalarToUtf16(localPosition, authorizedText)
+    restoreRejectedTableCellInput(driver, consumer, stillBound, authorizedRenderedText, cursor)
+}
+
+private fun EditorEditText.tableCellBindingCheck(driver: EditorV2Driver): (() -> Boolean)? {
+    val boundEditor = editorId
+    val boundMap = tableCellPositionMap
+    val consumer = tableCellUpdateConsumer ?: return null
+    val authority = tableCellInputAuthority ?: return null
+    val generation = inputConnectionGeneration
+    return {
+        editorId == boundEditor && v2Driver === driver &&
+            tableCellPositionMap === boundMap && tableCellUpdateConsumer === consumer &&
+            inputConnectionGeneration == generation && tableCellInputAuthority === authority &&
+            isEditable && hasLiveEditor() && authority()
+    }
+}
+
+private fun EditorEditText.restoreRejectedTableCellInput(
+    driver: EditorV2Driver,
+    consumer: (String, Boolean, Boolean) -> Boolean,
+    stillBound: () -> Boolean,
+    authorizedRenderedText: CharSequence,
+    cursor: Int
+) {
     // A missing response can follow either rejection or a failed render fetch.
     val recovered = driver.refreshFromRustState(null)
     if (!stillBound()) return
@@ -60,7 +78,6 @@ private fun EditorEditText.insertTableCellTextInRust(
     logicalSelectionSnapshot = null
     if (recovered != null && consumer(recovered, false, false)) return
     if (!stillBound()) return
-    val cursor = PositionBridge.scalarToUtf16(localPosition, authorizedText)
     restoreAuthoritativeInputForEditorImpl(
         AuthoritativeInputSnapshot(authorizedRenderedText, cursor, cursor)
     )
@@ -202,8 +219,22 @@ internal fun EditorEditText.insertPlainTextRangeInRust(
 }
 
 private fun EditorEditText.discardRejectedVisibleInput() {
-    if (isTableCellInput || v2Driver?.isEngineDestroyed() != false) return
+    val driver = v2Driver ?: return
+    if (driver.isEngineDestroyed()) return
     if ((text?.toString() ?: "") == lastAuthorizedText) return
+    if (isTableCellInput) {
+        val stillBound = tableCellBindingCheck(driver) ?: return
+        val consumer = tableCellUpdateConsumer ?: return
+        val authorizedText = lastAuthorizedText
+        restoreRejectedTableCellInput(
+            driver,
+            consumer,
+            stillBound,
+            lastAuthorizedRenderedText ?: authorizedText,
+            minOf(selectionStart, selectionEnd).coerceIn(0, authorizedText.length)
+        )
+        return
+    }
     pendingOptimisticRenderText = null
     logicalSelectionSnapshot = null
     currentRenderBlocksNeedFullApply = currentRenderBlocks != null

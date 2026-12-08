@@ -98,6 +98,7 @@ impl PositionMap {
                     blocks,
                     prefix_deltas,
                     hard_break_node_types: self.hard_break_node_types.clone(),
+                    inline_content_node_types: self.inline_content_node_types.clone(),
                 };
             }
         }

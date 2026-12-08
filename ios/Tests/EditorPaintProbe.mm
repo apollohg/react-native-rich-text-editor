@@ -29,6 +29,24 @@ static const void *PREPEditorPaintProbeKey = &PREPEditorPaintProbeKey;
                 if (probe.onDraw) probe.onDraw(range, duration);
             });
             class_addMethod(observedClass, selector, observer, method_getTypeEncoding(method));
+            SEL characterSelector = @selector(invalidateDisplayForCharacterRange:);
+            Method characterMethod = class_getInstanceMethod(_originalClass, characterSelector);
+            IMP originalCharacter = method_getImplementation(characterMethod);
+            IMP characterObserver = imp_implementationWithBlock(^(NSLayoutManager *manager, NSRange range) {
+                PREPEditorPaintProbe *probe = objc_getAssociatedObject(manager, PREPEditorPaintProbeKey);
+                if (probe.onInvalidateDisplay) probe.onInvalidateDisplay(range);
+                ((void (*)(id, SEL, NSRange))originalCharacter)(manager, characterSelector, range);
+            });
+            class_addMethod(observedClass, characterSelector, characterObserver, method_getTypeEncoding(characterMethod));
+            SEL glyphSelector = @selector(invalidateDisplayForGlyphRange:);
+            Method glyphMethod = class_getInstanceMethod(_originalClass, glyphSelector);
+            IMP originalGlyph = method_getImplementation(glyphMethod);
+            IMP glyphObserver = imp_implementationWithBlock(^(NSLayoutManager *manager, NSRange range) {
+                PREPEditorPaintProbe *probe = objc_getAssociatedObject(manager, PREPEditorPaintProbeKey);
+                if (probe.onInvalidateDisplay) probe.onInvalidateDisplay([manager characterRangeForGlyphRange:range actualGlyphRange:NULL]);
+                ((void (*)(id, SEL, NSRange))originalGlyph)(manager, glyphSelector, range);
+            });
+            class_addMethod(observedClass, glyphSelector, glyphObserver, method_getTypeEncoding(glyphMethod));
             objc_registerClassPair(observedClass);
         }
         objc_setAssociatedObject(layoutManager, PREPEditorPaintProbeKey, self, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -41,6 +59,7 @@ static const void *PREPEditorPaintProbeKey = &PREPEditorPaintProbeKey;
 {
     NSLayoutManager *manager = _layoutManager;
     self.onDraw = nil;
+    self.onInvalidateDisplay = nil;
     if (manager) {
         object_setClass(manager, _originalClass);
         objc_setAssociatedObject(manager, PREPEditorPaintProbeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

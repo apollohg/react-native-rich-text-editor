@@ -277,6 +277,33 @@ class ImeTextCoordinateMapperTest {
     }
 
     @Test
+    fun `an inline node reaches the IME as one object character standing for the whole node`() {
+        val raw = InlineNodeRenderFixture.render(InlineNodeRenderFixture.tagBlock())
+        val nodeStart = InlineNodeRenderFixture.TEXT_BEFORE_NODE.length
+        val nodeEnd = nodeStart + START_EDGE.length + InlineNodeRenderFixture.NODE_TEXT.length +
+            END_EDGE.length
+
+        val mapper = ImeTextCoordinateMapper.build(raw, generation = 8)
+
+        assertEquals(
+            InlineNodeRenderFixture.TEXT_BEFORE_NODE + START_EDGE.first() +
+                InlineNodeRenderFixture.TEXT_AFTER_NODE,
+            mapper.visibleText.toString()
+        )
+        assertEquals(nodeStart, mapper.rawToIme(nodeStart))
+        assertEquals(nodeStart + 1, mapper.rawToIme(nodeEnd))
+        for (affinity in ImeTextCoordinateMapper.Affinity.entries) {
+            assertEquals("$affinity", nodeStart, mapper.imeToRaw(nodeStart, affinity))
+            assertEquals("$affinity", nodeEnd, mapper.imeToRaw(nodeStart + 1, affinity))
+        }
+        assertEquals(
+            listOf(nodeStart, nodeStart + 1, -1, -1),
+            ImeSelectionProjection(raw, ImeTextCoordinateMapper.hiddenRanges(raw))
+                .project(listOf(nodeStart, nodeEnd, -1, -1))
+        )
+    }
+
+    @Test
     fun `IME snapshots exclude Android selection and composing markers`() {
         val raw = SpannableString("abc")
         val watcherMarker = NoCopySpan.Concrete()

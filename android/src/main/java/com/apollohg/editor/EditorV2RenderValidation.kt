@@ -187,9 +187,8 @@ private fun validMentionNodeStyle(value: Any?): Boolean {
     }
 }
 
-private fun validRenderElement(value: Any?): Boolean {
-    val jsonObject = value as? JSONObject ?: return false
-    return when (jsonObject.opt("type") as? String) {
+private fun validRenderElement(jsonObject: JSONObject, type: Any?): Boolean =
+    when (type as? String) {
         "textRun" -> exactKeys(jsonObject, setOf("type", "text", "marks")) &&
             jsonObject.opt("text") is String &&
             (jsonObject.opt("marks") as? JSONArray)?.let { marks ->
@@ -244,6 +243,17 @@ private fun validRenderElement(value: Any?): Boolean {
             (!jsonObject.has("attrs") || jsonObject.opt("attrs") is JSONObject) &&
             (!jsonObject.has("mentionTheme") || validMentionTheme(jsonObject.opt("mentionTheme")))
 
+        INLINE_NODE_START_ELEMENT_TYPE -> onlyKeys(
+            jsonObject,
+            setOf("type", "nodeType", "docPos", "attrs", "text")
+        ) &&
+            jsonObject.opt("nodeType") is String && jsonObject.opt("text") is String &&
+            scalarField(jsonObject, "docPos") != null &&
+            (!jsonObject.has("attrs") || jsonObject.opt("attrs") is JSONObject)
+
+        INLINE_NODE_END_ELEMENT_TYPE -> exactKeys(jsonObject, setOf("type", "text")) &&
+            jsonObject.opt("text") is String
+
         "opaqueBlockAtom" -> onlyKeys(
             jsonObject,
             setOf("type", "nodeType", "label", "docPos", "attrs")
@@ -254,7 +264,6 @@ private fun validRenderElement(value: Any?): Boolean {
 
         else -> false
     }
-}
 
 internal fun validSemanticRenderElements(
     elements: List<Any?>,
@@ -263,13 +272,20 @@ internal fun validSemanticRenderElements(
     val keys = mutableSetOf<String>()
     return elements.all { raw ->
         val element = raw as? JSONObject ?: return@all false
-        if (element.opt("type") != "table") {
-            validRenderElement(element)
-        } else {
-            val key = semanticTableId(element)
-            key != null && keys.add(key) && (index == null || index.record(key) != null)
-        }
+        validSemanticRenderElement(element, element.opt("type"), keys, index)
     }
+}
+
+private fun validSemanticRenderElement(
+    element: JSONObject,
+    type: Any?,
+    tableKeys: MutableSet<String>,
+    index: EditorTableIndex?
+): Boolean = if (type != "table") {
+    validRenderElement(element, type)
+} else {
+    val key = semanticTableId(element)
+    key != null && tableKeys.add(key) && (index == null || index.record(key) != null)
 }
 
 private fun semanticTableId(element: JSONObject): String? =
@@ -288,14 +304,41 @@ internal fun semanticBlockTableIds(block: JSONArray): List<String>? {
     return tableIds ?: emptyList()
 }
 
+private const val TEXT_RUN_ELEMENT_TYPE = "textRun"
+private const val VOID_INLINE_ELEMENT_TYPE = "voidInline"
+private const val NODE_TYPE_FIELD = "nodeType"
+
+private fun mayAppearInsideInlineNode(element: JSONObject, type: Any?): Boolean = when (type) {
+    TEXT_RUN_ELEMENT_TYPE -> true
+
+    VOID_INLINE_ELEMENT_TYPE ->
+        inlineNodeMayHoldInlineAtom(element.opt(NODE_TYPE_FIELD) as? String)
+
+    else -> false
+}
+
+internal fun inlineNodeOpenAfter(open: Boolean, element: JSONObject, type: Any?): Boolean? =
+    when (type) {
+        INLINE_NODE_START_ELEMENT_TYPE -> if (open) null else true
+        INLINE_NODE_END_ELEMENT_TYPE -> if (open) false else null
+        else -> if (open && !mayAppearInsideInlineNode(element, type)) null else open
+    }
+
 private fun validRenderBlocks(value: Any?): Boolean {
     val blocks = value as? JSONArray ?: return false
-    val elements = mutableListOf<Any?>()
+    val tableKeys = mutableSetOf<String>()
     for (blockIndex in 0 until blocks.length()) {
         val block = blocks.optJSONArray(blockIndex) ?: return false
-        for (index in 0 until block.length()) elements.add(block.opt(index))
+        var inlineNodeOpen = false
+        for (index in 0 until block.length()) {
+            val element = block.opt(index) as? JSONObject ?: return false
+            val type = element.opt("type")
+            inlineNodeOpen = inlineNodeOpenAfter(inlineNodeOpen, element, type) ?: return false
+            if (!validSemanticRenderElement(element, type, tableKeys, null)) return false
+        }
+        if (inlineNodeOpen) return false
     }
-    return validSemanticRenderElements(elements)
+    return true
 }
 
 private fun validRenderPatch(value: Any?): Boolean {

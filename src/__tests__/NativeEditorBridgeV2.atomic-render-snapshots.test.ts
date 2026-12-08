@@ -12,6 +12,28 @@ import {
     catchThrown,
 } from './helpers/NativeEditorBridgeV2Fixture';
 
+const INLINE_NODE_START_EDGE_TEXT = '\uFFFC\u2068\u2060';
+const INLINE_NODE_END_EDGE_TEXT = '\u2060\u2069\uFFFC';
+const INLINE_NODE_START_INDEX = 2;
+const INLINE_NODE_END_INDEX = 4;
+const INLINE_NODE_START = {
+    type: 'inlineNodeStart',
+    nodeType: 'tag',
+    docPos: 3,
+    attrs: { id: 7 },
+    text: INLINE_NODE_START_EDGE_TEXT,
+};
+const INLINE_NODE_END = { type: 'inlineNodeEnd', text: INLINE_NODE_END_EDGE_TEXT };
+const INLINE_NODE_BLOCK = [
+    { type: 'blockStart', nodeType: 'paragraph', depth: 0 },
+    { type: 'textRun', text: 'ab', marks: [] },
+    INLINE_NODE_START,
+    { type: 'textRun', text: 'xy', marks: [] },
+    INLINE_NODE_END,
+    { type: 'textRun', text: 'cd', marks: [] },
+    { type: 'blockEnd' },
+];
+
 describe('NativeEditorBridge v2', () => {
     describe('atomic render snapshots', () => {
         it('returns one deeply frozen typed snapshot with exact revisions and state', () => {
@@ -520,6 +542,235 @@ describe('NativeEditorBridge v2', () => {
             );
 
             expect(() => handle.bridge.renderUpdate()).not.toThrow();
+        });
+
+        it('accepts inline node start and end elements', () => {
+            const handle = createHandle();
+            const renderBlocks = [[...INLINE_NODE_BLOCK]];
+
+            mockNativeModule.editorV2RenderUpdate.mockReturnValueOnce(
+                okRecord(
+                    JSON.stringify({
+                        ...MOCK_ATOMIC_RENDER_SNAPSHOT,
+                        renderBlocks,
+                    })
+                )
+            );
+
+            expect(handle.bridge.renderUpdate().renderBlocks).toEqual(renderBlocks);
+        });
+
+        const { text: _startText, ...INLINE_NODE_START_WITHOUT_TEXT } = INLINE_NODE_START;
+        const { text: _endText, ...INLINE_NODE_END_WITHOUT_TEXT } = INLINE_NODE_END;
+
+        it.each([
+            ['start without text', INLINE_NODE_START_INDEX, INLINE_NODE_START_WITHOUT_TEXT],
+            [
+                'start with negative docPos',
+                INLINE_NODE_START_INDEX,
+                { ...INLINE_NODE_START, docPos: -1 },
+            ],
+            [
+                'start with array attrs',
+                INLINE_NODE_START_INDEX,
+                { ...INLINE_NODE_START, attrs: [] },
+            ],
+            [
+                'start with extra label key',
+                INLINE_NODE_START_INDEX,
+                { ...INLINE_NODE_START, label: 'tag' },
+            ],
+            [
+                'end with extra nodeType key',
+                INLINE_NODE_END_INDEX,
+                { ...INLINE_NODE_END, nodeType: 'tag' },
+            ],
+            ['end without text', INLINE_NODE_END_INDEX, INLINE_NODE_END_WITHOUT_TEXT],
+        ])('rejects malformed inline node elements: %s', (_description, index, element) => {
+            const handle = createHandle();
+            const block: unknown[] = [...INLINE_NODE_BLOCK];
+            block[index] = element;
+            mockNativeModule.editorV2RenderUpdate.mockReturnValueOnce(
+                okRecord(
+                    JSON.stringify({
+                        ...MOCK_ATOMIC_RENDER_SNAPSHOT,
+                        renderBlocks: [block],
+                    })
+                )
+            );
+
+            expectNonRetryable(
+                catchRejectedNativeRecord(() => handle.bridge.renderUpdate()),
+                'FFI_RESULT_INVALID'
+            );
+        });
+
+        it('accepts an inline node start without attrs', () => {
+            const handle = createHandle();
+            const { attrs: _attrs, ...startWithoutAttrs } = INLINE_NODE_START;
+            const block: unknown[] = [...INLINE_NODE_BLOCK];
+            block[INLINE_NODE_START_INDEX] = startWithoutAttrs;
+
+            mockNativeModule.editorV2RenderUpdate.mockReturnValueOnce(
+                okRecord(
+                    JSON.stringify({
+                        ...MOCK_ATOMIC_RENDER_SNAPSHOT,
+                        renderBlocks: [block],
+                    })
+                )
+            );
+
+            expect(handle.bridge.renderUpdate().renderBlocks).toEqual([block]);
+        });
+
+        const PARAGRAPH_START = INLINE_NODE_BLOCK[0];
+        const PARAGRAPH_END = INLINE_NODE_BLOCK[INLINE_NODE_BLOCK.length - 1];
+        const NODE_TEXT_RUN = { type: 'textRun', text: 'xy', marks: [] };
+        const HARD_BREAK = { type: 'voidInline', nodeType: 'hardBreak', docPos: 4 };
+        const MENTION_VOID = { type: 'voidInline', nodeType: 'mention', docPos: 4 };
+        const MENTION_ATOM = {
+            type: 'opaqueInlineAtom',
+            nodeType: 'mention',
+            label: '@sam',
+            docPos: 4,
+        };
+        const INVALID_PAIRING_BLOCKS: [string, unknown[][]][] = [
+            [
+                'end with no open node',
+                [[PARAGRAPH_START, NODE_TEXT_RUN, INLINE_NODE_END, PARAGRAPH_END]],
+            ],
+            [
+                'start while a node is open',
+                [
+                    [
+                        PARAGRAPH_START,
+                        INLINE_NODE_START,
+                        INLINE_NODE_START,
+                        NODE_TEXT_RUN,
+                        INLINE_NODE_END,
+                        INLINE_NODE_END,
+                        PARAGRAPH_END,
+                    ],
+                ],
+            ],
+            [
+                'blockEnd while a node is open',
+                [[PARAGRAPH_START, INLINE_NODE_START, NODE_TEXT_RUN, PARAGRAPH_END]],
+            ],
+            [
+                'blockStart while a node is open',
+                [
+                    [
+                        PARAGRAPH_START,
+                        INLINE_NODE_START,
+                        PARAGRAPH_START,
+                        INLINE_NODE_END,
+                        PARAGRAPH_END,
+                    ],
+                ],
+            ],
+            [
+                'node left open at the end of a block and closed in the next',
+                [
+                    [PARAGRAPH_START, INLINE_NODE_START, NODE_TEXT_RUN],
+                    [INLINE_NODE_END, PARAGRAPH_END],
+                ],
+            ],
+            [
+                'mention void inline inside a node',
+                [
+                    [
+                        PARAGRAPH_START,
+                        INLINE_NODE_START,
+                        MENTION_VOID,
+                        INLINE_NODE_END,
+                        PARAGRAPH_END,
+                    ],
+                ],
+            ],
+            [
+                'opaque inline atom inside a node',
+                [
+                    [
+                        PARAGRAPH_START,
+                        INLINE_NODE_START,
+                        MENTION_ATOM,
+                        INLINE_NODE_END,
+                        PARAGRAPH_END,
+                    ],
+                ],
+            ],
+        ];
+
+        it.each(INVALID_PAIRING_BLOCKS)(
+            'rejects unpaired inline node elements in render blocks: %s',
+            (_description, renderBlocks) => {
+                const handle = createHandle();
+                mockNativeModule.editorV2RenderUpdate.mockReturnValueOnce(
+                    okRecord(
+                        JSON.stringify({
+                            ...MOCK_ATOMIC_RENDER_SNAPSHOT,
+                            renderBlocks,
+                        })
+                    )
+                );
+
+                expectNonRetryable(
+                    catchRejectedNativeRecord(() => handle.bridge.renderUpdate()),
+                    'FFI_RESULT_INVALID'
+                );
+            }
+        );
+
+        it.each(INVALID_PAIRING_BLOCKS)(
+            'rejects unpaired inline node elements in a render patch: %s',
+            (_description, renderBlocks) => {
+                const handle = createHandle();
+                mockNativeModule.editorV2RenderUpdate.mockReturnValueOnce(
+                    okRecord(
+                        JSON.stringify({
+                            ...MOCK_ATOMIC_RENDER_SNAPSHOT,
+                            renderBlocks: null,
+                            renderPatch: {
+                                baseDocumentVersion: '1',
+                                startIndex: 0,
+                                deleteCount: 1,
+                                renderBlocks,
+                            },
+                        })
+                    )
+                );
+
+                expectNonRetryable(
+                    catchRejectedNativeRecord(() => handle.bridge.renderUpdate()),
+                    'FFI_RESULT_INVALID'
+                );
+            }
+        );
+
+        it('accepts text runs and hard breaks inside a node', () => {
+            const handle = createHandle();
+            const renderBlocks = [
+                [
+                    PARAGRAPH_START,
+                    INLINE_NODE_START,
+                    NODE_TEXT_RUN,
+                    HARD_BREAK,
+                    NODE_TEXT_RUN,
+                    INLINE_NODE_END,
+                    PARAGRAPH_END,
+                ],
+            ];
+            mockNativeModule.editorV2RenderUpdate.mockReturnValueOnce(
+                okRecord(
+                    JSON.stringify({
+                        ...MOCK_ATOMIC_RENDER_SNAPSHOT,
+                        renderBlocks,
+                    })
+                )
+            );
+
+            expect(handle.bridge.renderUpdate().renderBlocks).toEqual(renderBlocks);
         });
 
         it('rejects a non-finite nested render mark attribute', () => {

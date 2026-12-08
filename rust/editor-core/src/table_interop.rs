@@ -19,6 +19,7 @@ use crate::native_transaction_bridge::{
 };
 use crate::schema::presets::{
     prosemirror_schema, prosemirror_table_schema, tiptap_schema, tiptap_table_schema,
+    with_inline_tag_node,
 };
 use crate::schema::Schema;
 use crate::serialize::json_in::{from_prosemirror_json_with_limits, UnknownTypeMode};
@@ -223,6 +224,8 @@ struct InitializePayload {
     schema: Option<SchemaPreset>,
     #[serde(default)]
     tables: bool,
+    #[serde(default)]
+    inline_nodes: bool,
     #[serde(default)]
     await_seed: bool,
 }
@@ -488,6 +491,11 @@ impl RustPeer {
             (SchemaPreset::Tiptap, true) => tiptap_table_schema(),
             (SchemaPreset::Prosemirror, false) => prosemirror_schema(),
             (SchemaPreset::Prosemirror, true) => prosemirror_table_schema(),
+        };
+        let schema = if payload.inline_nodes {
+            with_inline_tag_node(schema)
+        } else {
+            schema
         };
         let initialization = if payload.await_seed {
             EditorInitialization::Room {

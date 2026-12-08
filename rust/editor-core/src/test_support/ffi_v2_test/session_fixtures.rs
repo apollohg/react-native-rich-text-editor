@@ -40,8 +40,12 @@ fn history_envelope(request_id: u64) -> String {
 // Room/snapshot fixtures and the raw-peer idiom (mirrors the protocol suite)
 
 fn snapshot_source() -> DocumentSnapshot {
+    snapshot_source_with(tiptap_schema(), JSON_SEED)
+}
+
+fn snapshot_source_with(schema: crate::schema::Schema, document_json: &str) -> DocumentSnapshot {
     let mut source = YrsDocumentEngine::new(YrsEngineConfig {
-        schema: tiptap_schema(),
+        schema,
         fragment_name: FRAGMENT_NAME.into(),
         initialization_mode: InitializationMode::LocalEmpty,
         resource_limits: ResourceLimits::default(),
@@ -54,7 +58,7 @@ fn snapshot_source() -> DocumentSnapshot {
     })
     .unwrap();
     source
-        .import_json(JSON_SEED, TransactionOrigin::DocumentImport)
+        .import_json(document_json, TransactionOrigin::DocumentImport)
         .unwrap();
     source.export_snapshot().unwrap()
 }

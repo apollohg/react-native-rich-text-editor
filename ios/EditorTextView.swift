@@ -14,6 +14,7 @@ import UIKit
 /// synchronous.
 class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegate, UITextDropDelegate {
     static let emptyBlockPlaceholderScalar = UnicodeScalar(0x200B)!
+    static let inlineNodeSelectionTapCount = 2
 
     lazy var internalTextViewDelegate = EditorTextViewInternalDelegate(editor: self)
     var imageLoadOwner: RenderImageLoadOwner?
@@ -36,6 +37,8 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
     var isPreviewingImageResize = false
     var allowImageResizing = true
     var pasteMode: EditorPasteMode = .rich
+    var inlineNodePressEnabled = false
+    var onInlineNodePress: ((EditorInlineNodeHit) -> Void)?
 
     override var isEditable: Bool {
         didSet {
@@ -237,6 +240,28 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         recognizer.delegate = self
         return recognizer
     }()
+    lazy var inlineNodePressRecognizer: UITapGestureRecognizer = {
+        let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleInlineNodePressTap(_:)))
+        recognizer.cancelsTouchesInView = true
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        return recognizer
+    }()
+    lazy var inlineNodeSelectionTapRecognizer: UITapGestureRecognizer = {
+        let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleInlineNodeSelectionGesture(_:)))
+        recognizer.numberOfTapsRequired = Self.inlineNodeSelectionTapCount
+        recognizer.cancelsTouchesInView = true
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        return recognizer
+    }()
+    lazy var inlineNodeSelectionPressRecognizer: UILongPressGestureRecognizer = {
+        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleInlineNodeSelectionGesture(_:)))
+        recognizer.delegate = self
+        return recognizer
+    }()
 
     /// Guards against reconciliation firing while we're already intercepting
     /// and replaying a user input operation through Rust, including the
@@ -309,7 +334,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         let layoutManager = EditorLayoutManager()
-        let container = textContainer ?? NSTextContainer(
+        let container = textContainer ?? EditorInlineNodeEdgeTextContainer(
             size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         )
         let textStorage = NSTextStorage()
@@ -379,7 +404,10 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         textDropDelegate = self
         addGestureRecognizer(caretPlacementTapRecognizer)
         addGestureRecognizer(imageSelectionTapRecognizer)
-        installImageSelectionTapDependencies()
+        addGestureRecognizer(inlineNodePressRecognizer)
+        addGestureRecognizer(inlineNodeSelectionTapRecognizer)
+        addGestureRecognizer(inlineNodeSelectionPressRecognizer)
+        installExclusiveTapDependencies()
         installTextInteractionDelegates()
 
         addSubview(placeholderLabel)
@@ -396,7 +424,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         } else {
             scheduleCodeHighlighting()
         }
-        installImageSelectionTapDependencies()
+        installExclusiveTapDependencies()
         installTextInteractionDelegates()
     }
 
@@ -407,7 +435,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
 
     override func didAddSubview(_ subview: UIView) {
         super.didAddSubview(subview)
-        installImageSelectionTapDependencies()
+        installExclusiveTapDependencies()
     }
 
     override func tintColorDidChange() {
@@ -415,6 +443,15 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         if !hidesNativeSelectionChrome, tintColor.cgColor.alpha > 0 {
             visibleSelectionTintColor = tintColor
         }
+        refreshInlineNodeSelectionHighlight()
+    }
+
+    override var selectedRange: NSRange {
+        didSet { refreshInlineNodeSelectionHighlight() }
+    }
+
+    override var selectedTextRange: UITextRange? {
+        didSet { refreshInlineNodeSelectionHighlight() }
     }
 
     // MARK: - Layout
@@ -489,6 +526,8 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
     var keyboardBottomInset: CGFloat = 0
     var focusedTableCellInput: (() -> EditorTextView?)?
     var rootTableContains: ((CGPoint) -> Bool)?
+    var tableCellInlineNodeContains: ((CGPoint) -> Bool)?
+    var pressTableCellInlineNode: ((CGPoint) -> Void)?
     private var isResolvingContentSize = false
 
     private func resolvedContentSize(_ proposedSize: CGSize) -> CGSize {
@@ -537,6 +576,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
             _ = normalizeSelectionForEmptyBlockAutocapitalizationIfNeeded()
             recordAuthorizedSelectionIfPossible()
             refreshTypingAttributesForSelection()
+            refreshInlineNodeSelectionHighlight()
         }
         return didBecomeFirstResponder
     }
@@ -553,7 +593,10 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
         }
 
         let didResignFirstResponder = super.resignFirstResponder()
-        if didResignFirstResponder { onFirstResponderResigned?() }
+        if didResignFirstResponder {
+            refreshInlineNodeSelectionHighlight()
+            onFirstResponderResigned?()
+        }
         if wasFirstResponder || didResignFirstResponder {
             _ = drainPendingNativeTextMutation(allowAfterBlur: true, allowWhileIntercepting: true)
             DispatchQueue.main.async { [weak self] in

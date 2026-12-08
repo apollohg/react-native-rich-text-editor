@@ -1,8 +1,8 @@
+import { isPlainRecord } from './JsonObject';
 import {
     hasExactOwnKeys,
     hasOnlyOwnKeys,
     invalidV2RequestError,
-    isPlainRecord,
     nativeEditorV2U32,
     normalizeRevisionField,
     requireNativeEditorV2U32,

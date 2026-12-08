@@ -1,4 +1,5 @@
-import { invalidV2RequestError, isPlainRecord } from './NativeEditorResultNormalization';
+import { isPlainRecord } from './JsonObject';
+import { invalidV2RequestError } from './NativeEditorResultNormalization';
 import { type MarkdownExportOptions, type MarkdownFlavor } from './NativeEditorTypes';
 
 const DEFAULT_MARKDOWN_FLAVOR: MarkdownFlavor = 'commonmark';

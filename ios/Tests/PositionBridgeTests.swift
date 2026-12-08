@@ -29,7 +29,7 @@ final class PositionBridgeTests: XCTestCase {
         let textContainer = NSTextContainer(size: .zero)
         let textStorage = NSTextStorage(attributedString: attributedText)
         layoutManager.addTextContainer(textContainer)
-        textStorage.addLayoutManager(layoutManager)
+        layoutManager.attach(to: textStorage)
         return UITextView(frame: .zero, textContainer: textContainer)
     }
 

@@ -12,8 +12,8 @@ import {
     type DocumentJSON,
     type ContentSnapshot,
 } from './NativeEditorTypes';
+import { isPlainRecord } from './JsonObject';
 import {
-    isPlainRecord,
     hasOnlyOwnKeys,
     nativeEditorV2U32,
     RENDER_ELEMENT_TYPES,
@@ -107,6 +107,25 @@ function validLeafRenderElement(value: unknown): value is RenderElement {
                 nativeEditorV2U32(value.docPos) != null &&
                 (value.attrs === undefined || isPlainRecord(value.attrs))
             );
+        case 'inlineNodeStart':
+            return (
+                hasOnlyOwnKeys(value, [
+                    'type',
+                    'nodeType',
+                    'docPos',
+                    'attrs',
+                    'text',
+                ]) &&
+                typeof value.nodeType === 'string' &&
+                nativeEditorV2U32(value.docPos) != null &&
+                (value.attrs === undefined || isPlainRecord(value.attrs)) &&
+                typeof value.text === 'string'
+            );
+        case 'inlineNodeEnd':
+            return (
+                hasExactOwnKeys(value, ['type', 'text']) &&
+                typeof value.text === 'string'
+            );
         case 'voidBlock':
             return (
                 hasOnlyOwnKeys(value, [
@@ -157,13 +176,51 @@ function validLeafRenderElement(value: unknown): value is RenderElement {
     return false;
 }
 
+const HARD_BREAK_NODE_TYPES: ReadonlySet<unknown> = new Set([
+    'hardBreak',
+    'hard_break',
+]);
+
+function isInlineNodeContentElement(element: Record<string, unknown>): boolean {
+    return (
+        element.type === 'textRun' ||
+        (element.type === 'voidInline' &&
+            HARD_BREAK_NODE_TYPES.has(element.nodeType))
+    );
+}
+
+function inlineNodeOpenAfter(open: boolean, element: unknown): boolean | null {
+    if (!isPlainRecord(element)) return null;
+    if (element.type === 'inlineNodeStart') return open ? null : true;
+    if (element.type === 'inlineNodeEnd') return open ? false : null;
+    if (open && !isInlineNodeContentElement(element)) return null;
+    return open;
+}
+
+function validInlineNodePairing(block: unknown[]): boolean {
+    let open = false;
+    for (const element of block) {
+        const next = inlineNodeOpenAfter(open, element);
+        if (next === null) return false;
+        open = next;
+    }
+    return !open;
+}
+
+function validRenderBlocks(value: unknown): value is RenderElement[][] {
+    return (
+        Array.isArray(value) &&
+        value.every(
+            (block) => Array.isArray(block) && validInlineNodePairing(block),
+        ) &&
+        validRenderElements(value.flat())
+    );
+}
+
 export function normalizeRenderBlocks(
     value: unknown,
 ): RenderElement[][] | null {
-    if (!Array.isArray(value) || !value.every(Array.isArray)) return null;
-    return validRenderElements(value.flat())
-        ? (value as RenderElement[][])
-        : null;
+    return validRenderBlocks(value) ? value : null;
 }
 
 export function validRenderElement(value: unknown): value is RenderElement {
@@ -214,13 +271,8 @@ export function normalizeRenderPatch(
         return undefined;
     }
 
-    if (
-        !Array.isArray(value.renderBlocks) ||
-        !value.renderBlocks.every(Array.isArray) ||
-        !validRenderElements(value.renderBlocks.flat())
-    )
-        return undefined;
-    const renderBlocks = value.renderBlocks as RenderElement[][];
+    if (!validRenderBlocks(value.renderBlocks)) return undefined;
+    const renderBlocks = value.renderBlocks;
     const baseDocumentVersion = normalizeNativeEditorV2DecimalId(
         value.baseDocumentVersion,
     );

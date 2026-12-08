@@ -242,6 +242,17 @@ extension EditorV2Adapter {
                 return false
             }
             return object["mentionTheme"].map(isValidMentionTheme) ?? true
+        case RenderBridge.inlineNodeStartElementType:
+            guard hasOnlyKeys(object, ["type", "nodeType", "docPos", "attrs", "text"]),
+                  object["nodeType"] is String,
+                  uint32Field(object, "docPos") != nil,
+                  object["text"] is String
+            else {
+                return false
+            }
+            return object["attrs"].map { $0 is [String: Any] } ?? true
+        case RenderBridge.inlineNodeEndElementType:
+            return Set(object.keys) == ["type", "text"] && object["text"] is String
         case "opaqueBlockAtom":
             guard hasOnlyKeys(object, ["type", "nodeType", "label", "docPos", "attrs"]),
                   object["nodeType"] is String,
@@ -283,27 +294,26 @@ extension EditorV2Adapter {
         return pool
     }
 
-    static func validSemanticRenderElements(_ values: [Any], tableIndex: EditorTableIndex? = nil) -> Bool {
+    static func validSemanticRenderBlocks(_ blocks: [[Any]], tableIndex: EditorTableIndex? = nil) -> Bool {
         var referenced = Set<String>()
-        return values.allSatisfy { value in
-            guard let object = value as? [String: Any] else { return false }
-            if object["type"] as? String == "table" {
-                guard Set(object.keys) == ["type", "tableId"], let key = object["tableId"] as? String,
-                      !key.isEmpty, referenced.insert(key).inserted else { return false }
-                return tableIndex.map { $0.record(tableKey: key)?.host == nil } ?? true
+        return blocks.allSatisfy { values in
+            var pairing = InlineNodeElementPairing()
+            let elementsAreValid = values.allSatisfy { value in
+                guard let object = value as? [String: Any], pairing.accepts(.init(renderElement: object)) else { return false }
+                if object["type"] as? String == "table" {
+                    guard Set(object.keys) == ["type", "tableId"], let key = object["tableId"] as? String,
+                          !key.isEmpty, referenced.insert(key).inserted else { return false }
+                    return tableIndex.map { $0.record(tableKey: key)?.host == nil } ?? true
+                }
+                return isValidRenderElement(value)
             }
-            return isValidRenderElement(value)
+            return elementsAreValid && !pairing.isOpen
         }
     }
 
     private static func isValidRenderBlocks(_ value: Any, tableIndex: EditorTableIndex? = nil) -> Bool {
-        guard let blocks = value as? [Any] else { return false }
-        var elements: [Any] = []
-        for block in blocks {
-            guard let values = block as? [Any] else { return false }
-            elements.append(contentsOf: values)
-        }
-        return validSemanticRenderElements(elements, tableIndex: tableIndex)
+        guard let blocks = value as? [[Any]] else { return false }
+        return validSemanticRenderBlocks(blocks, tableIndex: tableIndex)
     }
 
     private static func isValidRenderPatch(_ value: Any, tableIndex: EditorTableIndex? = nil) -> Bool {

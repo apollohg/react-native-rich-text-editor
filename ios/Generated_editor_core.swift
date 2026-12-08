@@ -3256,6 +3256,10 @@ public enum FfiViewerElement {
     case blockStart(nodeType: String, language: String?, depth: UInt16, listContextJson: String?, textAlign: String?, isContainer: Bool
     )
     case blockEnd
+    case inlineNodeStart(nodeType: String, docPos: UInt32, attrsJson: String, text: String
+    )
+    case inlineNodeEnd(text: String
+    )
 }
 
 
@@ -3289,6 +3293,12 @@ public struct FfiConverterTypeFfiViewerElement: FfiConverterRustBuffer {
         )
 
         case 6: return .blockEnd
+
+        case 7: return .inlineNodeStart(nodeType: try FfiConverterString.read(from: &buf), docPos: try FfiConverterUInt32.read(from: &buf), attrsJson: try FfiConverterString.read(from: &buf), text: try FfiConverterString.read(from: &buf)
+        )
+
+        case 8: return .inlineNodeEnd(text: try FfiConverterString.read(from: &buf)
+        )
 
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -3337,6 +3347,19 @@ public struct FfiConverterTypeFfiViewerElement: FfiConverterRustBuffer {
 
         case .blockEnd:
             writeInt(&buf, Int32(6))
+
+
+        case let .inlineNodeStart(nodeType,docPos,attrsJson,text):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(nodeType, into: &buf)
+            FfiConverterUInt32.write(docPos, into: &buf)
+            FfiConverterString.write(attrsJson, into: &buf)
+            FfiConverterString.write(text, into: &buf)
+
+
+        case let .inlineNodeEnd(text):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(text, into: &buf)
 
         }
     }

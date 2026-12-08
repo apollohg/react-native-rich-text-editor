@@ -4,11 +4,11 @@ import {
     nativeEditorV2ErrorToException,
     normalizeNativeEditorV2Error,
 } from './NativeEditorBoundaryError';
+import { isPlainRecord } from './JsonObject';
 import {
     type NativeEditorTransportState,
     type NativeEditorState,
     invalidV2RequestError,
-    isPlainRecord,
     whitelisted,
     V2_TRANSPORT_STATES,
     normalizeNativeEditorV2DecimalId,

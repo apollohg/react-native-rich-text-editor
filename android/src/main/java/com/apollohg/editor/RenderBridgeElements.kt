@@ -81,9 +81,30 @@ internal fun RenderBridge.appendElements(
                     state.blockStack,
                     state.pendingLeadingMargins,
                     theme,
-                    density
+                    density,
+                    inlineNodeText = state.openInlineNode?.style?.text,
+                    verticalInset = state.openInlineNode?.verticalInset ?: EditorVerticalInset.NONE
                 )
             }
+
+            INLINE_NODE_START_ELEMENT_TYPE -> appendInlineNodeStart(
+                state,
+                element,
+                exactV2U32(element.opt(RENDER_DOC_POSITION_FIELD) as? Number)?.toLong() ?: continue,
+                baseFontSize,
+                textColor,
+                theme,
+                density
+            )
+
+            INLINE_NODE_END_ELEMENT_TYPE -> appendInlineNodeEnd(
+                state,
+                element,
+                baseFontSize,
+                textColor,
+                theme,
+                density
+            )
 
             "voidInline" -> {
                 val nodeType = element.optString("nodeType", "")
@@ -243,6 +264,8 @@ internal fun RenderBridge.appendElements(
             }
 
             RenderBridge.RENDER_BLOCK_START_TYPE -> {
+                state.openInlineNode = null
+                state.inlineNodeOrdinal = 0
                 val nodeType = element.optString("nodeType", "")
                 val depth = element.optInt("depth", 0)
                 val listContext = element.optJSONObject("listContext")

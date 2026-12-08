@@ -274,6 +274,7 @@ final class EditorTableSurface: UIView, UIGestureRecognizerDelegate {
     private var preparedResizePreview: TableResizePreview?
     var onSelectionGeometryMayChange: (() -> Void)?
     var onTableCellPreparedForTesting: ((Int, String) -> Void)?
+    var onInlineNodePress: ((PreparedProseInteraction) -> Void)?
     private lazy var cellEditMenu = TableCellEditMenu(
         anchor: { [weak self] in self?.cellEditMenuAnchor() },
         visibilityChanged: { [weak self] in self?.onSelectionGeometryMayChange?() },
@@ -327,6 +328,11 @@ final class EditorTableSurface: UIView, UIGestureRecognizerDelegate {
             self.invalidateAppearance()
             self.updateGeometry(from: host.textView)
             host.setNeedsLayout()
+        }
+        drawingView.onActivateInteraction = { [weak self] interaction in
+            guard let self, interaction.kind == .inlineNode, self.presentsCurrentDocument else { return false }
+            self.onInlineNodePress?(interaction)
+            return true
         }
         drawingView.tableAccessibilityEditing = self
         drawingView.tableDocumentPosition = { [weak self] tableID in
@@ -966,6 +972,36 @@ final class EditorTableSurface: UIView, UIGestureRecognizerDelegate {
             contentRect: presented.bounds.offsetBy(dx: -drawingOffset.x, dy: -drawingOffset.y)
                 .insetBy(dx: inset, dy: inset)
         )
+    }
+
+    var inlineNodePressEnabled: Bool {
+        get { drawingView.inlineNodeInteractionsEnabled }
+        set { drawingView.inlineNodeInteractionsEnabled = newValue }
+    }
+
+    func inlineNodeInteraction(at point: CGPoint) -> PreparedProseInteraction? {
+        guard inlineNodePressEnabled, presentsCurrentDocument,
+              let hit = cellHit(at: point),
+              activeCell.map({ $0.tableID != hit.tableID || $0.cellIndex != hit.cellIndex }) ?? true,
+              let interaction = drawingView.interaction(at: convert(point, to: drawingView)),
+              interaction.kind == .inlineNode
+        else { return nil }
+        return interaction
+    }
+
+    func pressInlineNode(at point: CGPoint) {
+        guard let interaction = inlineNodeInteraction(at: point) else { return }
+        onInlineNodePress?(interaction)
+    }
+
+    private var presentsCurrentDocument: Bool {
+        guard let host = interactionHost,
+              let adapter = EditorV2Registry.adapter(forLegacyId: host.editorId),
+              let presentation = latestPresentation,
+              presentationRevision == presentation.documentRevision
+        else { return false }
+        return presentation.documentRevision == adapter.baseDocumentRevision
+            && presentation.positionEpoch == adapter.positionEpoch
     }
 
     func taskListMarkerHit(at point: CGPoint) -> (cell: RootTableCellHit, markerIndex: Int)? {

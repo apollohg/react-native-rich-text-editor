@@ -143,6 +143,7 @@ class NativeEditorExpoView: ExpoView, EditorTextViewDelegate, UIGestureRecognize
     let onEditorError = EventDispatcher()
     let onExternalTextCompositionEnd = EventDispatcher()
     let onTableSelectionGeometry = EventDispatcher()
+    let onInlineNodePress = EventDispatcher()
     /// Native integration tests capture the exact payload production sends to
     /// Expo without assigning adapter callbacks directly.
     var onEditorErrorForTesting: (([String: Any]) -> Void)?
@@ -150,6 +151,7 @@ class NativeEditorExpoView: ExpoView, EditorTextViewDelegate, UIGestureRecognize
     var onTableSelectionGeometryForTesting: (([String: Any]) -> Void)?
     var onFocusChangeForTesting: (([String: Any]) -> Void)?
     var onSelectionChangeForTesting: (([String: Any]) -> Void)?
+    var onInlineNodePressForTesting: (([String: Any]) -> Void)?
     let keyboardOcclusionView = UIView()
     var keyboardOcclusionConstraints: [NSLayoutConstraint] = []
     private(set) lazy var tableSelectionGeometryPublisher = TableSelectionGeometryPublisher(
@@ -225,6 +227,7 @@ class NativeEditorExpoView: ExpoView, EditorTextViewDelegate, UIGestureRecognize
             self?.tableSelectionGeometryPublisher.scheduleFlush()
         }
         richTextView.textInputs.forEach { $0.editorDelegate = self }
+        configureInlineNodePress()
         richTextView.textView.onExternalUpdateReadinessMayChange = { [weak self] in
             self?.schedulePendingAtomsWakeIfNeeded()
         }

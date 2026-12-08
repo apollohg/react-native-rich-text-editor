@@ -78,7 +78,11 @@ internal fun EditorInputConnection.refreshComposingTextFromEditable() {
     val visibleReplacementText = editorView.composingTextFromVisibleReplacementForEditor()
     if (visibleReplacementText != null) {
         editorView.setComposingTextForEditor(
-            ImeTextCoordinateMapper.build(visibleReplacementText, boundMapperGeneration)
+            ImeTextCoordinateMapper.build(
+                visibleReplacementText,
+                boundMapperGeneration,
+                editorView.holdsInlineNodes
+            )
                 .visibleText
                 .toString()
         )

@@ -728,7 +728,8 @@ final class CoreTextProseLayoutEngine {
                         role: node.role,
                         label: node.label,
                         rects: node.rects,
-                        sourceBlockIndex: preparedBlockIndex
+                        sourceBlockIndex: preparedBlockIndex,
+                        presence: node.presence
                     )
                 })
                 interactions.append(contentsOf: prepared.interactions.map {
@@ -740,6 +741,7 @@ final class CoreTextProseLayoutEngine {
                         docPos: $0.docPos,
                         label: $0.label,
                         attrsJSON: $0.attrsJSON,
+                        nodeType: $0.nodeType,
                         sourceBlockIndex: preparedBlockIndex
                     )
                 })
@@ -872,7 +874,8 @@ final class CoreTextProseLayoutEngine {
                         let (prepared, currentInteraction) = pair
                         guard prepared.kind == currentInteraction.kind,
                               prepared.href == currentInteraction.href,
-                              prepared.visibleText == currentInteraction.visibleText
+                              prepared.visibleText == currentInteraction.visibleText,
+                              prepared.nodeType == currentInteraction.nodeType
                         else { return false }
                         interactionIndexes[localIndex] = interactions.count
                         interactions.append(PreparedProseInteraction(
@@ -883,6 +886,7 @@ final class CoreTextProseLayoutEngine {
                             docPos: currentInteraction.docPos,
                             label: currentInteraction.label,
                             attrsJSON: currentInteraction.attrsJSON,
+                            nodeType: currentInteraction.nodeType,
                             sourceBlockIndex: index
                         ))
                     }
@@ -892,7 +896,8 @@ final class CoreTextProseLayoutEngine {
                             role: node.role,
                             label: node.label,
                             rects: node.rects,
-                            sourceBlockIndex: index
+                            sourceBlockIndex: index,
+                            presence: node.presence
                         ))
                     }
                     blocks.append(PreparedProseBlock(
@@ -1041,9 +1046,32 @@ final class CoreTextProseLayoutEngine {
 
     private func semanticBindings(for block: ViewerBlock) -> [PreparedProseInteraction] {
         var result: [PreparedProseInteraction] = []
+        var openInlineNode: (index: Int, text: String)?
         for inline in block.inlines {
             switch inline {
+            case let .inlineNodeStart(nodeType, docPos, attrsJSON, _):
+                openInlineNode = (result.count, "")
+                result.append(PreparedProseInteraction(
+                    kind: .inlineNode, rects: [], href: nil, visibleText: "", docPos: docPos, label: "", attrsJSON: attrsJSON, nodeType: nodeType
+                ))
+            case .inlineNodeEnd:
+                guard let node = openInlineNode else { continue }
+                openInlineNode = nil
+                let start = result[node.index]
+                result[node.index] = PreparedProseInteraction(
+                    kind: .inlineNode,
+                    rects: [],
+                    href: nil,
+                    visibleText: node.text,
+                    docPos: start.docPos,
+                    label: node.text,
+                    attrsJSON: start.attrsJSON,
+                    nodeType: start.nodeType
+                )
+            case let .atom(nodeType, _, _, _) where openInlineNode != nil && EditorNodeTypes.isHardBreak(nodeType):
+                openInlineNode?.text.append(Self.hardBreakText)
             case let .text(text, marks):
+                openInlineNode?.text.append(text)
                 guard let href = href(in: marks), !text.isEmpty else { continue }
                 if let previous = result.last, previous.kind == .link, previous.href == href {
                     result[result.count - 1] = PreparedProseInteraction(kind: .link, rects: [], href: href, visibleText: previous.visibleText + text, docPos: nil, label: previous.label + text, attrsJSON: nil)
@@ -1408,9 +1436,14 @@ final class CoreTextProseLayoutEngine {
         var fragments: [PreparedProseFragment] = []
         var interactionRects: [[CGRect]] = Array(repeating: [], count: attributed.semanticRanges.count)
         var accessibilityRects: [[CGRect]] = Array(repeating: [], count: attributed.accessibilityRanges.count)
-        let semanticGeometryRanges = attributed.semanticRanges.enumerated().map {
-            (index: $0.offset, range: $0.element.range)
+        let semanticGeometryRanges = attributed.semanticRanges.enumerated().compactMap { index, semantic -> (index: Int, range: NSRange)? in
+            if case .inlineNode = semantic { return nil }
+            return (index, semantic.range)
         }
+        let holdsInlineNodes = !attributed.inlineNodes.isEmpty
+        var inlineNodeLines: [[(rect: CGRect, isRightToLeft: Bool)]] = Array(repeating: [], count: attributed.inlineNodes.count)
+        var inlineNodeDirections: [Bool] = Array(repeating: false, count: attributed.inlineNodes.count)
+        var inlineNodeCursor = 0
         let accessibilityGeometryRanges = attributed.accessibilityRanges.enumerated().compactMap { index, range -> (index: Int, range: NSRange)? in
             guard range.role == .text else { return nil }
             return (index, range.range)
@@ -1427,7 +1460,13 @@ final class CoreTextProseLayoutEngine {
         var firstLineBounds: CGRect?
         while location < attributed.string.length {
             let suggested = CTTypesetterSuggestLineBreak(typesetter, location, availableWidth)
-            let count = max(1, suggested)
+            let count = holdsInlineNodes
+                ? EditorInlineNodeEdgeTypesetting.lineLength(
+                    max(1, suggested),
+                    from: location,
+                    keepingEdgesAttachedIn: attributed.string
+                )
+                : max(1, suggested)
             let shapedLine = CTTypesetterCreateLine(typesetter, CFRange(location: location, length: count))
             let shouldJustify = paint.textValues["textAlign"] as? String == "justify" && location + count < attributed.string.length && (attributed.string.string as NSString).character(at: location + count - 1) != 10
             let line = shouldJustify ? CTLineCreateJustifiedLine(shapedLine, 1, availableWidth) ?? shapedLine : shapedLine
@@ -1440,8 +1479,12 @@ final class CoreTextProseLayoutEngine {
             attributed.string.enumerateAttribute(editorInlineLineHeightAttribute, in: NSRange(location: location, length: count)) { value, _, _ in
                 requestedHeight = max(requestedHeight, EditorTheme.cgFloat(value) ?? 0)
             }
-            let lineHeight = max(naturalHeight, requestedHeight)
-            let baseline = textTop + (lineHeight - naturalHeight) / 2 + ascent
+            let growth = holdsInlineNodes
+                ? EditorInlineNodeBoxSlicing.lineGrowth(in: NSRange(location: location, length: count), of: attributed.string)
+                : (above: 0, below: 0)
+            let unpaddedLineHeight = max(naturalHeight, requestedHeight)
+            let lineHeight = unpaddedLineHeight + growth.above + growth.below
+            let baseline = textTop + growth.above + (unpaddedLineHeight - naturalHeight) / 2 + ascent
             let alignment = paint.textValues["textAlign"] as? String
             let lineTextX = textX + (alignment == "center" ? max(0, availableWidth - lineWidth) / 2 : alignment == "right" ? max(0, availableWidth - lineWidth) : 0)
             let lineBounds = CGRect(x: lineTextX, y: textTop, width: min(availableWidth, max(0, lineWidth)), height: lineHeight)
@@ -1493,6 +1536,17 @@ final class CoreTextProseLayoutEngine {
                 )
             }
             if firstLineBounds == nil { firstLineBounds = lineBounds }
+            if holdsInlineNodes {
+                appendInlineNodeLineRects(
+                    attributed,
+                    line: line,
+                    lineRange: lineRange,
+                    lineOrigin: CGPoint(x: lineTextX, y: baseline),
+                    nodeCursor: &inlineNodeCursor,
+                    directions: &inlineNodeDirections,
+                    to: &inlineNodeLines
+                )
+            }
             for atom in attributed.atoms where NSIntersectionRange(atom.range, lineRange).length > 0 {
                 let offset = CGFloat(CTLineGetOffsetForStringIndex(line, atom.range.location, nil))
                 let atomBounds = CGRect(
@@ -1524,6 +1578,13 @@ final class CoreTextProseLayoutEngine {
                 let style = attributed.string.attribute(.paragraphStyle, at: location - 1, effectiveRange: nil) as? NSParagraphStyle
                 textTop += style?.paragraphSpacing ?? 0
             }
+        }
+        for (index, inlineNode) in attributed.inlineNodes.enumerated() {
+            let pieces = EditorInlineNodeBoxSlicing.pieces(lineRects: inlineNodeLines[index], box: inlineNode.node.box)
+            fragments.append(contentsOf: pieces.map {
+                PreparedProseFragment(kind: .inlineNode, bounds: $0.rect, styleBox: inlineNode.node.box, inlineNodePiece: $0)
+            })
+            interactionRects[inlineNode.semanticIndex] = pieces.map(\.rect)
         }
         let endsWithLineBreak = text.length > 0 && (Self.paragraphSeparators.contains(text.character(at: text.length - 1))
             || text.character(at: text.length - 1) == Self.lineSeparator)
@@ -1598,22 +1659,37 @@ final class CoreTextProseLayoutEngine {
                 interaction = PreparedProseInteraction(kind: .link, rects: rects, href: href, visibleText: text, docPos: nil, label: text, attrsJSON: nil)
             case let .mention(_, docPos, label, attrsJSON):
                 interaction = PreparedProseInteraction(kind: .mention, rects: rects, href: nil, visibleText: label, docPos: docPos, label: label, attrsJSON: attrsJSON)
+            case let .inlineNode(_, nodeType, docPos, text, attrsJSON):
+                interaction = PreparedProseInteraction(
+                    kind: .inlineNode,
+                    rects: rects,
+                    href: nil,
+                    visibleText: text,
+                    docPos: docPos,
+                    label: text,
+                    attrsJSON: attrsJSON,
+                    nodeType: nodeType
+                )
             }
             interactionIndexBySemanticIndex[semanticIndex] = interactions.count
             interactions.append(interaction)
         }
-        var markerPending = block.listItemBoundary?.isFirstRenderableLeaf == true
+        let markerLabel = block.listItemBoundary?.isFirstRenderableLeaf == true
             ? block.listContext.map { context in
                 context.kind == "task" ? (context.checked ? "Checked" : "Unchecked") : "Item"
             }
             : nil
+        var markerPendingPresences: Set<PreparedProseAccessibilityNode.Presence> = markerLabel == nil ? [] : [.inlineNodesPressable, .inlineNodesPlain]
         let accessibilityNodes = attributed.accessibilityRanges.enumerated().compactMap { index, range -> PreparedProseAccessibilityNode? in
             let label = range.label.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !label.isEmpty else { return nil }
+            let consumedPresences: Set<PreparedProseAccessibilityNode.Presence> = range.presence == .always
+                ? markerPendingPresences
+                : markerPendingPresences.intersection([range.presence])
+            markerPendingPresences.subtract(consumedPresences)
             let accessibleLabel: String
-            if let marker = markerPending {
-                markerPending = nil
-                accessibleLabel = "\(marker), \(label)"
+            if let markerLabel, !consumedPresences.isEmpty {
+                accessibleLabel = "\(markerLabel), \(label)"
             } else {
                 accessibleLabel = label
             }
@@ -1633,13 +1709,18 @@ final class CoreTextProseLayoutEngine {
                 interactionIndex = interactionIndexBySemanticIndex[semanticIndex]
                 role = interactionIndex == nil ? .text : .mention
                 rects = interactionRects[semanticIndex]
+            case let .inlineNode(semanticIndex):
+                interactionIndex = interactionIndexBySemanticIndex[semanticIndex]
+                role = interactionIndex == nil ? .text : .inlineNode
+                rects = interactionRects[semanticIndex]
             }
             guard !rects.isEmpty else { return nil }
             return PreparedProseAccessibilityNode(
                 interactionIndex: interactionIndex,
                 role: role,
                 label: accessibleLabel,
-                rects: rects
+                rects: rects,
+                presence: range.presence
             )
         }
         return .full(BlockPreparation(
@@ -1650,6 +1731,69 @@ final class CoreTextProseLayoutEngine {
             nextY: totalEnd + itemSpacing,
             retainedBytes: 256 + attributed.retainedBytes + prepared.estimatedRetainedBytes
         ))
+    }
+
+    private func appendInlineNodeLineRects(
+        _ attributed: PreparedAttributedBlock,
+        line: CTLine,
+        lineRange: NSRange,
+        lineOrigin: CGPoint,
+        nodeCursor: inout Int,
+        directions: inout [Bool],
+        to lineRects: inout [[(rect: CGRect, isRightToLeft: Bool)]]
+    ) {
+        let nodes = attributed.inlineNodes
+        while nodes.indices.contains(nodeCursor), NSMaxRange(nodes[nodeCursor].range) <= lineRange.location {
+            nodeCursor += 1
+        }
+        for index in nodeCursor..<nodes.count {
+            let node = nodes[index]
+            guard node.range.location < NSMaxRange(lineRange) else { break }
+            let lineCharacters = NSIntersectionRange(node.range, lineRange)
+            guard lineCharacters.length > 0 else { continue }
+            if lineCharacters.location == node.range.location {
+                let startGlyph = EditorInlineNodeEdgeTypesetting.firstGlyphRange(in: attributed.string, edgeRange: node.startEdge)
+                directions[index] = EditorInlineNodeEdgeTypesetting.isRightToLeft(characterAt: startGlyph.location, in: line)
+            }
+            let boxed = NSMaxRange(node.range) <= NSMaxRange(lineRange)
+                ? lineCharacters
+                : EditorInlineNodeBoxSlicing.trimmingTrailingWhitespace(of: lineCharacters, in: attributed.string)
+            guard let horizontal = Self.glyphExtent(of: boxed, in: line) else { continue }
+            let vertical = EditorInlineNodeBoxSlicing.fontExtent(of: boxed, in: attributed.string)
+            lineRects[index].append((
+                CGRect(
+                    x: lineOrigin.x + horizontal.lowerBound,
+                    y: lineOrigin.y - vertical.ascender,
+                    width: horizontal.upperBound - horizontal.lowerBound,
+                    height: vertical.ascender - vertical.descender
+                ),
+                directions[index]
+            ))
+        }
+    }
+
+    private static func glyphExtent(of characters: NSRange, in line: CTLine) -> ClosedRange<CGFloat>? {
+        let wholeRun = CFRange(location: 0, length: 0)
+        var extent: ClosedRange<CGFloat>?
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let runCharacters = CTRunGetStringRange(run)
+            let glyphCount = CTRunGetGlyphCount(run)
+            guard glyphCount > 0,
+                  NSIntersectionRange(NSRange(location: runCharacters.location, length: runCharacters.length), characters).length > 0
+            else { continue }
+            var indices = [CFIndex](repeating: 0, count: glyphCount)
+            var positions = [CGPoint](repeating: .zero, count: glyphCount)
+            var advances = [CGSize](repeating: .zero, count: glyphCount)
+            CTRunGetStringIndices(run, wholeRun, &indices)
+            CTRunGetPositions(run, wholeRun, &positions)
+            CTRunGetAdvances(run, wholeRun, &advances)
+            for glyph in 0..<glyphCount where NSLocationInRange(indices[glyph], characters) {
+                let lower = positions[glyph].x
+                let upper = lower + advances[glyph].width
+                extent = extent.map { min($0.lowerBound, lower)...max($0.upperBound, upper) } ?? lower...upper
+            }
+        }
+        return extent
     }
 
     private func appendShapedRects(

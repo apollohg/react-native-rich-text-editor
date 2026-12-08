@@ -5,7 +5,7 @@ use yrs::types::TypeRef;
 use yrs::{Any, Assoc, IndexScope, Offset, ReadTxn, StickyIndex};
 
 use crate::model::Document;
-use crate::position::PositionMap;
+use crate::position::{InlineNodeExit, PositionMap};
 use crate::position_epoch::{AncestorAnchors, AncestorNode, BoundaryAnchors, EpochBlockChunk};
 use crate::schema::Schema;
 use crate::selection::Selection;
@@ -101,7 +101,8 @@ pub(crate) fn admitted_doc_pos_to_relative_point<T: ReadTxn>(
     let assoc = affinity.into();
     let sticky = indexed_view
         .and_then(|(index, position_map, document)| {
-            let sticky = index.sticky_at_doc_pos(txn, doc_pos, assoc, position_map, document)?;
+            let sticky =
+                index.sticky_at_doc_pos(txn, doc_pos, assoc, position_map, document, schema)?;
             #[cfg(test)]
             RELATIVE_BLOCK_TRAVERSALS.set(RELATIVE_BLOCK_TRAVERSALS.get().saturating_add(1));
             Some(sticky)
@@ -189,6 +190,7 @@ pub fn revisioned_position_to_relative_point<T: ReadTxn>(
     document: &Document,
     schema: &Schema,
     block_branch_index: Option<&BlockBranchIndex>,
+    exit: InlineNodeExit,
 ) -> Option<RelativePoint> {
     let doc_pos = editor_offset_to_doc_pos(
         position.offset,
@@ -196,10 +198,13 @@ pub fn revisioned_position_to_relative_point<T: ReadTxn>(
         rendered_text,
         position_map,
         document,
+        exit,
     )?;
     let assoc = position.affinity.into();
     block_branch_index
-        .and_then(|index| index.sticky_at_doc_pos(txn, doc_pos, assoc, position_map, document))
+        .and_then(|index| {
+            index.sticky_at_doc_pos(txn, doc_pos, assoc, position_map, document, schema)
+        })
         .filter(|sticky| sticky.get_offset(txn).is_some() && sticky.assoc == assoc)
         .map(|sticky| RelativePoint {
             sticky,
@@ -214,9 +219,28 @@ pub(crate) fn editor_offset_to_doc_pos(
     rendered_text: &str,
     position_map: &PositionMap,
     document: &Document,
+    exit: InlineNodeExit,
 ) -> Option<u32> {
     let scalar_offset = editor_offset_to_scalar(offset, kind, rendered_text, position_map)?;
-    Some(position_map.scalar_to_doc(scalar_offset, document))
+    Some(position_map.scalar_to_doc_exiting(scalar_offset, document, exit))
+}
+
+pub(crate) fn inline_node_exits(
+    first: RevisionedPosition,
+    second: RevisionedPosition,
+    rendered_text: &str,
+    position_map: &PositionMap,
+) -> (InlineNodeExit, InlineNodeExit) {
+    if first.kind == second.kind {
+        return InlineNodeExit::for_endpoints(first.offset, second.offset);
+    }
+    let scalar = |position: RevisionedPosition| {
+        editor_offset_to_scalar(position.offset, position.kind, rendered_text, position_map)
+    };
+    match (scalar(first), scalar(second)) {
+        (Some(first), Some(second)) => InlineNodeExit::for_endpoints(first, second),
+        _ => (InlineNodeExit::Nearest, InlineNodeExit::Nearest),
+    }
 }
 
 pub(crate) fn editor_offset_to_scalar(

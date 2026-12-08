@@ -3,7 +3,8 @@ package com.apollohg.editor
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 
-internal open class RenderTextBuilder : SpannableStringBuilder() {
+internal open class RenderTextBuilder(text: CharSequence = "") : SpannableStringBuilder(text) {
+    var holdsInlineNodes = false
     private var topLevelChildIndex: Int? = null
     private var topLevelChildStart = 0
     private var topLevelChildEnd = 0

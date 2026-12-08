@@ -109,6 +109,12 @@ pub struct NodeSpec {
     pub table_role: Option<TableRole>,
 }
 
+impl NodeSpec {
+    pub(crate) fn is_inline_content_node(&self) -> bool {
+        matches!(self.role, NodeRole::Inline) && !self.is_void
+    }
+}
+
 pub(crate) const HTML_CLASS_ATTR: &str = "class";
 
 #[derive(Debug, Clone)]

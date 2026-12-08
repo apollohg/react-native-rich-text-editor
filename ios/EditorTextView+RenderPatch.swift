@@ -159,6 +159,42 @@ extension EditorTextView {
         return nodes
     }
 
+    private func inlineNodeStartPositions(in renderBlock: [NSDictionary]) -> [UInt32] {
+        renderBlock.compactMap { element in
+            guard (element.object(forKey: RenderBridge.renderElementTypeKey) as? String) == RenderBridge.inlineNodeStartElementType
+            else { return nil }
+            return RenderBridge.jsonUInt32(element["docPos"])
+        }
+    }
+
+    private func retainedInlineNodeStartChanges(in range: NSRange, expected: [UInt32]) -> [RetainedMetadataChange]? {
+        var changes: [RetainedMetadataChange] = []
+        var matched = 0
+        var positionsAreValid = true
+        textStorage.enumerateAttribute(editorInlineNodeEdgeAttribute, in: range) { value, edgeRange, stop in
+            guard (value as? EditorInlineNodeEdge)?.side == .start else { return }
+            guard matched < expected.count,
+                  let position = RenderBridge.jsonUInt32(
+                      self.textStorage.attribute(RenderBridgeAttributes.docPos, at: edgeRange.location, effectiveRange: nil)
+                  )
+            else {
+                positionsAreValid = false
+                stop.pointee = true
+                return
+            }
+            if position != expected[matched] {
+                changes.append(RetainedMetadataChange(
+                    attribute: RenderBridgeAttributes.docPos,
+                    value: NSNumber(value: expected[matched]),
+                    range: edgeRange
+                ))
+            }
+            matched += 1
+        }
+        guard positionsAreValid, matched == expected.count else { return nil }
+        return changes
+    }
+
     func refreshRetainedPositionalMetadata(
         startingAt retainedStart: Int,
         updatedRenderBlocks: [[NSDictionary]]
@@ -244,6 +280,13 @@ extension EditorTextView {
                     value: expected.docPos,
                     range: actual.range
                 ))
+            }
+            if editorLayoutManager.holdsInlineNodeEdges {
+                guard let inlineNodeChanges = retainedInlineNodeStartChanges(
+                    in: range,
+                    expected: inlineNodeStartPositions(in: updatedRenderBlocks[index])
+                ) else { return false }
+                changes.append(contentsOf: inlineNodeChanges)
             }
         }
         guard !changes.isEmpty else { return true }

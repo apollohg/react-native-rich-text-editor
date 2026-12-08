@@ -1,6 +1,6 @@
 use crate::boundary::ResourceLimits;
 use crate::model::{Document, Fragment, Node};
-use crate::position::PositionMap;
+use crate::position::{InlineNodeExit, PositionMap};
 use crate::schema::Schema;
 use crate::transform::StepMap;
 use crate::yrs_engine;
@@ -17,12 +17,36 @@ pub(super) fn resolve_position(
     position_map: &PositionMap,
     document: &Document,
 ) -> OperationResult<u32> {
+    resolve_position_exiting(
+        request_id,
+        operation_index,
+        field,
+        position,
+        rendered_text,
+        position_map,
+        document,
+        InlineNodeExit::Nearest,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_position_exiting(
+    request_id: u64,
+    operation_index: Option<usize>,
+    field: &'static str,
+    position: yrs_engine::RevisionedPosition,
+    rendered_text: &str,
+    position_map: &PositionMap,
+    document: &Document,
+    exit: InlineNodeExit,
+) -> OperationResult<u32> {
     editor_offset_to_doc_pos(
         position.offset,
         position.kind,
         rendered_text,
         position_map,
         document,
+        exit,
     )
     .ok_or_else(|| {
         let message = format!("{field} is outside the base document");
@@ -279,7 +303,9 @@ pub(super) fn resolve_range(
     document: &Document,
     composed_map: &StepMap,
 ) -> OperationResult<(u32, u32)> {
-    let base_from = resolve_position(
+    let (from_exit, to_exit) =
+        yrs_engine::position::inline_node_exits(range.from, range.to, rendered_text, position_map);
+    let base_from = resolve_position_exiting(
         request_id,
         Some(operation_index),
         "range.from",
@@ -287,8 +313,9 @@ pub(super) fn resolve_range(
         rendered_text,
         position_map,
         document,
+        from_exit,
     )?;
-    let base_to = resolve_position(
+    let base_to = resolve_position_exiting(
         request_id,
         Some(operation_index),
         "range.to",
@@ -296,6 +323,7 @@ pub(super) fn resolve_range(
         rendered_text,
         position_map,
         document,
+        to_exit,
     )?;
     if base_from > base_to {
         return Err(OperationError::operation_invalid(

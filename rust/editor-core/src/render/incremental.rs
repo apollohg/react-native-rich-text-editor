@@ -5,14 +5,17 @@ use crate::boundary::ResourceLimits;
 use crate::model::Document;
 use crate::model::Node;
 use crate::render::empty_text_block_placeholder_string;
+use crate::render::flattened_inline_content;
 use crate::render::generate::GenerateError;
 use crate::render::inline_atom_label;
 use crate::render::inline_atom_mention_theme;
 use crate::render::opaque_node_is_inline;
 use crate::render::task_list_marker_metadata;
+use crate::render::FlattenedInlineKind;
 use crate::render::ListContext;
 use crate::render::RenderElement;
 use crate::render::RenderMark;
+use crate::render::INLINE_NODE_TOKEN_SIZE;
 use crate::schema::{schema_fingerprint, NodeRole, Schema};
 use crate::tables::admission::TableProjectionIndex;
 use crate::tables::render::TableRenderContext;
@@ -839,6 +842,33 @@ fn generate_block_inner(
                 mention_theme: inline_atom_mention_theme(node.node_type(), node.attrs())
                     .map(Box::new),
             });
+            *pos += node.node_size();
+        }
+        Some(NodeRole::Inline) if schema.is_inline_content_node(node.node_type()) => {
+            let content_start = *pos + INLINE_NODE_TOKEN_SIZE;
+            elements.push(RenderElement::InlineNodeStart {
+                node_type: node.node_type().to_string(),
+                doc_pos: *pos,
+                attrs: Box::new(node.attrs().clone()),
+            });
+            for inline in flattened_inline_content(node, schema) {
+                elements.push(match inline.kind {
+                    FlattenedInlineKind::Text => RenderElement::TextRun {
+                        text: inline.node.text_str().unwrap_or("").to_string(),
+                        marks: render_marks(inline.node),
+                    },
+                    FlattenedInlineKind::HardBreak => RenderElement::VoidInline {
+                        node_type: inline.node.node_type().to_string(),
+                        doc_pos: content_start + inline.content_offset,
+                        attrs: Box::new(inline.node.attrs().clone()),
+                    },
+                    FlattenedInlineKind::Void => RenderElement::TextRun {
+                        text: inline.void_text(),
+                        marks: vec![],
+                    },
+                });
+            }
+            elements.push(RenderElement::InlineNodeEnd);
             *pos += node.node_size();
         }
         Some(NodeRole::Inline) => {

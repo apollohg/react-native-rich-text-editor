@@ -142,7 +142,9 @@ export type RenderElement = RenderElementFields &
                   | 'voidInline'
                   | 'voidBlock'
                   | 'opaqueInlineAtom'
-                  | 'opaqueBlockAtom';
+                  | 'opaqueBlockAtom'
+                  | 'inlineNodeStart'
+                  | 'inlineNodeEnd';
               tableId?: never;
           }
     );

@@ -3,6 +3,10 @@ package com.apollohg.editor.viewer
 import android.content.Context
 import android.graphics.Rect
 import android.view.View
+import com.apollohg.editor.INLINE_NODE_PRESS_ATTRS_JSON
+import com.apollohg.editor.INLINE_NODE_PRESS_DOC_POS
+import com.apollohg.editor.INLINE_NODE_PRESS_NODE_TYPE
+import com.apollohg.editor.INLINE_NODE_PRESS_TEXT
 import com.apollohg.editor.ImageLoadingPolicy
 import com.apollohg.editor.ProseViewerConfiguration
 import com.apollohg.editor.ProseViewerError
@@ -45,6 +49,13 @@ internal data class ViewerAtomLayoutEvent(
     val atomsJson: String
 )
 
+internal data class ViewerInlineNodePressEvent(
+    val nodeType: String,
+    val docPos: Double,
+    val attrsJson: String,
+    val text: String
+)
+
 /** Fabric ViewManager; Yoga measurement creates the artifact and mounting only acquires it. */
 @ReactModule(name = PreparedProseViewerManager.REACT_CLASS)
 internal class PreparedProseViewerManager(
@@ -55,6 +66,7 @@ internal class PreparedProseViewerManager(
         PreparedProseViewerManagerDelegate(this)
     private val states = WeakHashMap<PreparedProseDrawingView, ViewState>()
     internal var atomLayoutEventSinkForTesting: ((ViewerAtomLayoutEvent) -> Unit)? = null
+    internal var inlineNodePressEventSinkForTesting: ((ViewerInlineNodePressEvent) -> Unit)? = null
 
     override fun getName(): String = REACT_CLASS
 
@@ -257,6 +269,10 @@ internal class PreparedProseViewerManager(
 
     override fun setMentionInteractionsEnabled(view: PreparedProseDrawingView, value: Boolean) {
         view.mentionInteractionsEnabled = value
+    }
+
+    override fun setInlineNodeInteractionsEnabled(view: PreparedProseDrawingView, value: Boolean) {
+        view.inlineNodeInteractionsEnabled = value
     }
 
     override fun setFontEnvironmentRevision(view: PreparedProseDrawingView, value: Int) =
@@ -619,18 +635,49 @@ internal class PreparedProseViewerManager(
         view: PreparedProseDrawingView,
         interaction: PreparedProseInteraction
     ): Boolean {
-        val isLink = interaction.kind == PreparedProseInteraction.Kind.LINK
-        val payload = Arguments.createMap().apply {
-            if (isLink) {
-                putString("href", interaction.href)
-                putString("text", interaction.visibleText)
-            } else {
-                putDouble("docPos", (interaction.docPos ?: return false).toDouble())
-                putString("label", interaction.label)
-                putString("attrsJson", interaction.attrsJson ?: return false)
+        when (interaction.kind) {
+            PreparedProseInteraction.Kind.LINK -> dispatchViewerEvent(
+                view,
+                EVENT_PRESS_LINK,
+                Arguments.createMap().apply {
+                    putString("href", interaction.href)
+                    putString("text", interaction.visibleText)
+                }
+            )
+
+            PreparedProseInteraction.Kind.MENTION -> {
+                val docPos = interaction.docPos ?: return false
+                val attrsJson = interaction.attrsJson ?: return false
+                dispatchViewerEvent(
+                    view,
+                    EVENT_PRESS_MENTION,
+                    Arguments.createMap().apply {
+                        putDouble("docPos", docPos.toDouble())
+                        putString("label", interaction.label)
+                        putString("attrsJson", attrsJson)
+                    }
+                )
+            }
+
+            PreparedProseInteraction.Kind.INLINE_NODE -> {
+                val event = ViewerInlineNodePressEvent(
+                    interaction.nodeType ?: return false,
+                    (interaction.docPos ?: return false).toDouble(),
+                    interaction.attrsJson ?: return false,
+                    interaction.label
+                )
+                inlineNodePressEventSinkForTesting?.invoke(event) ?: dispatchViewerEvent(
+                    view,
+                    EVENT_PRESS_INLINE_NODE,
+                    Arguments.createMap().apply {
+                        putString(INLINE_NODE_PRESS_NODE_TYPE, event.nodeType)
+                        putDouble(INLINE_NODE_PRESS_DOC_POS, event.docPos)
+                        putString(INLINE_NODE_PRESS_ATTRS_JSON, event.attrsJson)
+                        putString(INLINE_NODE_PRESS_TEXT, event.text)
+                    }
+                )
             }
         }
-        dispatchViewerEvent(view, if (isLink) EVENT_PRESS_LINK else EVENT_PRESS_MENTION, payload)
         return true
     }
 
@@ -1126,6 +1173,7 @@ internal class PreparedProseViewerManager(
         private const val EVENT_ERROR = "topError"
         private const val EVENT_PRESS_LINK = "topPressLink"
         private const val EVENT_PRESS_MENTION = "topPressMention"
+        private const val EVENT_PRESS_INLINE_NODE = "topPressInlineNode"
         private val atomPresentationSequence = AtomicLong(0)
 
         private fun nextAtomPresentationSequence(): String? {

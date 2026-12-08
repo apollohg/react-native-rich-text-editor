@@ -6,10 +6,23 @@ use proptest::prelude::*;
 use crate::boundary::ResourceLimits;
 use crate::model::{Document, Fragment, Mark, Node};
 use crate::render::incremental::{
-    render_blocks, try_render_blocks, CachedRenderBlocks, CachedRenderTransitionUpdate,
+    flatten_render_blocks, render_blocks, try_render_blocks, CachedRenderBlocks,
+    CachedRenderTransitionUpdate,
 };
-use crate::render::RenderElement;
+use crate::render::{
+    empty_text_block_placeholder_string, list_marker_string, opaque_atom_visible_string,
+    rendered_text, RenderElement, INLINE_NODE_END_EDGE, INLINE_NODE_START_EDGE,
+};
+use crate::serialize::{from_prosemirror_json, UnknownTypeMode};
+use crate::test_support::inline_node_schema::{
+    back_to_back_tags_doc_json, edge_text_in_tag, edge_text_tag_doc_json, empty_tag_doc_json,
+    inline_tag_document, inline_tag_schema, inline_tag_table_schema, nested_tag_doc_json,
+    tag_doc_json, tag_in_containers_doc_json, tags_at_block_edges_doc_json, INLINE_TAG_NODE,
+    MENTION_LABEL, TAG_IN_CONTAINERS_BLOCK_COUNT, TAG_IN_CONTAINERS_TEXT,
+};
+use crate::test_support::mention_schema::MENTION_NODE;
 use crate::{prosemirror_schema, tiptap_schema};
+use serde_json::json;
 
 fn text(value: &str) -> Node {
     Node::text(value.to_string(), vec![])
@@ -1607,4 +1620,234 @@ fn preserved_unknown_atoms_are_labelled_with_their_own_type() {
         .collect::<Vec<_>>();
 
     assert_eq!(labels, ["futureInline", "futureBlock"]);
+}
+
+fn inline_tag_elements(json: &serde_json::Value) -> (Vec<RenderElement>, String) {
+    let schema = inline_tag_schema();
+    let document = inline_tag_document(json, &schema);
+    (
+        flatten_render_blocks(&render_blocks(&document, &schema)),
+        rendered_text(&document, &schema),
+    )
+}
+
+fn inline_node_start_positions(elements: &[RenderElement]) -> Vec<u32> {
+    elements
+        .iter()
+        .filter_map(|element| match element {
+            RenderElement::InlineNodeStart { doc_pos, .. } => Some(*doc_pos),
+            _ => None,
+        })
+        .collect()
+}
+
+fn inline_node_end_count(elements: &[RenderElement]) -> usize {
+    elements
+        .iter()
+        .filter(|element| matches!(element, RenderElement::InlineNodeEnd))
+        .count()
+}
+
+#[test]
+fn inline_content_node_renders_edges_around_its_text() {
+    let schema = inline_tag_schema();
+    let document =
+        from_prosemirror_json(&tag_doc_json(), &schema, UnknownTypeMode::Preserve).unwrap();
+    let elements = flatten_render_blocks(&render_blocks(&document, &schema));
+    assert!(
+        matches!(&elements[2], RenderElement::InlineNodeStart { node_type, doc_pos: 3, attrs }
+        if node_type == INLINE_TAG_NODE && attrs.get("id") == Some(&json!(7))),
+        "{elements:?}"
+    );
+    assert!(
+        matches!(&elements[3], RenderElement::TextRun { text, .. } if text == "xy"),
+        "{elements:?}"
+    );
+    assert!(
+        matches!(&elements[4], RenderElement::InlineNodeEnd),
+        "{elements:?}"
+    );
+    assert_eq!(
+        rendered_text(&document, &schema),
+        format!("ab{INLINE_NODE_START_EDGE}xy{INLINE_NODE_END_EDGE}cd")
+    );
+}
+
+#[test]
+fn empty_inline_content_node_is_its_two_edges_without_placeholder() {
+    let (elements, rendered) = inline_tag_elements(&empty_tag_doc_json());
+    assert!(
+        matches!(
+            elements.as_slice(),
+            [
+                RenderElement::BlockStart { .. },
+                RenderElement::InlineNodeStart { doc_pos: 1, .. },
+                RenderElement::InlineNodeEnd,
+                RenderElement::BlockEnd,
+            ]
+        ),
+        "{elements:?}"
+    );
+    assert_eq!(
+        rendered,
+        format!("{INLINE_NODE_START_EDGE}{INLINE_NODE_END_EDGE}")
+    );
+    assert!(!rendered.contains(&empty_text_block_placeholder_string()));
+}
+
+#[test]
+fn inline_content_node_keeps_marks_and_flattens_nested_content() {
+    let (elements, rendered) = inline_tag_elements(&nested_tag_doc_json());
+    let [RenderElement::BlockStart { .. }, RenderElement::InlineNodeStart { doc_pos: 1, .. }, RenderElement::TextRun {
+        text: bold_text,
+        marks: bold_marks,
+    }, RenderElement::VoidInline {
+        doc_pos: hard_break_pos,
+        ..
+    }, RenderElement::TextRun {
+        text: mention_text,
+        marks: mention_marks,
+    }, RenderElement::TextRun {
+        text: nested_text,
+        marks: nested_marks,
+    }, RenderElement::InlineNodeEnd, RenderElement::BlockEnd] = elements.as_slice()
+    else {
+        panic!("unexpected element sequence: {elements:?}");
+    };
+    assert_eq!(bold_text, "b");
+    assert_eq!(
+        bold_marks
+            .iter()
+            .map(|mark| mark.mark_type.as_str())
+            .collect::<Vec<_>>(),
+        ["bold"]
+    );
+    assert_eq!(*hard_break_pos, 3);
+    let mention_visible = opaque_atom_visible_string(MENTION_NODE, MENTION_LABEL);
+    assert_eq!(mention_text, &mention_visible);
+    assert!(mention_marks.is_empty());
+    assert_eq!(nested_text, "n");
+    assert!(nested_marks.is_empty());
+    assert_eq!(inline_node_start_positions(&elements).len(), 1);
+    assert_eq!(inline_node_end_count(&elements), 1);
+    assert_eq!(
+        rendered,
+        format!("{INLINE_NODE_START_EDGE}b\n{mention_visible}n{INLINE_NODE_END_EDGE}")
+    );
+}
+
+#[test]
+fn back_to_back_inline_content_nodes_keep_separate_edges() {
+    let (elements, rendered) = inline_tag_elements(&back_to_back_tags_doc_json());
+    assert!(
+        matches!(
+            elements.as_slice(),
+            [
+                RenderElement::BlockStart { .. },
+                RenderElement::InlineNodeStart { doc_pos: 1, .. },
+                RenderElement::TextRun { text: first, .. },
+                RenderElement::InlineNodeEnd,
+                RenderElement::InlineNodeStart { doc_pos: 4, .. },
+                RenderElement::TextRun { text: second, .. },
+                RenderElement::InlineNodeEnd,
+                RenderElement::BlockEnd,
+            ] if first == "a" && second == "b"
+        ),
+        "{elements:?}"
+    );
+    assert_eq!(
+        rendered,
+        format!(
+            "{INLINE_NODE_START_EDGE}a{INLINE_NODE_END_EDGE}{INLINE_NODE_START_EDGE}b{INLINE_NODE_END_EDGE}"
+        )
+    );
+}
+
+#[test]
+fn inline_content_node_at_block_start_and_block_end() {
+    let (elements, rendered) = inline_tag_elements(&tags_at_block_edges_doc_json());
+    assert!(
+        matches!(
+            elements.as_slice(),
+            [
+                RenderElement::BlockStart { .. },
+                RenderElement::InlineNodeStart { doc_pos: 1, .. },
+                RenderElement::TextRun { text: first, .. },
+                RenderElement::InlineNodeEnd,
+                RenderElement::TextRun { text: middle, .. },
+                RenderElement::InlineNodeStart { doc_pos: 7, .. },
+                RenderElement::TextRun { text: last, .. },
+                RenderElement::InlineNodeEnd,
+                RenderElement::BlockEnd,
+            ] if first == "x" && middle == "mid" && last == "y"
+        ),
+        "{elements:?}"
+    );
+    assert_eq!(
+        rendered,
+        format!(
+            "{INLINE_NODE_START_EDGE}x{INLINE_NODE_END_EDGE}mid{INLINE_NODE_START_EDGE}y{INLINE_NODE_END_EDGE}"
+        )
+    );
+}
+
+#[test]
+fn node_text_holding_edge_characters_is_ordinary_text() {
+    let (elements, rendered) = inline_tag_elements(&edge_text_tag_doc_json());
+    let node_text = edge_text_in_tag();
+    assert!(
+        matches!(
+            elements.as_slice(),
+            [
+                RenderElement::BlockStart { .. },
+                RenderElement::InlineNodeStart { doc_pos: 1, .. },
+                RenderElement::TextRun { text, .. },
+                RenderElement::InlineNodeEnd,
+                RenderElement::BlockEnd,
+            ] if *text == node_text
+        ),
+        "{elements:?}"
+    );
+    assert_eq!(
+        rendered,
+        format!("{INLINE_NODE_START_EDGE}{node_text}{INLINE_NODE_END_EDGE}")
+    );
+}
+
+#[test]
+fn inline_content_node_renders_inside_list_items_and_table_cells() {
+    let schema = inline_tag_table_schema();
+    let document = inline_tag_document(&tag_in_containers_doc_json(), &schema);
+    let blocks = render_blocks(&document, &schema);
+    assert_eq!(blocks.len(), TAG_IN_CONTAINERS_BLOCK_COUNT);
+    for (index, block) in blocks.iter().enumerate() {
+        let elements = crate::tables::render::source_elements(block)
+            .cloned()
+            .collect::<Vec<_>>();
+        let node = elements
+            .iter()
+            .position(|element| matches!(element, RenderElement::InlineNodeStart { .. }))
+            .unwrap_or_else(|| panic!("block {index} has no inline node start: {elements:?}"));
+        assert!(
+            matches!(
+                &elements[node..node + 3],
+                [
+                    RenderElement::InlineNodeStart { node_type, .. },
+                    RenderElement::TextRun { text, .. },
+                    RenderElement::InlineNodeEnd,
+                ] if node_type == INLINE_TAG_NODE && text == TAG_IN_CONTAINERS_TEXT
+            ),
+            "block {index}: {elements:?}"
+        );
+        assert_eq!(inline_node_start_positions(&elements).len(), 1);
+        assert_eq!(inline_node_end_count(&elements), 1);
+    }
+    let edged = format!("{INLINE_NODE_START_EDGE}{TAG_IN_CONTAINERS_TEXT}{INLINE_NODE_END_EDGE}");
+    assert_eq!(
+        rendered_text(&document, &schema),
+        format!(
+            "{}{edged}\n{edged}\n{edged}\n{edged}",
+            list_marker_string(false, 1)
+        )
+    );
 }

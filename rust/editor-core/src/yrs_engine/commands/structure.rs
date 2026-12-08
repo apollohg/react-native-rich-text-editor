@@ -1,4 +1,5 @@
 use super::{CommandPlan, PlanningContext, TypedCommand};
+use crate::position::InlineNodeExit;
 use crate::yrs_engine::{OperationError, OperationResult, RevisionedPosition};
 
 pub(super) fn selection(context: &PlanningContext<'_>) -> crate::selection::Selection {
@@ -18,15 +19,18 @@ pub(super) fn selection(context: &PlanningContext<'_>) -> crate::selection::Sele
 
 fn explicit_doc_position(
     context: &PlanningContext<'_>,
+    rendered: &str,
     position: RevisionedPosition,
     field: &'static str,
+    exit: InlineNodeExit,
 ) -> OperationResult<u32> {
-    let rendered = crate::render::rendered_text(context.document, context.schema);
-    let scalar = crate::yrs_engine::position::editor_offset_to_scalar(
+    crate::yrs_engine::position::editor_offset_to_doc_pos(
         position.offset,
         position.kind,
-        &rendered,
+        rendered,
         context.position_map,
+        context.document,
+        exit,
     )
     .ok_or_else(|| {
         OperationError::position_invalid(
@@ -35,8 +39,18 @@ fn explicit_doc_position(
             field,
             format!("{field} is outside the rendered document"),
         )
-    })?;
-    Ok(context.position_map.scalar_to_doc(scalar, context.document))
+    })
+}
+
+fn admitted_transaction(
+    context: &PlanningContext<'_>,
+    selection: &crate::selection::Selection,
+    admitted: Option<crate::command_planner::AdmittedSemanticCommandPlan>,
+) -> OperationResult<CommandPlan> {
+    match admitted {
+        Some(admitted) => super::text::admitted_semantic_transaction(context, selection, admitted),
+        None => Ok(CommandPlan::NotApplicable),
+    }
 }
 
 pub(super) fn plan(
@@ -81,12 +95,7 @@ pub(super) fn plan(
                 &item_type,
                 context.resource_limits,
             );
-            return match admitted {
-                Some(admitted) => {
-                    super::text::admitted_semantic_transaction(&context, &selection, admitted)
-                }
-                None => Ok(CommandPlan::NotApplicable),
-            };
+            return admitted_transaction(&context, &selection, admitted);
         }
         TypedCommand::UnwrapFromList => crate::command_planner::plan_unwrap_from_list(
             context.document,
@@ -108,7 +117,16 @@ pub(super) fn plan(
         ),
         TypedCommand::ToggleTaskItemChecked { at } => {
             let position = at
-                .map(|position| explicit_doc_position(&context, position, "at"))
+                .map(|position| {
+                    let rendered = crate::render::rendered_text(context.document, context.schema);
+                    explicit_doc_position(
+                        &context,
+                        &rendered,
+                        position,
+                        "at",
+                        InlineNodeExit::Nearest,
+                    )
+                })
                 .transpose()?;
             crate::command_planner::plan_toggle_task_item_checked(
                 context.document,
@@ -147,8 +165,30 @@ pub(super) fn plan(
                 context.resource_limits,
             )
         }
+        TypedCommand::UpdateInlineNode {
+            doc_pos,
+            node_type,
+            attrs,
+            text,
+        } => {
+            let admitted = crate::command_planner::plan_update_inline_node(
+                context.document,
+                context.schema,
+                &selection,
+                crate::command_planner::UpdateInlineNodeRequest {
+                    doc_pos,
+                    node_type,
+                    attrs,
+                    text,
+                },
+                context.resource_limits,
+            );
+            return admitted_transaction(&context, &selection, admitted);
+        }
         TypedCommand::ResizeImage { at, width, height } => {
-            let doc_position = explicit_doc_position(&context, at, "at")?;
+            let rendered = crate::render::rendered_text(context.document, context.schema);
+            let doc_position =
+                explicit_doc_position(&context, &rendered, at, "at", InlineNodeExit::Nearest)?;
             crate::command_planner::plan_resize_image(
                 context.document,
                 context.position_map,
@@ -163,9 +203,18 @@ pub(super) fn plan(
             )
         }
         TypedCommand::MoveSelection { range, at } => {
-            let from = explicit_doc_position(&context, range.from, "range.from")?;
-            let to = explicit_doc_position(&context, range.to, "range.to")?;
-            let destination = explicit_doc_position(&context, at, "at")?;
+            let rendered = crate::render::rendered_text(context.document, context.schema);
+            let (from_exit, to_exit) = crate::yrs_engine::position::inline_node_exits(
+                range.from,
+                range.to,
+                &rendered,
+                context.position_map,
+            );
+            let from =
+                explicit_doc_position(&context, &rendered, range.from, "range.from", from_exit)?;
+            let to = explicit_doc_position(&context, &rendered, range.to, "range.to", to_exit)?;
+            let destination =
+                explicit_doc_position(&context, &rendered, at, "at", InlineNodeExit::Nearest)?;
             crate::command_planner::plan_move_selection(
                 context.document,
                 context.schema,

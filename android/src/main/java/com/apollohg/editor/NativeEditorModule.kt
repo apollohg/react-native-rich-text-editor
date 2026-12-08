@@ -543,7 +543,8 @@ class NativeEditorModule : Module() {
                 "onToolbarAction",
                 "onAddonEvent",
                 "onExternalTextCompositionEnd",
-                "onTableSelectionGeometry"
+                "onTableSelectionGeometry",
+                "onInlineNodePress"
             )
 
             GroupView<NativeEditorExpoView> {
@@ -566,6 +567,9 @@ class NativeEditorModule : Module() {
             }
             Prop("pasteMode") { view: NativeEditorExpoView, pasteMode: String? ->
                 view.setPasteMode(pasteMode)
+            }
+            Prop("inlineNodePressEnabled") { view: NativeEditorExpoView, enabled: Boolean ->
+                view.setInlineNodePressEnabled(enabled)
             }
             Prop("accessibilityLabel") { view: NativeEditorExpoView, label: String? ->
                 view.setAccessibilityLabel(label)

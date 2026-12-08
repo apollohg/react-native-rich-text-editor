@@ -949,9 +949,8 @@ impl LocalizedTextLeafIndex {
                     marks_sha256: canonical_marks_sha256(child.marks())?,
                 });
                 child_scalar_start = scalar_end;
-            } else if child.is_void() {
-                child_scalar_start =
-                    child_scalar_start.checked_add(position_map.inline_void_scalar_len(child)?)?;
+            } else if let Some(child_scalars) = inline_child_scalar_len(position_map, child) {
+                child_scalar_start = child_scalar_start.checked_add(child_scalars)?;
             }
             child_start = child_start.checked_add(child.node_size())?;
         }
@@ -1205,13 +1204,18 @@ pub(super) fn collect_localized_text_leaves_streamed(
                 marks_sha256: canonical_marks_sha256(child.marks())?,
             });
             child_scalar_start = scalar_end;
-        } else if child.is_void() {
-            child_scalar_start =
-                child_scalar_start.checked_add(position_map.inline_void_scalar_len(child)?)?;
+        } else if let Some(child_scalars) = inline_child_scalar_len(position_map, child) {
+            child_scalar_start = child_scalar_start.checked_add(child_scalars)?;
         }
         child_start = child_start.checked_add(child.node_size())?;
     }
     Some(())
+}
+
+fn inline_child_scalar_len(position_map: &PositionMap, child: &crate::model::Node) -> Option<u32> {
+    position_map
+        .inline_void_scalar_len(child)
+        .or_else(|| position_map.inline_content_node_scalar_len(child))
 }
 
 pub(super) struct Sha256Writer(sha2::Sha256);

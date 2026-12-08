@@ -849,8 +849,7 @@ fn plan_delete_scalar_range_impl(
     is_collapsed_backward_delete: bool,
     limits: &ResourceLimits,
 ) -> Result<Option<SemanticCommandPlan>, ()> {
-    let doc_from = position_map.scalar_to_doc(scalar_from, document);
-    let doc_to = position_map.scalar_to_doc(scalar_to, document);
+    let (doc_from, doc_to) = position_map.scalar_range_to_doc(scalar_from, scalar_to, document);
     if doc_from < doc_to
         && crate::tables::mutation_guard::range_crosses_cell_boundary(
             document, schema, doc_from, doc_to,

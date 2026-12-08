@@ -70,8 +70,8 @@ extension EditorTextView {
         return true
     }
 
-    func applyAttributes(from attributedString: NSAttributedString, to destinationRange: NSRange) {
-        guard attributedString.length == destinationRange.length else { return }
+    func applyAttributes(from attributedString: NSAttributedString, to destinationRange: NSRange) -> NSRange? {
+        guard attributedString.length == destinationRange.length else { return nil }
         var changedRuns: [(attributes: [NSAttributedString.Key: Any], range: NSRange)] = []
         let sourceRange = NSRange(location: 0, length: attributedString.length)
         attributedString.enumerateAttributes(
@@ -86,9 +86,14 @@ extension EditorTextView {
                 changedRuns.append((attrs, targetRange))
             }
         }
+        var stampedInlineNodeEdges: NSRange?
         for run in changedRuns {
             textStorage.setAttributes(run.attributes, range: run.range)
+            if run.attributes[editorInlineNodeEdgeAttribute] != nil {
+                stampedInlineNodeEdges = stampedInlineNodeEdges.map { NSUnionRange($0, run.range) } ?? run.range
+            }
         }
+        return stampedInlineNodeEdges
     }
 
     func attributedStringContainsAttachment(_ attributedString: NSAttributedString) -> Bool {

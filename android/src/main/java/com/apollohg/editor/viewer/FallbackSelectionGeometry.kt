@@ -389,7 +389,7 @@ internal fun fallbackSelectionRectsForGeometry(
  * substring can give neutral characters and embedded runs a different level.
  */
 internal fun fallbackSelectionRectsForLine(
-    layout: StaticLayout,
+    layout: Layout,
     start: Int,
     end: Int,
     line: Int,
@@ -421,8 +421,39 @@ internal fun fallbackSelectionRectsForLine(
     end
 )
 
+internal fun selectionRectsForLine(
+    layout: Layout,
+    start: Int,
+    end: Int,
+    line: Int,
+    width: Int
+): List<RectF> {
+    val path = Path()
+    layout.getSelectionPath(start, end, path)
+    val lineClip = RectF(
+        0f,
+        layout.getLineTop(line).toFloat(),
+        width.toFloat(),
+        layout.getLineBottom(line).toFloat()
+    )
+    val measure = PathMeasure(path, false)
+    val result = mutableListOf<RectF>()
+    do {
+        if (measure.length == 0f) continue
+        val contour = Path()
+        measure.getSegment(0f, measure.length, contour, true)
+        val bounds = RectF()
+        contour.computeBounds(bounds, true)
+        if (bounds.intersect(lineClip) && !bounds.isEmpty) result += bounds
+    } while (measure.nextContour())
+    if (result.isEmpty()) {
+        result += fallbackSelectionRectsForLine(layout, start, end, line, width).map(::RectF)
+    }
+    return result.sortedWith(compareBy<RectF> { it.top }.thenBy { it.left })
+}
+
 private fun fallbackLogicalBidiRunsForLine(
-    layout: StaticLayout,
+    layout: Layout,
     line: Int
 ): List<FallbackLogicalBidiRun> {
     val lineStart = layout.getLineStart(line)

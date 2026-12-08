@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.robolectric.Shadows.shadowOf
 
 abstract class NativeEditorExpoViewTestSupport {
-    protected fun tapCell(view: NativeEditorExpoView, index: Int) {
+    internal fun laidOutTableCanvas(view: NativeEditorExpoView): PreparedProseDrawingView {
         val canvas = (0 until view.richTextView.editorContentFrame.childCount)
             .map { view.richTextView.editorContentFrame.getChildAt(it) }
             .filterIsInstance<PreparedProseDrawingView>().single()
@@ -22,6 +22,12 @@ abstract class NativeEditorExpoViewTestSupport {
             View.MeasureSpec.makeMeasureSpec(root.height, View.MeasureSpec.EXACTLY)
         )
         canvas.layout(0, 0, canvas.measuredWidth, canvas.measuredHeight)
+        return canvas
+    }
+
+    protected fun tapCell(view: NativeEditorExpoView, index: Int) {
+        val canvas = laidOutTableCanvas(view)
+        val root = view.richTextView.editorEditText
         val table = requireNotNull(canvas.preparedLayout?.blocks?.singleOrNull())
         val cell = requireNotNull(table.tableSurface?.cells?.get(index))
         val bounds = requireNotNull(table.tableBounds)

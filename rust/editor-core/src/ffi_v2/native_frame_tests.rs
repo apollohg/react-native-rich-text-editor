@@ -1312,3 +1312,43 @@ fn digest_patches_equal_full_json_diffs_across_prose_table_and_history_edits() {
         );
     }
 }
+
+#[test]
+fn native_frame_table_cells_carry_inline_node_elements() {
+    use crate::test_support::inline_node_schema::{
+        inline_tag_table_schema, tag_in_containers_doc_json, INLINE_TAG_NODE,
+        TAG_IN_CONTAINERS_TEXT,
+    };
+    let mut session = crate::test_support::large_table_fixture::session_with_schema_and_document(
+        inline_tag_table_schema(),
+        &tag_in_containers_doc_json(),
+    );
+    let full = frame(&mut session, Some(OWNER));
+    let cell = &full.tables.tables[0].cells[0];
+    let start = cell
+        .elements
+        .iter()
+        .position(|element| {
+            matches!(
+                element,
+                crate::viewer::FfiViewerElement::InlineNodeStart { .. }
+            )
+        })
+        .unwrap_or_else(|| panic!("no inline node start in {:#?}", cell.elements));
+    assert!(
+        matches!(
+            &cell.elements[start..],
+            [
+                crate::viewer::FfiViewerElement::InlineNodeStart { node_type, text: start_edge, .. },
+                crate::viewer::FfiViewerElement::TextRun { text, .. },
+                crate::viewer::FfiViewerElement::InlineNodeEnd { text: end_edge },
+                ..
+            ] if node_type == INLINE_TAG_NODE
+                && start_edge == crate::render::INLINE_NODE_START_EDGE
+                && text == TAG_IN_CONTAINERS_TEXT
+                && end_edge == crate::render::INLINE_NODE_END_EDGE
+        ),
+        "{:#?}",
+        cell.elements
+    );
+}

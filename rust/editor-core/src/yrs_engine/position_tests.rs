@@ -1521,3 +1521,72 @@ fn plain_text_reads_follow_merged_formatting_and_deleted_items() {
         Some("replacement🙂".into())
     );
 }
+
+#[test]
+fn inline_node_exits_order_endpoints_of_different_offset_kinds_by_scalar() {
+    use super::inline_node_exits;
+    use crate::model::{Document, Fragment};
+    use crate::position::{InlineNodeExit, PositionMap};
+
+    const ASTRAL_PREFIX: &str = "😀";
+    let schema = crate::tiptap_schema();
+    let document = Document::new(Node::element(
+        "doc".into(),
+        HashMap::new(),
+        Fragment::from(vec![Node::element(
+            "paragraph".into(),
+            HashMap::new(),
+            Fragment::from(vec![Node::text(format!("{ASTRAL_PREFIX}abcd"), vec![])]),
+        )]),
+    ));
+    let map = PositionMap::build(&document, &schema);
+    let rendered = crate::render::rendered_text(&document, &schema);
+    let point = |offset: u32, kind: EditorOffsetKind| RevisionedPosition {
+        offset,
+        kind,
+        affinity: Affinity::After,
+    };
+    let extra_utf16_units =
+        (ASTRAL_PREFIX.encode_utf16().count() - ASTRAL_PREFIX.chars().count()) as u32;
+    let scalar = 3;
+    let same_place_utf16 = scalar + extra_utf16_units;
+    let collapsed = (InlineNodeExit::Nearest, InlineNodeExit::Nearest);
+    let forward = (InlineNodeExit::Before, InlineNodeExit::After);
+    let backward = (InlineNodeExit::After, InlineNodeExit::Before);
+    for (utf16, expected) in [
+        (same_place_utf16, collapsed),
+        (same_place_utf16 - 1, forward),
+        (same_place_utf16 + 1, backward),
+    ] {
+        assert_eq!(
+            inline_node_exits(
+                point(utf16, EditorOffsetKind::Utf16),
+                point(scalar, EditorOffsetKind::Scalar),
+                &rendered,
+                &map,
+            ),
+            expected,
+            "utf16 {utf16} against scalar {scalar}"
+        );
+    }
+    let inside_surrogate_pair = 1;
+    assert_eq!(
+        inline_node_exits(
+            point(inside_surrogate_pair, EditorOffsetKind::Utf16),
+            point(scalar, EditorOffsetKind::Scalar),
+            &rendered,
+            &map,
+        ),
+        collapsed,
+        "an unresolvable endpoint leaves the choice to the caller's position error"
+    );
+    assert_eq!(
+        inline_node_exits(
+            point(scalar, EditorOffsetKind::Scalar),
+            point(scalar + 1, EditorOffsetKind::Scalar),
+            &rendered,
+            &map,
+        ),
+        forward
+    );
+}

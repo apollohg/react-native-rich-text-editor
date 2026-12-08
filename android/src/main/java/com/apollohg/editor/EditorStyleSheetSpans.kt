@@ -12,11 +12,35 @@ import android.text.style.LeadingMarginSpan
 import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 
+internal data class EditorVerticalInset(val topPx: Int, val bottomPx: Int) {
+    val totalPx: Int
+        get() = topPx + bottomPx
+
+    companion object {
+        val NONE = EditorVerticalInset(0, 0)
+    }
+}
+
 internal open class EditorResolvedTextSpan(
     val style: EditorTextStyle,
-    internal val density: Float
+    internal val density: Float,
+    val verticalInset: EditorVerticalInset = EditorVerticalInset.NONE
 ) : MetricAffectingSpan() {
-    val lineHeightPx: Int? get() = style.lineHeight?.times(density)?.toInt()
+    private var insetLineHeightPx: Int? = null
+
+    val styledLineHeightPx: Int?
+        get() = style.lineHeight?.times(density)?.toInt()
+
+    val lineHeightPx: Int?
+        get() {
+            if (verticalInset.totalPx == 0) return styledLineHeightPx
+            insetLineHeightPx?.let { return it }
+            val metrics = TextPaint().also(::updateMeasureState).fontMetricsInt
+            return (
+                maxOf(styledLineHeightPx ?: 0, metrics.descent - metrics.ascent) +
+                    verticalInset.totalPx
+                ).also { insetLineHeightPx = it }
+        }
 
     override fun updateMeasureState(paint: TextPaint) {
         style.fontSize?.let { paint.textSize = it * density }
@@ -142,41 +166,65 @@ internal class EditorStyledLineMetricsSpan : LineHeightSpan.WithDensity {
         paint: TextPaint
     ) {
         val content = text as? Spanned ?: return
-        var cursor = start
-        var ascent = 0
-        var descent = 0
-        var targetHeight = 0
-        while (cursor < end) {
-            val runEnd = content.nextSpanTransition(cursor, end, MetricAffectingSpan::class.java)
-            val runPaint = TextPaint(paint)
-            val spans = content.getSpans(cursor, runEnd, MetricAffectingSpan::class.java)
-            spans.forEach { it.updateMeasureState(runPaint) }
-            val metrics = runPaint.fontMetricsInt
-            spans.filterIsInstance<android.text.style.ReplacementSpan>().lastOrNull()?.getSize(
-                runPaint,
-                text,
-                cursor,
-                runEnd,
-                metrics
-            )
-            ascent = minOf(ascent, metrics.ascent)
-            descent = maxOf(descent, metrics.descent)
-            spans.filterIsInstance<EditorResolvedTextSpan>().forEach {
-                targetHeight =
-                    maxOf(targetHeight, it.lineHeightPx ?: 0)
-            }
-            cursor = runEnd
-        }
-        if (ascent == 0 && descent == 0) return
-        val extra = (targetHeight - (descent - ascent)).coerceAtLeast(0)
-        fm.ascent = ascent - extra / 2
-        fm.descent = descent + extra - extra / 2
+        val extent = content.editorLineExtent(start, end, paint, includeInlineNodeInsets = true)
+        if (extent.ascent == 0 && extent.descent == 0) return
+        val extra = extent.extraPx
+        fm.ascent = extent.ascent - extra / 2
+        fm.descent = extent.descent + extra - extra / 2
         fm.top = fm.ascent
         fm.bottom = fm.descent
         content.getSpans(start, end, EditorBlockBoxSpan::class.java).forEach {
             it.chooseHeight(text, start, end, spanstartv, v, fm)
         }
     }
+}
+
+internal class EditorLineExtent(val ascent: Int, val descent: Int, val targetHeightPx: Int) {
+    val extraPx: Int
+        get() = (targetHeightPx - (descent - ascent)).coerceAtLeast(0)
+}
+
+internal fun Spanned.editorLineExtent(
+    start: Int,
+    end: Int,
+    paint: TextPaint,
+    includeInlineNodeInsets: Boolean
+): EditorLineExtent {
+    var cursor = start
+    var ascent = 0
+    var descent = 0
+    var targetHeight = 0
+    while (cursor < end) {
+        val runEnd = nextSpanTransition(cursor, end, MetricAffectingSpan::class.java)
+        val runPaint = TextPaint(paint)
+        val spans = getSpans(cursor, runEnd, MetricAffectingSpan::class.java)
+        spans.forEach { it.updateMeasureState(runPaint) }
+        val metrics = runPaint.fontMetricsInt
+        spans.filterIsInstance<android.text.style.ReplacementSpan>().lastOrNull()?.getSize(
+            runPaint,
+            this,
+            cursor,
+            runEnd,
+            metrics
+        )
+        var insetTopPx = 0
+        var insetBottomPx = 0
+        for (span in spans) {
+            if (span !is EditorResolvedTextSpan) continue
+            val target = if (includeInlineNodeInsets) {
+                insetTopPx = maxOf(insetTopPx, span.verticalInset.topPx)
+                insetBottomPx = maxOf(insetBottomPx, span.verticalInset.bottomPx)
+                span.lineHeightPx
+            } else {
+                span.styledLineHeightPx
+            }
+            targetHeight = maxOf(targetHeight, target ?: 0)
+        }
+        ascent = minOf(ascent, metrics.ascent - insetTopPx)
+        descent = maxOf(descent, metrics.descent + insetBottomPx)
+        cursor = runEnd
+    }
+    return EditorLineExtent(ascent, descent, targetHeight)
 }
 
 internal fun android.text.SpannableStringBuilder.applyStyleSheetLineMetrics() {

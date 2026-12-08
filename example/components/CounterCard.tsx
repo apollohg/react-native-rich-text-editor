@@ -2,7 +2,15 @@ import { useCallback } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { defineAtomNode, type AtomComponentProps } from '@apollohg/react-native-rich-text-editor';
 
-import { FONT_SIZE, LINE_HEIGHT, MIN_TOUCH_TARGET, PALETTE, RADIUS, SPACE } from '../theme';
+import {
+    FONT_SIZE,
+    hintTextStyle,
+    LINE_HEIGHT,
+    MIN_TOUCH_TARGET,
+    PALETTE,
+    RADIUS,
+    SPACE,
+} from '../theme';
 
 const COUNTER_CARD_HEIGHT = 96;
 const DEFAULT_TITLE = 'Untitled counter';
@@ -124,11 +132,7 @@ const styles = StyleSheet.create({
         lineHeight: LINE_HEIGHT.body,
         fontWeight: '600',
     },
-    hint: {
-        color: PALETTE.inkMuted,
-        fontSize: FONT_SIZE.caption,
-        lineHeight: LINE_HEIGHT.caption,
-    },
+    hint: hintTextStyle,
     stepper: {
         flexDirection: 'row',
         alignItems: 'center',

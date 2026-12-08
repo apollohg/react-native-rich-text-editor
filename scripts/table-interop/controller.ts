@@ -417,10 +417,15 @@ export function tableFixture(schema: SchemaPreset): Record<string, unknown> {
     return { ...paragraphFixture(schema), tables: true };
 }
 
+export function inlineNodeFixture(schema: SchemaPreset): Record<string, unknown> {
+    return { ...paragraphFixture(schema), inlineNodes: true };
+}
+
 export function paragraphFixture(schema: SchemaPreset): Record<string, unknown> {
     return {
         schema,
         tables: false,
+        inlineNodes: false,
         fragmentName: COLLABORATION_FRAGMENT_NAME,
         limits: {
             maxUpdateBytes: MAX_UPDATE_BYTES,
@@ -446,11 +451,13 @@ function initializePayload(
         return {
             schema: requireSchemaPreset(config),
             tables: config['tables'],
+            inlineNodes: config['inlineNodes'],
             awaitSeed,
         };
     }
     return {
         tables: config['tables'],
+        inlineNodes: config['inlineNodes'],
         fragmentName: config['fragmentName'],
         limits: config['limits'],
         awaitSeed,

@@ -640,9 +640,16 @@ internal class EditorV2Adapter private constructor(
             return deleteScalarRange(scalarFrom, scalarTo)
         }
         if (nativeOwnerId != null) {
-            return performNativeIntent(
-                nativeIntent("replaceSelectionText", scalarFrom, scalarTo).put("text", text)
-            ).updateJsonOrNull()
+            return when (
+                val outcome = performNativeIntent(
+                    nativeIntent("replaceSelectionText", scalarFrom, scalarTo).put("text", text)
+                )
+            ) {
+                is EditorV2NativeIntentResult.Applied ->
+                    outcome.render.takeUnless { it.notApplicable }?.updateJson
+
+                else -> outcome.updateJsonOrNull()
+            }
         }
         val postCaret = scalarFrom + text.codePointCount(0, text.length)
         // A range-replacing commit (autocorrect, paste-over-selection, IME

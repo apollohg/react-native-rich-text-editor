@@ -8,6 +8,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import {
     createNativeEditorDocumentHandle,
     DEFAULT_EDITOR_IMAGE_LOADING_POLICY,
+    EditorNodeUpdateError,
     RichTextEditor,
     defaultSchema,
     withAtomsSchema,
@@ -17,6 +18,7 @@ import {
     TASK_LIST_NODE_NAME,
     withTaskListSchema,
     type EditorAddons,
+    type EditorNodeUpdateErrorCode,
     createMentionsAddon,
     type EditorTheme,
     type ImageRequestContext,
@@ -24,11 +26,13 @@ import {
     type MentionQueryChangeEvent,
     type MentionSuggestion,
     type ReadonlyActiveState,
+    type RichTextEditorInlineNodePressEvent,
     type RichTextEditorRef,
 } from '@apollohg/react-native-rich-text-editor';
 
 import { counterCardAtom } from './components/CounterCard';
 import { LinkEditorModal } from './components/LinkEditorModal';
+import { nextStatus, STATUS_NODE_NAME, withStatusSchema } from './documentNodes';
 import {
     APP_TITLE,
     buildToolbarItems,
@@ -43,6 +47,7 @@ import {
 import {
     editorTheme,
     FONT_SIZE,
+    hintTextStyle,
     LINE_HEIGHT,
     mentionTheme,
     PALETTE,
@@ -52,6 +57,7 @@ import {
 
 const PICKED_IMAGE_COMPRESSION = 0.8;
 const NEW_COUNTER_TITLE = 'New counter';
+const STALE_REVISION_CODE: EditorNodeUpdateErrorCode = 'stale-revision';
 
 const contentSchema = withTaskListSchema(
     withImagesSchema(withTablesSchema(defaultSchema, { preset: TABLE_NAMING_PRESET }))
@@ -59,7 +65,10 @@ const contentSchema = withTaskListSchema(
 
 const editorAtoms = [ counterCardAtom ];
 
-const documentSchema = withAtomsSchema(withMentionsSchema(contentSchema), editorAtoms);
+const documentSchema = withAtomsSchema(
+    withStatusSchema(withMentionsSchema(contentSchema)),
+    editorAtoms
+);
 
 const codeHighlightingAddon = createCodeHighlightingAddon({ theme: 'InspiredGitHub' });
 
@@ -84,6 +93,7 @@ function EditorScreen() {
     const [ linkRequest, setLinkRequest ] = useState<LinkRequestContext | null>(null);
     const [ taskListActive, setTaskListActive ] = useState(false);
     const [ taskListAvailable, setTaskListAvailable ] = useState(false);
+    const [ statusError, setStatusError ] = useState<string | null>(null);
 
     const documentHandle = useMemo(
         () =>
@@ -147,6 +157,32 @@ function EditorScreen() {
         });
     }, []);
 
+    const handlePressInlineNode = useCallback((event: RichTextEditorInlineNodePressEvent) => {
+        if (event.nodeType !== STATUS_NODE_NAME) {
+            return;
+        }
+
+        const next = nextStatus(event.attrs.state);
+
+        void editorRef.current
+            ?.updateInlineNode(event, {
+                attrs: { state: next.state },
+                text: next.label,
+            })
+            .then(
+                () => setStatusError(null),
+                (error: unknown) => {
+                    if (!(error instanceof EditorNodeUpdateError)) {
+                        throw error;
+                    }
+
+                    if (error.code !== STALE_REVISION_CODE) {
+                        setStatusError(error.message);
+                    }
+                }
+            );
+    }, []);
+
     const closeLinkRequest = useCallback(() => setLinkRequest(null), []);
 
     const theme = useMemo<EditorTheme>(() => {
@@ -167,6 +203,11 @@ function EditorScreen() {
             </View>
 
             <View style={styles.sheet}>
+                {statusError != null && (
+                    <Text accessibilityRole={'alert'} style={styles.statusError}>
+                        {statusError}
+                    </Text>
+                )}
                 <RichTextEditor
                     ref={editorRef}
                     documentHandle={documentHandle}
@@ -186,6 +227,7 @@ function EditorScreen() {
                     onToolbarAction={handleToolbarAction}
                     onRequestLink={setLinkRequest}
                     onRequestImage={handleRequestImage}
+                    onPressInlineNode={handlePressInlineNode}
                     containerStyle={styles.editorContainer}
                     style={styles.editor}
                 />
@@ -275,6 +317,11 @@ const styles = StyleSheet.create({
         backgroundColor: PALETTE.paper,
         borderTopLeftRadius: RADIUS.sheet,
         borderTopRightRadius: RADIUS.sheet,
+    },
+    statusError: {
+        ...hintTextStyle,
+        paddingTop: SPACE.md,
+        paddingHorizontal: SPACE.xl,
     },
     editorContainer: {
         flex: 1,

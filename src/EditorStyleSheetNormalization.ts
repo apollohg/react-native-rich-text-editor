@@ -370,6 +370,21 @@ function tableTheme(value: unknown): {
     };
 }
 
+function inlineNodeStyles(value: unknown): Record<string, NormalizedEditorStyle> {
+    if (!record(value)) {
+        return invalid('inlineNodes', 'expected a map of node names to styles');
+    }
+
+    const entries = Object.entries(value)
+        .map(([ nodeName, style ]) => [
+            nodeName,
+            normalizeStyle(style, fields.mention, `inlineNodes.${nodeName}`),
+        ] as const)
+        .filter(([ , style ]) => Object.keys(style).length);
+
+    return Object.fromEntries(entries);
+}
+
 export function normalizeEditorTheme(theme: unknown): NormalizedEditorTheme {
     if (!record(theme)) {
         invalid('theme', 'expected a named style map');
@@ -448,6 +463,18 @@ export function normalizeEditorTheme(theme: unknown): NormalizedEditorTheme {
 
                 if (Object.keys(table.style).length) {
                     styles.table = table.style;
+                }
+            }
+
+            continue;
+        }
+
+        if (key === 'inlineNodes') {
+            if (value !== undefined) {
+                const inlineNodes = inlineNodeStyles(value);
+
+                if (Object.keys(inlineNodes).length) {
+                    result.inlineNodes = inlineNodes;
                 }
             }
 

@@ -335,7 +335,7 @@ fn test_normalize_cursor_pos_inside_text() {
     // Positions inside text content are already cursorable.
     for pos in 1..=6u32 {
         assert_eq!(
-            map.normalize_cursor_pos(pos, &document),
+            map.normalize_cursor_pos(pos, &document, InlineNodeExit::Nearest),
             pos,
             "position {} inside text should be returned as-is",
             pos
@@ -353,13 +353,13 @@ fn test_normalize_cursor_pos_structural_tokens() {
 
     // doc 0: before first paragraph (structural) -> snap to start of first block = 1
     assert_eq!(
-        map.normalize_cursor_pos(0, &document),
+        map.normalize_cursor_pos(0, &document, InlineNodeExit::Nearest),
         1,
         "pos 0 (before p1) -> snap to doc_start of block 0 = 1"
     );
 
     // doc 7: between paragraphs (after p1.close, before p2.open) -> snap to nearest
-    let norm = map.normalize_cursor_pos(7, &document);
+    let norm = map.normalize_cursor_pos(7, &document, InlineNodeExit::Nearest);
     assert!(
         norm == 6 || norm == 8,
         "pos 7 (between blocks) should snap to 6 (end of p1) or 8 (start of p2), got {}",
@@ -368,7 +368,7 @@ fn test_normalize_cursor_pos_structural_tokens() {
 
     // doc 14: after second paragraph (structural) -> snap to end of last block = 13
     assert_eq!(
-        map.normalize_cursor_pos(14, &document),
+        map.normalize_cursor_pos(14, &document, InlineNodeExit::Nearest),
         13,
         "pos 14 (after p2) -> snap to doc_end of last block = 13"
     );
@@ -383,20 +383,26 @@ fn test_normalize_cursor_pos_nested_list() {
 
     // doc 0: before bulletList -> snap to first block content start
     assert_eq!(
-        map.normalize_cursor_pos(0, &document),
+        map.normalize_cursor_pos(0, &document, InlineNodeExit::Nearest),
         3,
         "pos 0 (before bulletList) -> snap to doc_start of first block = 3"
     );
 
     // doc 3: inside paragraph content -> cursorable
-    assert_eq!(map.normalize_cursor_pos(3, &document), 3);
+    assert_eq!(
+        map.normalize_cursor_pos(3, &document, InlineNodeExit::Nearest),
+        3
+    );
 
     // doc 4: end of paragraph content -> cursorable
-    assert_eq!(map.normalize_cursor_pos(4, &document), 4);
+    assert_eq!(
+        map.normalize_cursor_pos(4, &document, InlineNodeExit::Nearest),
+        4
+    );
 
     // doc 7: after bulletList -> snap to end of last block
     assert_eq!(
-        map.normalize_cursor_pos(7, &document),
+        map.normalize_cursor_pos(7, &document, InlineNodeExit::Nearest),
         4,
         "pos 7 (after bulletList) -> snap to doc_end of last block = 4"
     );
@@ -415,7 +421,7 @@ fn terminal_boundary_after_nested_void_block_normalizes_to_the_void() {
     assert!(void_block.is_void_block);
     assert_eq!(void_block.node_path.as_slice(), &[0, 1]);
     assert_eq!(
-        map.normalize_cursor_pos(nested_gap, &document),
+        map.normalize_cursor_pos(nested_gap, &document, InlineNodeExit::Nearest),
         void_block.doc_start
     );
 }

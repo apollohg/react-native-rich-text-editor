@@ -14,12 +14,7 @@ import {
 } from './NativeEditorNativeModule';
 import { type RenderElement, type RenderMark, type NativeEditorResolvedSelectionFrame } from './NativeEditorTypes';
 import { type NativeEditorPeerInfo } from './NativeEditorCollaborationTransport';
-
-export function isPlainRecord(
-    value: unknown,
-): value is Record<string, unknown> {
-    return value != null && typeof value === 'object' && !Array.isArray(value);
-}
+import { isPlainRecord } from './JsonObject';
 
 /**
  * Validate a raw v2 result record: exactly one of value/error, every error
@@ -415,6 +410,8 @@ export const RENDER_ELEMENT_TYPES = new Set<RenderElement['type']>([
     'voidBlock',
     'opaqueInlineAtom',
     'opaqueBlockAtom',
+    'inlineNodeStart',
+    'inlineNodeEnd',
 ]);
 
 export function hasExactOwnKeys(
