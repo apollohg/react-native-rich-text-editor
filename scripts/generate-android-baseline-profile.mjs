@@ -25,6 +25,7 @@ const DEVICE_UI_DUMP = '/data/local/tmp/baseline-profile-ui.xml';
 const DEVICE_SERIAL_VARIABLES = ['ANDROID_SERIAL', 'ANDROID_DEVICE_ID'];
 const ADB_DEVICES_HEADER_LINES = 1;
 const ADB_READY_STATE = 'device';
+const PACKAGE_LIST_PREFIX = 'package:';
 const EXTERNAL_PROFILE_PREFIXES = ['Lcom/sun/jna/'];
 const METHOD_RULE_FLAGS = 'HSP';
 const ALL_METHODS_RULE = '->**(**)**';
@@ -98,6 +99,19 @@ function resolveDeviceSerial() {
 
 function adb(...args) {
     return run('adb', ['-s', DEVICE_SERIAL, ...args]);
+}
+
+function isExampleInstalled() {
+    return adb('shell', 'pm', 'list', 'packages', EXAMPLE_PACKAGE)
+        .split('\n')
+        .some((line) => line.trim() === `${PACKAGE_LIST_PREFIX}${EXAMPLE_PACKAGE}`);
+}
+
+function installExampleFromCleanState() {
+    if (isExampleInstalled()) {
+        adb('uninstall', EXAMPLE_PACKAGE);
+    }
+    adb('install', EXAMPLE_RELEASE_APK);
 }
 
 function buildExampleRelease() {
@@ -243,7 +257,7 @@ function baselineRules(deviceProfile, libraryClasses) {
 
 async function main() {
     buildExampleRelease();
-    adb('install', '-r', EXAMPLE_RELEASE_APK);
+    installExampleFromCleanState();
     const workDirectory = mkdtempSync(path.join(tmpdir(), 'baseline-profile-'));
     try {
         await driveEditor();

@@ -1822,3 +1822,45 @@ fn anchored_prepared_input_charges_marks_from_the_requested_caret_before_hydrati
         assert!(engine.stored_marks().is_none());
     }
 }
+
+#[test]
+fn imported_json_decimals_keep_their_correctly_rounded_binary64_value() {
+    const LONG_DECIMALS: [&str; 7] = [
+        "-9007199254740991.0",
+        "0.30000000000000004",
+        "1.7976931348623157e308",
+        "2.2250738585072014e-308",
+        "0.1234567890123456789",
+        "123456789.12345678",
+        "4.9406564584124654e-324",
+    ];
+    let mut engine = transaction_engine();
+    let mut mismatches = Vec::new();
+    for raw in LONG_DECIMALS {
+        let document = format!(
+            r#"{{"type":"doc","content":[{{"type":"image","attrs":{{"src":"a.png","width":{raw}}}}}]}}"#
+        );
+        engine
+            .import_json(&document, TransactionOrigin::DocumentImport)
+            .unwrap_or_else(|error| panic!("{raw}: import failed: {error:?}"));
+        let expected: f64 = raw.parse().unwrap();
+        let exported = engine.document_json().unwrap();
+        let width = &exported["content"][0]["attrs"]["width"];
+        let actual = width
+            .as_f64()
+            .unwrap_or_else(|| panic!("{raw}: exported width is not a number: {width}"));
+        if actual.to_bits() != expected.to_bits() {
+            mismatches.push(format!(
+                "{raw}: expected {expected:e} ({:#018x}), engine kept {actual:e} ({:#018x}), {} ULP apart",
+                expected.to_bits(),
+                actual.to_bits(),
+                actual.to_bits().abs_diff(expected.to_bits())
+            ));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "imported decimals drifted:\n{}",
+        mismatches.join("\n")
+    );
+}

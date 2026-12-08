@@ -13,7 +13,7 @@ module.exports = {
     setupFiles: [require.resolve('@react-native/jest-preset/jest/setup.js')],
     testEnvironment: require.resolve('@react-native/jest-preset/jest/react-native-env.js'),
     testMatch: ['<rootDir>/src/__tests__/**/*.test.ts', '<rootDir>/src/__tests__/**/*.test.tsx'],
-    modulePathIgnorePatterns: ['<rootDir>/android/build/', '<rootDir>/ios-tests/build/'],
+    modulePathIgnorePatterns: ['<rootDir>/android/build/', '<rootDir>/ios-tests/build/', '<rootDir>/.claude/'],
     moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json'],
     moduleDirectories: ['node_modules'],
     moduleNameMapper: {
