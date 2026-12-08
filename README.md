@@ -27,7 +27,7 @@ Below is a list of features that are planned or in progress. If you have a featu
 - [x] Tables
 - [x] Output as Markdown/GitHub Flavored Markdown (GFM)
 - [ ] Extension framework
-- [ ] Inline node extensions
+- [x] Inline node extensions
 
 ## Requirements
 
