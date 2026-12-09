@@ -27,7 +27,7 @@ html5ever = "0.29.1"
 ego-tree = "0.9"
 regex = "1"
 memchr = "2"
-sha2 = { version = "0.10", features = ["asm"] }
+sha2 = "0.10"
 yrs = { version = "=0.28.2", features = ["sync"] }
 base64 = "0.22"
 
@@ -75,6 +75,9 @@ path = "benches/perf_suite.rs"
 yrs = { path = "../vendor/yrs" }
 sha2 = { path = "../vendor/sha2" }
 libmimalloc-sys = { path = "../vendor/libmimalloc-sys" }
+
+[target.'cfg(not(windows))'.dependencies]
+sha2 = { version = "0.10", features = ["asm"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 jni-sys = "0.3"
