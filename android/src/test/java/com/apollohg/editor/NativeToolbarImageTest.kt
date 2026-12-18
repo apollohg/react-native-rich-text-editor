@@ -168,6 +168,12 @@ class NativeToolbarImageTest {
             toolbar.updateMenuItemImage(row, child, null, enabled = true, active = false)
             assertEquals(expected, row.title.toString())
             assertNull(row.icon)
+            toolbar.updateMenuItemImage(row, child, null, enabled = true, active = true)
+            assertEquals(
+                "an active row keeps its marker beside the fallback glyph",
+                "$expected ✓",
+                row.title.toString()
+            )
         }
     }
 

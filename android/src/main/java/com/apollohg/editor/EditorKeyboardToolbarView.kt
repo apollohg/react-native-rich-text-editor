@@ -8,6 +8,9 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MenuItem
@@ -28,6 +31,8 @@ import kotlin.math.roundToInt
 
 internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context) {
     private companion object {
+        private const val MENU_ITEM_FALLBACK_LABEL = "Item"
+        private const val MENU_ACTIVE_ITEM_SUFFIX = " ✓"
         private const val NATIVE_CONTAINER_HEIGHT_DP = 68
         private const val NATIVE_CONTAINER_HORIZONTAL_PADDING_DP = 16
         private const val NATIVE_CONTAINER_VERTICAL_PADDING_DP = 14
@@ -488,7 +493,7 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
         popupMenu.setForceShowIcon(item.items.any { it.icon?.imageSource != null })
         item.items.forEachIndexed { index, child ->
             val (enabled, active) = buttonState(child, state)
-            val menuItem = popupMenu.menu.add(0, index, index, child.label ?: child.key ?: "Item")
+            val menuItem = popupMenu.menu.add(0, index, index, menuItemTitle(child, active))
             menuItem.isEnabled = enabled
             child.icon?.imageSource?.let { source ->
                 val size = resolvedMenuIconSizePx(child)
@@ -518,13 +523,13 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
     ) {
         val icon = child.icon ?: return
         if (drawable == null) {
-            menuItem.title = "${icon.resolvedGlyphText()} ${menuItem.title}"
+            menuItem.title = menuItemTitle(child, active, icon.resolvedGlyphText())
             return
         }
         if (icon.tintable) {
             val color = when {
                 !enabled -> child.buttonStyle?.disabledColor ?: theme?.buttonDisabledColor
-                active -> child.buttonStyle?.activeColor ?: theme?.buttonActiveColor
+                active -> menuActiveColor(child)
                 else -> child.buttonStyle?.color ?: theme?.buttonColor
             } ?: resolveColorAttr(android.R.attr.textColorPrimary)
             drawable.setTint(color)
@@ -543,6 +548,28 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
             override fun getIntrinsicHeight(): Int = imageHeight
         }.apply { setBounds(0, 0, imageWidth, imageHeight) }
     }
+
+    private fun menuItemTitle(
+        child: NativeToolbarItem,
+        active: Boolean,
+        fallbackGlyph: String? = null
+    ): CharSequence {
+        val label = child.label ?: child.key ?: MENU_ITEM_FALLBACK_LABEL
+        val title = if (fallbackGlyph == null) label else "$fallbackGlyph $label"
+        if (!active) return title
+        return SpannableString("$title$MENU_ACTIVE_ITEM_SUFFIX").apply {
+            setSpan(
+                ForegroundColorSpan(menuActiveColor(child)),
+                0,
+                length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
+    private fun menuActiveColor(child: NativeToolbarItem): Int = child.buttonStyle?.activeColor
+        ?: theme?.buttonActiveColor
+        ?: resolveColorAttr(AppCompatR.attr.colorPrimary, android.R.attr.textColorPrimary)
 
     private fun resolvedMenuIconSizePx(item: NativeToolbarItem): Int {
         val size =

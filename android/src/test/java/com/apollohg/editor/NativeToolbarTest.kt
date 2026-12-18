@@ -7,6 +7,8 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Looper
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.DisplayMetrics
 import android.view.View
 import android.widget.HorizontalScrollView
@@ -108,12 +110,15 @@ class NativeToolbarTest {
     }
 
     @Test
-    fun `menu styles have no checkboxes and dispatch their original actions`() {
+    fun `menu styles mark active rows without checkboxes and dispatch their original actions`() {
         org.robolectric.Robolectric.buildActivity(
             android.app.Activity::class.java
         ).setup().use { controller ->
             controller.get().setTheme(AppCompatR.style.Theme_AppCompat_Light_NoActionBar)
             val toolbar = EditorKeyboardToolbarView(controller.get())
+            val activeColor = Color.rgb(12, 34, 56)
+            val activeRows = setOf(0, 1)
+            toolbar.applyTheme(EditorToolbarTheme(buttonActiveColor = activeColor))
             val items = NativeToolbarItem.fromJson(
                 """[{"type":"group","key":"styles","label":"Text Style","presentation":"menu","icon":{"type":"glyph","text":"T"},
                     "items":[{"type":"action","key":"normal","label":"Normal","isActive":true,"icon":{"type":"glyph","text":"N"}},
@@ -146,7 +151,22 @@ class NativeToolbarTest {
                 assertEquals(3, popup.menu.size())
                 items.single().items.forEachIndexed { index, child ->
                     val row = popup.menu.getItem(index)
-                    assertEquals(child.label, row.title)
+                    val title = requireNotNull(row.title)
+                    val active = index in activeRows
+                    val titleColors = (title as? Spanned)
+                        ?.getSpans(0, title.length, ForegroundColorSpan::class.java)
+                        ?.map { it.foregroundColor }
+                        .orEmpty()
+                    assertEquals(
+                        "${child.label} active=$active must show its state in the row title",
+                        if (active) "${child.label} ✓" else child.label,
+                        title.toString()
+                    )
+                    assertEquals(
+                        "${child.label} active=$active title colours",
+                        if (active) listOf(activeColor) else emptyList(),
+                        titleColors
+                    )
                     assertFalse("${child.label} must not display a checkbox", row.isCheckable)
                     assertFalse("${child.label} must not retain checked state", row.isChecked)
                 }
