@@ -1,5 +1,6 @@
 package com.apollohg.editor
 
+import java.util.concurrent.CopyOnWriteArrayList
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,7 +60,7 @@ internal class FakeEditorV2Backend : EditorV2Backend {
     var collaborationGenerationToOpen: String? = null
 
     /** Backend call log ("applyInput", "getState", ...), for traffic assertions. */
-    val calls = mutableListOf<String>()
+    val calls = CopyOnWriteArrayList<String>()
 
     /**
      * Makes the next split command return `notApplicable` after a remote peer
