@@ -6,7 +6,7 @@ import {
     createV2LocalHandle,
 } from './helpers/NativeRichTextEditorFixture';
 import { createRef } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { render, act } from '@testing-library/react-native';
 import { NativeRichTextEditor, type NativeRichTextEditorRef } from '../NativeRichTextEditor';
 
@@ -441,6 +441,29 @@ describe('NativeRichTextEditor (v2 document mode)', () => {
         expect(queryByTestId('native-editor-js-toolbar')).toBeNull();
         rerender(<NativeRichTextEditor documentHandle={handle} toolbarPlacement={'inline'} />);
         expect(queryByTestId('native-editor-js-toolbar')).not.toBeNull();
+        handle.destroy();
+    });
+
+    it('gives the inline toolbar the full width of the editor', () => {
+        const handle = createV2LocalHandle(V2_INITIAL_DOC);
+
+        const { getByTestId } = render(
+            <NativeRichTextEditor documentHandle={handle} toolbarPlacement={'inline'} />
+        );
+
+        const wrapper = StyleSheet.flatten(getByTestId('native-editor-js-toolbar').props.style);
+        const toolbar = StyleSheet.flatten(getByTestId('editor-toolbar-root').props.style);
+        const wrapperIsRow = wrapper.flexDirection === 'row' || wrapper.flexDirection === 'row-reverse';
+        const toolbarGrowsAlongRow = Number(toolbar.flex ?? toolbar.flexGrow ?? 0) > 0;
+        const columnStretchesChildren = (wrapper.alignItems ?? 'stretch') === 'stretch';
+
+        expect({
+            wrapperStyle: wrapper,
+            toolbarFillsWidth: wrapperIsRow ? toolbarGrowsAlongRow : columnStretchesChildren,
+        }).toEqual({
+            wrapperStyle: wrapper,
+            toolbarFillsWidth: true,
+        });
         handle.destroy();
     });
 

@@ -8,10 +8,6 @@ export const styles = StyleSheet.create({
     container: {
         position: 'relative',
     },
-    inlineToolbar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
     placedTableToolbar: {
         position: 'absolute',
     },

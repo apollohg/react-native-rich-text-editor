@@ -716,7 +716,7 @@ export function useRichTextEditorPresentation(
             {shouldRenderJsToolbar ? (
                 <View
                     testID={'native-editor-js-toolbar'}
-                    style={[ styles.inlineToolbar, { marginTop: inlineToolbarMarginTop } ]}
+                    style={{ marginTop: inlineToolbarMarginTop }}
                 >
                     <EditorToolbarFrameOwnerProvider ownerId={toolbarFrameOwnerId}>
                         <EditorToolbar
