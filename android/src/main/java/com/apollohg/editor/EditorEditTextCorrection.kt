@@ -4,7 +4,7 @@ internal fun EditorEditText.handleCompositionCommitImpl(
     text: String,
     replacementStartUtf16: Int,
     replacementEndUtf16: Int,
-    newCursorPosition: Int = 1
+    newCursorPosition: Int? = 1
 ) {
     if (!canDispatchTableCellMutation()) {
         if (rootTablePositionMap != null) restoreAuthorizedTextSnapshotForEditor()
@@ -48,24 +48,30 @@ internal fun EditorEditText.handleCompositionCommitImpl(
         if (rootTablePositionMap != null) restoreAuthorizedTextSnapshotForEditor()
         return
     }
+    val committedEnd = scalarStart + text.codePointCount(0, text.length)
+    val requestedSelection = if (newCursorPosition == null) {
+        visibleScalarSelection()?.takeUnless { it == (committedEnd to committedEnd) }
+    } else {
+        requestedCursorScalar(
+            scalarStart,
+            scalarEnd,
+            authorizedText,
+            text,
+            newCursorPosition
+        )?.let { it to it }
+    }
 
     if (
         startUtf16 <= endUtf16 &&
         endUtf16 <= authorizedText.length &&
         authorizedText.substring(startUtf16, endUtf16) == text
     ) {
-        val requestedCursor = requestedCursorScalar(
-            scalarStart,
-            scalarEnd,
-            authorizedText,
-            text,
-            newCursorPosition
-        ) ?: scalarEnd
+        val selection = requestedSelection ?: (scalarEnd to scalarEnd)
         recordImeTraceForTesting("handleCompositionCommitNoop") {
-            "reason=alreadyAuthorized textLength=${text.length} requestedCursor=$requestedCursor range=$startUtf16..$endUtf16"
+            "reason=alreadyAuthorized textLength=${text.length} requestedSelection=$selection range=$startUtf16..$endUtf16"
         }
         restoreAuthorizedTextIfNeeded()
-        applyRequestedCursorScalar(requestedCursor)
+        applyRequestedScalarSelection(selection)
         return
     }
 
@@ -84,21 +90,14 @@ internal fun EditorEditText.handleCompositionCommitImpl(
         return
     }
 
-    val requestedCursor = requestedCursorScalar(
-        scalarStart,
-        scalarEnd,
-        authorizedText,
-        text,
-        newCursorPosition
-    )
     recordImeTraceForTesting("handleCompositionCommit") {
-        "textLength=${text.length} cursor=$newCursorPosition utf16Range=$startUtf16..$endUtf16 scalarRange=$scalarStart..$scalarEnd requestedCursor=$requestedCursor"
+        "textLength=${text.length} cursor=$newCursorPosition utf16Range=$startUtf16..$endUtf16 scalarRange=$scalarStart..$scalarEnd requestedSelection=$requestedSelection"
     }
     insertPlainTextRangeInRust(
         scalarStart,
         scalarEnd,
         text,
-        requestedCursorScalar = requestedCursor
+        requestedScalarSelection = requestedSelection
     )
     recordImeTraceForTesting("handleCompositionCommitDone") {
         "textLength=${text.length} totalUs=${nanosToMicros(System.nanoTime() - startedAt)}"

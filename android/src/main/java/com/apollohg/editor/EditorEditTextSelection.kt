@@ -259,6 +259,9 @@ internal fun EditorEditText.rememberLogicalSelection(
     )
 }
 
+internal fun EditorEditText.visibleScalarSelection(): Pair<Int, Int>? =
+    currentLogicalScalarSelection() ?: rawScalarSelection(text?.toString().orEmpty())
+
 internal fun EditorEditText.rawScalarSelection(currentText: String): Pair<Int, Int>? {
     val anchor = selectionStart
     val head = selectionEnd

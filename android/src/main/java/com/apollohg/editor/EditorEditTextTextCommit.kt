@@ -113,7 +113,7 @@ internal fun EditorEditText.handleTextCommitImpl(text: String, newCursorPosition
         scalarStart,
         scalarEnd,
         text,
-        requestedCursorScalar = requestedCursor
+        requestedScalarSelection = requestedCursor?.let { it to it }
     )
     recordImeTraceForTesting("handleTextCommitDone") {
         "textLength=${text.length} totalUs=${nanosToMicros(System.nanoTime() - startedAt)}"
@@ -322,7 +322,7 @@ internal fun EditorEditText.commitVisibleCompositionMutationForPendingImeOperati
         mutation.scalarFrom,
         mutation.scalarTo,
         mutation.replacementText,
-        requestedCursorScalar = requestedCursor
+        requestedScalarSelection = requestedCursor?.let { it to it }
     )
     return true
 }

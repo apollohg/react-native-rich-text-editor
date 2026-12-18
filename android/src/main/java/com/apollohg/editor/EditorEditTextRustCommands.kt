@@ -4,6 +4,8 @@ import android.text.Spanned
 import com.apollohg.editor.EditorEditText.AuthoritativeInputSnapshot
 import org.json.JSONObject
 
+private const val UPDATE_SELECTION_KEY = "selection"
+
 /**
  * Insert text at a scalar position via the Rust editor.
  */
@@ -107,17 +109,17 @@ internal fun EditorEditText.insertPlainTextRangeInRust(
     scalarFrom: Int,
     scalarTo: Int,
     text: String,
-    requestedCursorScalar: Int? = null
+    requestedScalarSelection: Pair<Int, Int>? = null
 ) {
     if (!hasLiveEditor()) return
     recordImeTraceForTesting("rustPlainTextRoute") {
-        "range=$scalarFrom..$scalarTo textLength=${text.length} requestedCursor=$requestedCursorScalar"
+        "range=$scalarFrom..$scalarTo textLength=${text.length} requestedSelection=$requestedScalarSelection"
     }
     if (text.isEmpty()) {
         if (scalarFrom != scalarTo) {
             deleteRangeInRust(scalarFrom, scalarTo)
         }
-        applyRequestedCursorScalar(requestedCursorScalar)
+        applyRequestedScalarSelection(requestedScalarSelection)
         return
     }
     if (text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
@@ -203,7 +205,7 @@ internal fun EditorEditText.insertPlainTextRangeInRust(
             }
             return
         }
-        applyRequestedCursorScalar(requestedCursorScalar)
+        applyRequestedScalarSelection(requestedScalarSelection)
         return
     }
 
@@ -215,7 +217,7 @@ internal fun EditorEditText.insertPlainTextRangeInRust(
     } else {
         insertTextInRust(text, scalarFrom)
     }
-    applyRequestedCursorScalar(requestedCursorScalar)
+    applyRequestedScalarSelection(requestedScalarSelection)
 }
 
 private fun EditorEditText.discardRejectedVisibleInput() {
@@ -273,26 +275,47 @@ internal fun EditorEditText.requestedCursorScalar(
     return requested.coerceIn(0, nextScalarLength)
 }
 
-internal fun EditorEditText.applyRequestedCursorScalar(requestedCursorScalar: Int?) {
-    val requested = requestedCursorScalar ?: return
-    if (!hasLiveEditor()) return
-    val safeScalar = requested.coerceAtLeast(0)
-    val globalScalar = inputScalar(safeScalar) ?: return
-    val cursorDriver = v2Driver
-    if (cursorDriver != null) {
+internal fun EditorEditText.applyRequestedScalarSelection(requested: Pair<Int, Int>?) {
+    if (requested == null || !hasLiveEditor()) return
+    val anchor = requested.first.coerceAtLeast(0)
+    val head = requested.second.coerceAtLeast(0)
+    val globalSelection = inputScalarSelection(anchor, head) ?: return
+    val driver = v2Driver
+    if (driver != null) {
         if (!canDispatchTableCellMutation()) return
-        cursorDriver.syncSelectionQuiet(globalScalar, globalScalar)?.let(::applyRustUpdateJSON)
+        syncRequestedSelection(driver, globalSelection)
     } else {
-        onSetSelectionScalarInRustForTesting?.let { callback ->
-            callback(globalScalar, globalScalar)
-        }
+        onSetSelectionScalarInRustForTesting?.invoke(globalSelection.first, globalSelection.second)
     }
     val currentText = text?.toString().orEmpty()
-    val localScalar = safeScalar.coerceIn(0, currentText.codePointCount(0, currentText.length))
-    val safeUtf16 = PositionBridge.scalarToUtf16(localScalar, currentText)
-        .coerceIn(0, currentText.length)
-    if (selectionStart != safeUtf16 || selectionEnd != safeUtf16) {
-        setSelection(safeUtf16, safeUtf16)
+    val scalarLength = currentText.codePointCount(0, currentText.length)
+    val anchorUtf16 =
+        PositionBridge.scalarToUtf16(anchor.coerceAtMost(scalarLength), currentText)
+    val headUtf16 = PositionBridge.scalarToUtf16(head.coerceAtMost(scalarLength), currentText)
+    if (selectionStart != anchorUtf16 || selectionEnd != headUtf16) {
+        setSelection(anchorUtf16, headUtf16)
+    }
+}
+
+private fun EditorEditText.syncRequestedSelection(
+    driver: EditorV2Driver,
+    selection: Pair<Int, Int>
+) {
+    val recovered = driver.syncSelectionQuiet(selection.first, selection.second)
+    if (recovered != null) {
+        applyRustUpdateJSON(recovered)
+        return
+    }
+    val captured = capturedExternalUpdatePreparationJSON
+    val pending = captured
+        ?: deferredRustUpdateJSON.takeIf { deferredRustUpdateApplicationDepth > 0 }
+        ?: return
+    val engineSelection = driver.currentSelectionState()?.selection ?: return
+    val updated = JSONObject(pending).put(UPDATE_SELECTION_KEY, engineSelection).toString()
+    if (captured != null) {
+        capturedExternalUpdatePreparationJSON = updated
+    } else {
+        deferredRustUpdateJSON = updated
     }
 }
 

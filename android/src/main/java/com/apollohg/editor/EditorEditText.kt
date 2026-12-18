@@ -809,7 +809,7 @@ class EditorEditText @JvmOverloads constructor(
         text: String,
         replacementStartUtf16: Int,
         replacementEndUtf16: Int,
-        newCursorPosition: Int = 1
+        newCursorPosition: Int? = 1
     ) = handleCompositionCommitImpl(
         text,
         replacementStartUtf16,

@@ -821,7 +821,8 @@ class EditorInputConnection(
                 editorView.handleCompositionCommit(
                     composed.orEmpty(),
                     replacementRange.first,
-                    replacementRange.second
+                    replacementRange.second,
+                    newCursorPosition = null
                 )
             }
             return true
