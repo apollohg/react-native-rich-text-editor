@@ -184,12 +184,6 @@ struct NativeToolbarIcon {
         .outdentList: "decrease.indent",
         .lineBreak: "return.left",
         .horizontalRule: "minus",
-        .h1: "paragraphsign",
-        .h2: "paragraphsign",
-        .h3: "paragraphsign",
-        .h4: "paragraphsign",
-        .h5: "paragraphsign",
-        .h6: "paragraphsign",
         .paragraph: "paragraphsign",
         .undo: "arrow.uturn.backward",
         .redo: "arrow.uturn.forward"
