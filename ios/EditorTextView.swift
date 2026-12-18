@@ -473,6 +473,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
             let visibleGlyphRange = layoutManager.glyphRange(forBoundingRect: visibleTextRect, in: textContainer)
             layoutManager.invalidateDisplay(forGlyphRange: visibleGlyphRange)
         }
+        refreshSelectionHighlightAfterViewportChange()
         styleContentView.documentBounds = CGRect(x: 0, y: 0, width: bounds.width, height: max(bounds.height, contentSize.height))
         let placeholderX = textContainerInset.left + textContainer.lineFragmentPadding
         let placeholderY = textContainerInset.top
@@ -529,6 +530,7 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
     var tableCellInlineNodeContains: ((CGPoint) -> Bool)?
     var pressTableCellInlineNode: ((CGPoint) -> Void)?
     private var isResolvingContentSize = false
+    var selectionHighlightViewport: CGRect = .null
 
     private func resolvedContentSize(_ proposedSize: CGSize) -> CGSize {
         guard !isPreviewingImageResize,

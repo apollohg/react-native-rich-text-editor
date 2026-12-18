@@ -327,6 +327,101 @@ extension RichTextEditorViewTests {
         )
     }
 
+    @available(iOS 17.0, *)
+    func testSelectAllHighlightCoversEveryVisibleLineAfterScrolling() throws {
+        try withLongDocument { textView in
+            textView.selectAll(nil)
+            flushMainQueue()
+            let fullRange = NSRange(location: 0, length: textView.textStorage.length)
+            let maximumOffset = textView.contentSize.height - textView.bounds.height
+            for fraction in [0.1, 0.5, 1.0, 0.0] {
+                let lines = try visibleLines(in: textView, scrolledTo: maximumOffset * fraction)
+                XCTAssertEqual(textView.selectedRange, fullRange, "scrolling to \(fraction) must keep the selection")
+                XCTAssertFalse(lines.highlighted.isEmpty, "no visible line is highlighted at \(fraction)")
+                XCTAssertEqual(lines.plain, [], "visible lines without a highlight at \(fraction)")
+            }
+        }
+    }
+
+    @available(iOS 17.0, *)
+    func testPartialSelectionHighlightMatchesSelectedLinesWhenItsEdgesScrollIntoView() throws {
+        try withLongDocument { textView in
+            let text = textView.textStorage.string as NSString
+            let first = text.range(of: longDocumentParagraph(500))
+            let last = text.range(of: longDocumentParagraph(1_500))
+            textView.selectedRange = NSUnionRange(first, last)
+            flushMainQueue()
+            for (edge, inside, outside) in [(first, 501, 499), (last, 1_499, 1_501)] {
+                let edgeRect = textView.layoutManager.boundingRect(
+                    forGlyphRange: textView.layoutManager.glyphRange(forCharacterRange: edge, actualCharacterRange: nil),
+                    in: textView.textContainer
+                )
+                let lines = try visibleLines(in: textView, scrolledTo: edgeRect.midY - textView.bounds.height / 2)
+                XCTAssertTrue(lines.highlighted.contains { $0.hasPrefix("Paragraph \(inside) ") },
+                    "selected paragraph \(inside) is not highlighted: \(lines)")
+                XCTAssertTrue(lines.plain.contains { $0.hasPrefix("Paragraph \(outside) ") },
+                    "unselected paragraph \(outside) is highlighted: \(lines)")
+            }
+        }
+    }
+
+    private func longDocumentParagraph(_ index: Int) -> String {
+        "Paragraph \(index) with enough text to wrap onto another line."
+    }
+
+    private func withLongDocument(_ body: (EditorTextView) throws -> Void) rethrows {
+        let editorId = makeV2Editor()
+        defer { destroyV2Editor(id: editorId) }
+        let view = RichTextEditorView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        let window = hostEditorView(view)
+        defer {
+            _ = view.textView.resignFirstResponder()
+            view.removeFromSuperview()
+            window.isHidden = true
+        }
+        view.editorId = editorId
+        view.setContent(html: (0..<2_000).map { "<p>\(longDocumentParagraph($0))</p>" }.joined())
+        view.textView.layoutManager.ensureLayout(for: view.textView.textContainer)
+        view.layoutIfNeeded()
+        XCTAssertTrue(view.textView.becomeFirstResponder())
+        flushMainQueue()
+        try body(view.textView)
+    }
+
+    @available(iOS 17.0, *)
+    private func visibleLines(
+        in textView: EditorTextView,
+        scrolledTo offset: CGFloat
+    ) throws -> (highlighted: [String], plain: [String]) {
+        textView.contentOffset = CGPoint(x: 0, y: offset)
+        textView.layoutIfNeeded()
+        let display = try XCTUnwrap(
+            textView.interactions.compactMap { $0 as? UITextSelectionDisplayInteraction }.first
+        )
+        let highlights = display.highlightView.selectionRects.map(\.rect)
+        let inset = textView.textContainerInset
+        let viewport = textView.bounds
+        let glyphs = textView.layoutManager.glyphRange(
+            forBoundingRect: viewport.offsetBy(dx: -inset.left, dy: -inset.top),
+            in: textView.textContainer
+        )
+        var highlighted: [String] = []
+        var plain: [String] = []
+        textView.layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, usedRect, _, lineGlyphs, _ in
+            let line = usedRect.offsetBy(dx: inset.left, dy: inset.top)
+            let center = CGPoint(x: line.midX, y: line.midY)
+            guard viewport.contains(center) else { return }
+            let characters = textView.layoutManager.characterRange(forGlyphRange: lineGlyphs, actualGlyphRange: nil)
+            let text = (textView.textStorage.string as NSString).substring(with: characters)
+            if highlights.contains(where: { $0.contains(center) }) {
+                highlighted.append(text)
+            } else {
+                plain.append(text)
+            }
+        }
+        return (highlighted, plain)
+    }
+
     func testManualSelectionInMiddleOfWordSyncsInteriorCaretPositionToRust() {
         let editorId = makeV2Editor()
         defer { destroyV2Editor(id: editorId) }

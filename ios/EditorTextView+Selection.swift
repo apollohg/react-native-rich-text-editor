@@ -332,6 +332,39 @@ extension EditorTextView: UITextInteractionDelegate {
         editorLayoutManager.highlightInlineNodeSelection(isFirstResponder ? selectedRange : nil, tintColor: tintColor)
     }
 
+    func refreshSelectionHighlightAfterViewportChange() {
+        guard selectionHighlightViewport != bounds else { return }
+        selectionHighlightViewport = bounds
+        guard #available(iOS 17.0, *),
+              isScrollEnabled, !hidesNativeSelectionChrome,
+              let selectedLines = visibleSelectedLineCenters(),
+              let display = interactions.lazy.compactMap({ $0 as? UITextSelectionDisplayInteraction }).first,
+              display.isActivated
+        else { return }
+        let highlight = display.highlightView.selectionRects.reduce(CGRect.null) { $0.union($1.rect) }
+        if selectedLines.lowerBound < highlight.minY || selectedLines.upperBound > highlight.maxY {
+            display.setNeedsSelectionUpdate()
+            display.layoutManagedSubviews()
+        }
+    }
+
+    private func visibleSelectedLineCenters() -> ClosedRange<CGFloat>? {
+        guard selectedRange.length > 0 else { return nil }
+        let visibleGlyphs = layoutManager.glyphRange(
+            forBoundingRect: bounds.offsetBy(dx: -textContainerInset.left, dy: -textContainerInset.top),
+            in: textContainer
+        )
+        let visibleCharacters = layoutManager.characterRange(forGlyphRange: visibleGlyphs, actualGlyphRange: nil)
+        let selectedCharacters = NSIntersectionRange(visibleCharacters, selectedRange)
+        guard selectedCharacters.length > 0 else { return nil }
+        let selectedGlyphs = layoutManager.glyphRange(forCharacterRange: selectedCharacters, actualCharacterRange: nil)
+        guard selectedGlyphs.length > 0 else { return nil }
+        let firstLine = layoutManager.lineFragmentUsedRect(forGlyphAt: selectedGlyphs.location, effectiveRange: nil)
+        let lastLine = layoutManager.lineFragmentUsedRect(forGlyphAt: NSMaxRange(selectedGlyphs) - 1, effectiveRange: nil)
+        let firstCenter = firstLine.midY + textContainerInset.top
+        return firstCenter...max(firstCenter, lastLine.midY + textContainerInset.top)
+    }
+
     func refreshNativeSelectionChromeVisibility() {
         let hidden = authoritativeCellSelectionActive || selectedImageSelectionState() != nil
         if !hidden, tintColor.cgColor.alpha > 0 {
