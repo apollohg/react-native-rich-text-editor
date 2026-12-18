@@ -113,6 +113,13 @@ export interface LinkRequestContext {
     unsetLink: () => void;
 }
 
+export interface TextColorRequestContext {
+    color?: string;
+    selection: Selection;
+    setColor: (color: string) => void;
+    unsetColor: () => void;
+}
+
 export interface ImageRequestContext {
     /** The selection the request was issued for (engine doc positions). */
     selection: Selection;
@@ -180,6 +187,7 @@ export interface RichTextEditorProps {
     onRequestLink?: (context: LinkRequestContext) => void;
     /** Called when a toolbar image item is pressed so the host can choose an image source. */
     onRequestImage?: (context: ImageRequestContext) => void;
+    onRequestTextColor?: (context: TextColorRequestContext) => void;
     onPressInlineNode?: (event: RichTextEditorInlineNodePressEvent) => void;
     /** Bounds native data-URL and remote image loading. */
     imageLoadingPolicy?: EditorImageLoadingPolicy;

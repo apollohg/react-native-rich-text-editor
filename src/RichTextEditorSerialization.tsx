@@ -1,5 +1,12 @@
 import { Image } from 'react-native';
-import type { EditorToolbarIcon } from './EditorToolbarTypes';
+import type {
+    EditorToolbarButtonStyle,
+    EditorToolbarIcon,
+    EditorToolbarItemPlacement,
+    EditorToolbarLeafItem,
+} from './EditorToolbarTypes';
+import { activeTextColor, resolveTextColorSwatches, textColorItemKey } from './TextColor';
+import { TEXT_STYLE_MARK_NAME } from './schemaPresets';
 import { isTextAlignState } from './TextAlignment';
 import { NativeEditorErrorBase, NativeEditorOperationError } from './NativeEditorBoundaryError';
 import { type EditorMentionTheme } from './EditorTheme';
@@ -31,6 +38,8 @@ export function externalCompositionErrorPayload(error: unknown): unknown {
 export const LINK_TOOLBAR_ACTION_KEY = '__native-editor-link__';
 
 export const IMAGE_TOOLBAR_ACTION_KEY = '__native-editor-image__';
+
+export const TEXT_COLOR_TOOLBAR_ACTION_KEY = '__native-editor-text-color__';
 
 export let nextNativeEditorToolbarFrameOwnerId = 1;
 
@@ -313,14 +322,85 @@ export function mapToolbarChildForNative(
     return icon === item.icon ? item : { ...item, icon };
 }
 
+type TextColorToolbarItem = Extract<EditorToolbarLeafItem, { type: 'textColor' }>;
+
+interface NativeToolbarTextColorSwatch {
+    type: 'textColor';
+    color: string | null;
+    label: string;
+}
+
+interface NativeToolbarPaletteGroup {
+    type: 'group';
+    key: string;
+    label: string;
+    icon: EditorToolbarIcon;
+    presentation: 'menu';
+    disclosure: 'none';
+    menuLayout: 'palette';
+    placement?: EditorToolbarItemPlacement;
+    buttonStyle?: EditorToolbarButtonStyle;
+    items: NativeToolbarTextColorSwatch[];
+}
+
+export type NativeSerializedToolbarItem = EditorToolbarItem | NativeToolbarPaletteGroup;
+
+function mapTextColorItemForNative(
+    item: TextColorToolbarItem,
+    index: number,
+    activeState: ReadonlyActiveState,
+    editable: boolean,
+    onRequestTextColor?: RichTextEditorProps['onRequestTextColor']
+): NativeSerializedToolbarItem {
+    const icon = mapToolbarIconForNative(item.icon);
+
+    const swatches = onRequestTextColor
+        ? []
+        : resolveTextColorSwatches(item.colors, item.defaultLabel);
+
+    if (swatches.length === 0) {
+        return {
+            type: 'action',
+            key: TEXT_COLOR_TOOLBAR_ACTION_KEY,
+            label: item.label,
+            icon,
+            buttonStyle: item.buttonStyle,
+            placement: item.placement,
+            isActive: onRequestTextColor != null && activeTextColor(activeState) != null,
+            isDisabled:
+                !onRequestTextColor ||
+                !editable ||
+                !activeState.allowedMarks.includes(TEXT_STYLE_MARK_NAME),
+        };
+    }
+
+    return {
+        type: 'group',
+        key: textColorItemKey(item.key, index),
+        label: item.label,
+        icon,
+        presentation: 'menu',
+        disclosure: 'none',
+        menuLayout: 'palette',
+        placement: item.placement,
+        buttonStyle: item.buttonStyle,
+        items: swatches.map(swatch => ({
+            type: 'textColor',
+            color: swatch.color,
+            label: swatch.label,
+        })),
+    };
+}
+
 export function mapToolbarItemsForNative(
     items: readonly EditorToolbarItem[],
     activeState: ReadonlyActiveState,
     editable: boolean,
     onRequestLink?: RichTextEditorProps['onRequestLink'],
-    onRequestImage?: RichTextEditorProps['onRequestImage']
-): EditorToolbarItem[] {
-    return items.map(item => {
+    onRequestImage?: RichTextEditorProps['onRequestImage'],
+    onRequestTextColor?: RichTextEditorProps['onRequestTextColor']
+): NativeSerializedToolbarItem[] {
+    return items.map((item, index) => {
         if (item.type === 'group') {
             return {
                 ...item,
@@ -338,6 +418,10 @@ export function mapToolbarItemsForNative(
 
         if (item.type === 'separator') {
             return item;
+        }
+
+        if (item.type === 'textColor') {
+            return mapTextColorItemForNative(item, index, activeState, editable, onRequestTextColor);
         }
 
         return mapToolbarChildForNative(item, activeState, editable, onRequestLink, onRequestImage);

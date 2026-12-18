@@ -57,6 +57,8 @@ extension NativeEditorExpoView {
             input.performToolbarToggleMark(mark)
         case .textAlign:
             input.performToolbarTextAlign(item.textAlign)
+        case .textColor:
+            input.performToolbarSetTextColor(item.textColor)
         case .heading:
             guard let level = item.headingLevel else { return }
             input.performToolbarToggleHeading(level)

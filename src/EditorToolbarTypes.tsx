@@ -42,6 +42,7 @@ export type EditorToolbarDefaultIconId =
     | 'strike'
     | 'link'
     | 'image'
+    | 'textColor'
     | 'h1'
     | 'h2'
     | 'h3'
@@ -120,6 +121,11 @@ export type EditorToolbarIcon =
           android?: EditorToolbarMaterialIcon;
           fallbackText?: string;
       };
+
+export interface EditorToolbarTextColorSwatch {
+    color: string;
+    label: string;
+}
 
 /** Visual overrides for one toolbar button. */
 export interface EditorToolbarButtonStyle {
@@ -240,12 +246,21 @@ export type EditorToolbarLeafItem = (
           isDisabled?: boolean;
           placement?: EditorToolbarItemPlacement;
       }
+    | {
+          type: 'textColor';
+          colors?: readonly EditorToolbarTextColorSwatch[];
+          defaultLabel?: string;
+          label: string;
+          icon: EditorToolbarIcon;
+          key?: string;
+          placement?: EditorToolbarItemPlacement;
+      }
 ) & {
     buttonStyle?: EditorToolbarButtonStyle;
 };
 
 /** What a group may contain. Groups do not nest. */
-export type EditorToolbarGroupChildItem = EditorToolbarLeafItem;
+export type EditorToolbarGroupChildItem = Exclude<EditorToolbarLeafItem, { type: 'textColor' }>;
 
 /**
  * Several buttons collapsed behind one : heading levels, say. The group
@@ -283,6 +298,8 @@ export type EditorToolbarItem =
           placement?: EditorToolbarItemPlacement;
       };
 
+export type ToolbarMenuLayout = 'list' | 'palette';
+
 export interface ToolbarButton {
     key: string;
     label: string;
@@ -293,6 +310,7 @@ export interface ToolbarButton {
     isDisabled?: boolean;
     groupKey?: string;
     placement: EditorToolbarItemPlacement;
+    swatchColor?: string | null;
 }
 
 export interface ToolbarGroupButton {
@@ -302,6 +320,7 @@ export interface ToolbarGroupButton {
     buttonStyle?: EditorToolbarButtonStyle;
     presentation: EditorToolbarGroupPresentation;
     disclosure: EditorToolbarGroupDisclosure;
+    menuLayout: ToolbarMenuLayout;
     placement: EditorToolbarItemPlacement;
     children: readonly ToolbarButton[];
     isActive: boolean;
@@ -363,6 +382,8 @@ export interface EditorToolbarProps {
     onSetParagraph?: () => void;
     /** Null restores alignment inherited from the theme. */
     onSetTextAlign?: (align: TextAlign | null) => void;
+    onSetTextColor?: (color: string | null) => void;
+    onRequestTextColor?: () => void;
     /** Generic node insertion handler used by configurable node buttons. */
     onInsertNodeType?: (nodeType: string) => void;
     /** Generic command handler used by configurable command buttons. */

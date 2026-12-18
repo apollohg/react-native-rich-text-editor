@@ -59,3 +59,50 @@ const leafDisclosure: EditorToolbarItem = {
     disclosure: 'down',
 };
 void leafDisclosure;
+
+import type { EditorToolbarTextColorSwatch, TextColorRequestContext } from '../index';
+
+const textColorSwatches: readonly EditorToolbarTextColorSwatch[] = [
+    { color: '#e53935', label: 'Red' },
+    { color: 'rgb(30, 136, 229)', label: 'Blue' },
+];
+
+const textColorItem: EditorToolbarItem = {
+    type: 'textColor',
+    label: 'Text colour',
+    icon: { type: 'default', id: 'textColor' },
+    colors: textColorSwatches,
+    defaultLabel: 'Default',
+    placement: 'end',
+    buttonStyle: textButtonStyle,
+};
+
+void textColorItem;
+
+const groupedTextColor: EditorToolbarItem = {
+    type: 'group',
+    key: 'formatting',
+    label: 'Formatting',
+    icon: { type: 'glyph', text: 'F' },
+    items: [
+        // @ts-expect-error a text colour item opens its own palette and cannot sit inside a group
+        { type: 'textColor', label: 'Text colour', icon: { type: 'default', id: 'textColor' } },
+    ],
+};
+
+void groupedTextColor;
+
+// @ts-expect-error every swatch needs an accessible label
+const unlabelledSwatch: EditorToolbarTextColorSwatch = { color: '#e53935' };
+void unlabelledSwatch;
+
+const onRequestTextColor: NonNullable<RichTextEditorProps['onRequestTextColor']> = (
+    context: TextColorRequestContext
+) => {
+    const current: string | undefined = context.color;
+    void current;
+    context.setColor('#e53935');
+    context.unsetColor();
+};
+
+void onRequestTextColor;

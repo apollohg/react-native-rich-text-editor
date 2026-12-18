@@ -13,6 +13,7 @@ import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -439,7 +440,45 @@ internal class EditorInputReportingTest : EditorInputConnectionTestFixture() {
         assertTrue(report.insertionMarkerBottom < 13f - 31f + layout.getLineTop(1))
     }
 
+    private fun firstTextNodeMarks(documentJson: String?): List<String> {
+        val textNode = JSONObject(requireNotNull(documentJson))
+            .getJSONArray("content").getJSONObject(0)
+            .getJSONArray("content").getJSONObject(0)
+        val marks = textNode.optJSONArray("marks") ?: return emptyList()
+        return List(marks.length()) { marks.getJSONObject(it).toString() }
+    }
+
+    @Test
+    fun `setting a text colour applies the textStyle mark and removing it clears it`() {
+        val harness = structuredDeleteHarness("<p>$MARKER_BODY</p>")
+        try {
+            val editor = harness.editText
+            editor.setSelection(0, MARKER_BODY.length)
+
+            editor.performToolbarSetTextColor(TEXT_COLOR)
+
+            val colouredMarks = firstTextNodeMarks(harness.adapter.documentJson())
+            assertEquals("marks after colouring: $colouredMarks", 1, colouredMarks.size)
+            val mark = JSONObject(colouredMarks.single())
+            assertEquals(TEXT_STYLE_MARK, mark.getString("type"))
+            assertEquals(TEXT_COLOR, mark.getJSONObject("attrs").getString("color"))
+            assertEquals(MARKER_BODY, editor.text.toString())
+
+            editor.setSelection(0, MARKER_BODY.length)
+            editor.performToolbarSetTextColor(null)
+
+            assertEquals(
+                emptyList<String>(),
+                firstTextNodeMarks(harness.adapter.documentJson())
+            )
+        } finally {
+            harness.adapter.destroy()
+        }
+    }
+
     private companion object {
+        const val TEXT_STYLE_MARK = "textStyle"
+        const val TEXT_COLOR = "#e53935ff"
         const val MARKER_PREFIX = "1. "
         const val MARKER_BODY = "Alpha😀"
         const val MARKER_TEXT = "$MARKER_PREFIX$MARKER_BODY"

@@ -80,11 +80,19 @@ extension EditorAccessoryToolbarView {
                 enabled: !item.isDisabled,
                 active: item.isActive
             )
+        case .textColor:
+            return (
+                enabled: state.allowedMarks.contains(EditorStyleSheet.textStyleMark),
+                active: item.textColor != nil && item.textColor == state.textColor
+            )
         case .group:
             let childStates = item.items.map { buttonState(for: $0, state: state) }
+            let hasActiveContent = item.menuLayout == .palette
+                ? state.textColor != nil
+                : childStates.contains { $0.active }
             return (
                 enabled: childStates.contains { $0.enabled },
-                active: childStates.contains { $0.active } ||
+                active: hasActiveContent ||
                     (
                         (item.presentation ?? .expand) == .expand &&
                             expandedGroupKey == item.key

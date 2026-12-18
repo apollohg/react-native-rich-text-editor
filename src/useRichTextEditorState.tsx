@@ -64,6 +64,7 @@ export function useRichTextEditorState(
         onToolbarAction,
         onRequestLink,
         onRequestImage,
+        onRequestTextColor,
         onPressInlineNode,
         imageLoadingPolicy,
         accessibilityLabel,
@@ -390,6 +391,10 @@ export function useRichTextEditorState(
 
     onRequestImageRef.current = onRequestImage;
 
+    const onRequestTextColorRef = useRef(onRequestTextColor);
+
+    onRequestTextColorRef.current = onRequestTextColor;
+
     const onPressInlineNodeRef = useRef(onPressInlineNode);
 
     onPressInlineNodeRef.current = onPressInlineNode;
@@ -495,6 +500,9 @@ export function useRichTextEditorState(
         canRequestLink: boolean;
         canRequestImage: boolean;
         canInsertImage: boolean;
+        canRequestTextColor: boolean;
+        isTextColorActive: boolean;
+        allowsTextColor: boolean;
         serialized: string;
     } | null>(null);
 
@@ -622,6 +630,7 @@ export function useRichTextEditorState(
         documentDescriptor,
         onRequestLinkRef,
         onRequestImageRef,
+        onRequestTextColorRef,
         onPressInlineNodeRef,
         ref,
         externalCompositionManager,
@@ -663,6 +672,7 @@ export function useRichTextEditorState(
         activeState,
         onRequestLink,
         onRequestImage,
+        onRequestTextColor,
         onPressInlineNode,
         toolbarItemsSerializationCacheRef,
         toolbarItems,

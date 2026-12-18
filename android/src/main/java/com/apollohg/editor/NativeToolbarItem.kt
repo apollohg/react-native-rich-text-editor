@@ -21,7 +21,9 @@ internal data class NativeToolbarItem(
     val items: List<NativeToolbarItem> = emptyList(),
     val buttonStyle: EditorToolbarButtonStyle? = null,
     val parentGroupKey: String? = null,
-    val align: String? = null
+    val align: String? = null,
+    val textColor: String? = null,
+    val menuLayout: ToolbarGroupMenuLayout = ToolbarGroupMenuLayout.LIST
 ) {
     companion object {
         val defaults = listOf(
@@ -127,7 +129,8 @@ internal data class NativeToolbarItem(
         private fun parseItem(
             rawItem: JSONObject,
             allowGroup: Boolean = true,
-            allowSeparator: Boolean = true
+            allowSeparator: Boolean = true,
+            allowSwatch: Boolean = false
         ): NativeToolbarItem? {
             val type = runCatching {
                 ToolbarItemKind.fromWireValue(rawItem.getString("type"))
@@ -257,6 +260,17 @@ internal data class NativeToolbarItem(
                     )
                 }
 
+                ToolbarItemKind.TEXT_COLOR -> {
+                    if (!allowSwatch || !rawItem.has(TEXT_COLOR_ATTRIBUTE)) return null
+                    val label = rawItem.toolbarNullableString("label") ?: return null
+                    NativeToolbarItem(
+                        type = type,
+                        key = key,
+                        label = label,
+                        textColor = rawItem.toolbarNullableString(TEXT_COLOR_ATTRIBUTE)
+                    )
+                }
+
                 ToolbarItemKind.GROUP -> {
                     if (!allowGroup) return null
                     val keyValue = rawItem.toolbarNullableString("key") ?: return null
@@ -270,9 +284,12 @@ internal data class NativeToolbarItem(
                     val children = mutableListOf<NativeToolbarItem>()
                     for (childIndex in 0 until rawChildren.length()) {
                         val rawChild = rawChildren.optJSONObject(childIndex) ?: continue
-                        parseItem(rawChild, allowGroup = false, allowSeparator = false)?.let {
-                            children += it
-                        }
+                        parseItem(
+                            rawChild,
+                            allowGroup = false,
+                            allowSeparator = false,
+                            allowSwatch = true
+                        )?.let { children += it }
                     }
                     if (children.isEmpty()) return null
                     NativeToolbarItem(
@@ -288,7 +305,10 @@ internal data class NativeToolbarItem(
                         iconSource = ToolbarGroupIconSource.entries.firstOrNull {
                             it.wireValue == rawItem.toolbarNullableString("iconSource")
                         } ?: ToolbarGroupIconSource.STATIC,
-                        items = children
+                        items = children,
+                        menuLayout = ToolbarGroupMenuLayout.entries.firstOrNull {
+                            it.wireValue == rawItem.toolbarNullableString("menuLayout")
+                        } ?: ToolbarGroupMenuLayout.LIST
                     )
                 }
             }

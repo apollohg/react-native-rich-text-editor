@@ -29,6 +29,8 @@ import { type useRichTextEditorState } from './useRichTextEditorState';
 import { type useRichTextEditorUpdates } from './useRichTextEditorUpdates';
 import { isRevisionMismatchError, parseCaretRectJson } from './RichTextEditorSerialization';
 import { type RichTextEditorRef, type RichTextEditorCaretRect } from './RichTextEditorTypes';
+import { activeTextColor, canonicalTextColor } from './TextColor';
+import { COLOR_ATTRIBUTE, TEXT_STYLE_MARK_NAME } from './schemaPresets';
 import { warnUndeclaredNodeTypes } from './schemaNodeTypeWarning';
 
 const MUTATION_REJECTED_MESSAGE = 'NativeRichTextEditor: mutation rejected while editable is false';
@@ -59,6 +61,7 @@ export function useRichTextEditorCommands(
         | 'onRequestLinkRef'
         | 'selectionRef'
         | 'onRequestImageRef'
+        | 'onRequestTextColorRef'
         | 'ref'
         | 'externalCompositionManager'
     > &
@@ -83,6 +86,7 @@ export function useRichTextEditorCommands(
         onRequestLinkRef,
         selectionRef,
         onRequestImageRef,
+        onRequestTextColorRef,
         ref,
         externalCompositionManager,
     } = context;
@@ -457,6 +461,19 @@ export function useRichTextEditorCommands(
         [ commandUnsetMark ]
     );
 
+    const commandSetTextColor = useCallback(
+        (color: string | null) => {
+            if (color == null) {
+                commandUnsetMark(TEXT_STYLE_MARK_NAME);
+
+                return;
+            }
+
+            commandSetMark(TEXT_STYLE_MARK_NAME, { [COLOR_ATTRIBUTE]: color });
+        },
+        [ commandSetMark, commandUnsetMark ]
+    );
+
     const commandToggleBlockquote = useCallback(
         () => applyEngineCommand({ type: 'toggleBlockquote' }),
         [ applyEngineCommand ]
@@ -568,6 +585,21 @@ export function useRichTextEditorCommands(
         commandUnsetLink,
         onRequestLinkRef,
         selectionRef ]);
+
+    const openTextColorRequest = useCallback(() => {
+        onRequestTextColorRef.current?.({
+            color: activeTextColor(activeStateRef.current) ?? undefined,
+            selection: selectionRef.current,
+            setColor: (color: string) => {
+                const canonical = canonicalTextColor(color);
+
+                if (canonical != null) {
+                    commandSetTextColor(canonical);
+                }
+            },
+            unsetColor: () => commandSetTextColor(null),
+        });
+    }, [ activeStateRef, commandSetTextColor, onRequestTextColorRef, selectionRef ]);
 
     const openImageRequest = useCallback(() => {
         onRequestImageRef.current?.({
@@ -692,6 +724,8 @@ export function useRichTextEditorCommands(
         editorHandleRef,
         openLinkRequest,
         openImageRequest,
+        openTextColorRequest,
+        commandSetTextColor,
         editableRef,
         runAtomAction,
         updateAtomAttrs,

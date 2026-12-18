@@ -1,6 +1,8 @@
 package com.apollohg.editor
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
@@ -10,7 +12,10 @@ import android.os.Looper
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.util.DisplayMetrics
+import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import androidx.appcompat.R as AppCompatR
@@ -1408,5 +1413,310 @@ class NativeToolbarTest {
 
         assertNotEquals(inactiveColor, boldButton.currentTextColor)
         assertNotEquals(Color.TRANSPARENT, toolbar.buttonBackgroundColorAtForTesting(0))
+    }
+
+    private fun textColorStateJson(color: String?, allowed: Boolean): String {
+        val attrs = color?.let { """{"$TEXT_STYLE_MARK":{"color":"$it"}}""" } ?: "{}"
+        val allowedMarks = if (allowed) """["$TEXT_STYLE_MARK"]""" else "[]"
+        return """{"markAttrs":$attrs,"allowedMarks":$allowedMarks}"""
+    }
+
+    private fun swatchPopup(toolbar: EditorKeyboardToolbarView): EditorToolbarSwatchPopup? =
+        ReflectionHelpers.getField(toolbar, "swatchPopup")
+
+    private fun withTextColorPalette(
+        color: String?,
+        allowed: Boolean = true,
+        block: (EditorKeyboardToolbarView, List<NativeToolbarItem>) -> Unit
+    ) {
+        org.robolectric.Robolectric.buildActivity(
+            android.app.Activity::class.java
+        ).setup().use { controller ->
+            controller.get().setTheme(AppCompatR.style.Theme_AppCompat_Light_NoActionBar)
+            val toolbar = EditorKeyboardToolbarView(controller.get())
+            toolbar.setItems(NativeToolbarItem.fromJson(TEXT_COLOR_PALETTE_JSON))
+            toolbar.applyState(
+                NativeToolbarState.fromState(
+                    org.json.JSONObject(textColorStateJson(color, allowed)),
+                    null
+                )
+            )
+            controller.get().setContentView(
+                FrameLayout(controller.get()).apply {
+                    addView(
+                        toolbar,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                            Gravity.BOTTOM
+                        )
+                    )
+                }
+            )
+            shadowOf(Looper.getMainLooper()).idle()
+            val pressed = mutableListOf<NativeToolbarItem>()
+            toolbar.onPressItem = { pressed.add(it) }
+            try {
+                block(toolbar, pressed)
+            } finally {
+                swatchPopup(toolbar)?.dismiss()
+            }
+        }
+    }
+
+    @Test
+    fun `text colour palette parses its swatches`() {
+        val group = NativeToolbarItem.fromJson(TEXT_COLOR_PALETTE_JSON).single()
+
+        assertEquals(ToolbarItemKind.GROUP, group.type)
+        assertEquals(ToolbarGroupMenuLayout.PALETTE, group.menuLayout)
+        assertEquals(ToolbarGroupDisclosure.NONE, group.disclosure)
+        assertEquals(
+            List(TEXT_COLOR_LABELS.size) { ToolbarItemKind.TEXT_COLOR },
+            group.items.map { it.type }
+        )
+        assertEquals(
+            listOf(TEXT_COLOR_RED, TEXT_COLOR_BLUE, null),
+            group.items.map { it.textColor }
+        )
+        assertEquals(TEXT_COLOR_LABELS, group.items.map { it.label })
+        assertTrue(
+            "a swatch is only valid inside its palette group",
+            NativeToolbarItem.fromJson(
+                """[{"type":"textColor","color":"$TEXT_COLOR_RED","label":"Red"}]"""
+            ).none { it.type == ToolbarItemKind.TEXT_COLOR }
+        )
+    }
+
+    @Test
+    fun `toolbar state reads the active text colour`() {
+        val cases = listOf(
+            textColorStateJson(TEXT_COLOR_RED, allowed = true) to TEXT_COLOR_RED,
+            """{"markAttrs":{"$TEXT_STYLE_MARK":{"color":null}}}""" to null,
+            "{}" to null
+        )
+        for ((activeState, expected) in cases) {
+            assertEquals(
+                activeState,
+                expected,
+                NativeToolbarState.fromState(org.json.JSONObject(activeState), null).textColor
+            )
+        }
+    }
+
+    @Test
+    fun `text colour palette opens swatches and marks only the match`() {
+        val cases = listOf(
+            Triple(TEXT_COLOR_BLUE, listOf(false, true, false), true),
+            Triple(TEXT_COLOR_OUTSIDE_PALETTE, listOf(false, false, false), true),
+            Triple(null, listOf(false, false, false), false)
+        )
+        for ((color, selectedSwatches, buttonSelected) in cases) {
+            withTextColorPalette(color) { toolbar, _ ->
+                val button = requireNotNull(toolbar.buttonAtForTesting(0))
+                assertEquals("button selected for colour $color", buttonSelected, button.isSelected)
+                assertTrue("button enabled for colour $color", button.isEnabled)
+
+                button.performClick()
+
+                assertEquals(
+                    "the palette must not open a list menu for colour $color",
+                    null,
+                    ReflectionHelpers.getField<PopupMenu?>(toolbar, "groupPopup")
+                )
+                val popup = requireNotNull(swatchPopup(toolbar)) { "no palette for colour $color" }
+                assertTrue(popup.isShowing)
+                val swatches = popup.swatchViewsForTesting()
+                assertEquals(TEXT_COLOR_LABELS, swatches.map { it.contentDescription.toString() })
+                assertEquals(
+                    "selected swatches for colour $color",
+                    selectedSwatches,
+                    swatches.map { it.isSelected }
+                )
+                assertTrue(swatches.all { it.isEnabled && it.isClickable })
+            }
+        }
+    }
+
+    @Test
+    fun `choosing a swatch dispatches that child and closes the palette`() {
+        withTextColorPalette(color = null) { toolbar, pressed ->
+            requireNotNull(toolbar.buttonAtForTesting(0)).performClick()
+            val popup = requireNotNull(swatchPopup(toolbar))
+
+            popup.swatchViewsForTesting().first().performClick()
+
+            assertEquals(listOf(ToolbarItemKind.TEXT_COLOR), pressed.map { it.type })
+            assertEquals(listOf<String?>(TEXT_COLOR_RED), pressed.map { it.textColor })
+            assertFalse("choosing a colour closes the palette", popup.isShowing)
+            assertEquals(null, swatchPopup(toolbar))
+
+            requireNotNull(toolbar.buttonAtForTesting(0)).performClick()
+            requireNotNull(swatchPopup(toolbar)).swatchViewsForTesting().last().performClick()
+
+            assertEquals(listOf(TEXT_COLOR_RED, null), pressed.map { it.textColor })
+        }
+    }
+
+    @Test
+    fun `palette opens above its button and inside the screen`() {
+        withTextColorPalette(color = null) { toolbar, _ ->
+            val button = requireNotNull(toolbar.buttonAtForTesting(0))
+            button.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val palette = requireNotNull(swatchPopup(toolbar))
+                .swatchViewsForTesting()
+                .first()
+                .rootView
+            val position = palette.layoutParams as WindowManager.LayoutParams
+            val buttonLocation = IntArray(2).also(button::getLocationInWindow)
+            val screenWidth = toolbar.rootView.width
+            val placement = "palette x=${position.x} y=${position.y} " +
+                "size=${palette.measuredWidth}x${palette.measuredHeight}, " +
+                "button top=${buttonLocation[1]}, screen width=$screenWidth"
+
+            assertTrue(
+                "the toolbar must sit below the top of the screen: $placement",
+                buttonLocation[1] > 0
+            )
+            assertTrue("the palette must have a size: $placement", palette.measuredHeight > 0)
+            assertTrue(
+                "the palette must end above its button: $placement",
+                position.y + palette.measuredHeight <= buttonLocation[1]
+            )
+            assertTrue("the palette must start on screen: $placement", position.y >= 0)
+            assertTrue(
+                "the palette must keep a margin from both screen edges: $placement",
+                position.x > 0 && position.x + palette.measuredWidth < screenWidth
+            )
+        }
+    }
+
+    private class RenderedPalette(val bitmap: Bitmap, val swatchCenters: List<Pair<Int, Int>>) {
+        fun pixel(x: Int, y: Int): String = "#%08x".format(bitmap.getPixel(x, y))
+    }
+
+    private fun renderPalette(toolbar: EditorKeyboardToolbarView): RenderedPalette {
+        requireNotNull(toolbar.buttonAtForTesting(0)).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        val swatches = requireNotNull(swatchPopup(toolbar)).swatchViewsForTesting()
+        val root = swatches.first().rootView
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
+        val origin = IntArray(2).also(root::getLocationOnScreen)
+        return RenderedPalette(
+            bitmap,
+            swatches.map { swatch ->
+                val location = IntArray(2).also(swatch::getLocationOnScreen)
+                Pair(
+                    location[0] - origin[0] + swatch.width / 2,
+                    location[1] - origin[1] + swatch.height / 2
+                )
+            }
+        )
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `selected ring and default swatch show on the palette whatever the toolbar theme`() {
+        withTextColorPalette(color = TEXT_COLOR_BLUE) { toolbar, _ ->
+            val density = toolbar.resources.displayMetrics.density
+            val surfaceX = (PALETTE_SURFACE_SAMPLE_X_DP * density).toInt()
+            val ringOffset = (SELECTED_RING_SAMPLE_RADIUS_DP * density).toInt()
+            val unthemed = renderPalette(toolbar)
+            val surface = unthemed.bitmap.getPixel(surfaceX, unthemed.bitmap.height / 2)
+            requireNotNull(swatchPopup(toolbar)).dismiss()
+
+            toolbar.applyTheme(
+                EditorToolbarTheme(
+                    buttonActiveColor = surface,
+                    separatorColor = Color.TRANSPARENT,
+                    borderColor = Color.TRANSPARENT
+                )
+            )
+            val palette = renderPalette(toolbar)
+            val surfacePixel = palette.pixel(surfaceX, palette.bitmap.height / 2)
+            val (selectedX, selectedY) = palette.swatchCenters[1]
+            val (unselectedX, unselectedY) = palette.swatchCenters[0]
+            val (defaultX, defaultY) = palette.swatchCenters[2]
+
+            assertEquals("#%08x".format(surface), surfacePixel)
+            assertNotEquals(
+                "the selected swatch must show a ring on the $surfacePixel palette",
+                surfacePixel,
+                palette.pixel(selectedX + ringOffset, selectedY)
+            )
+            assertEquals(
+                "an unselected swatch must show no ring",
+                surfacePixel,
+                palette.pixel(unselectedX + ringOffset, unselectedY)
+            )
+            assertNotEquals(
+                "the default swatch must be drawn on the $surfacePixel palette",
+                surfacePixel,
+                palette.pixel(defaultX, defaultY)
+            )
+        }
+    }
+
+    @Test
+    fun `pressing the palette button again closes the palette`() {
+        withTextColorPalette(color = null) { toolbar, pressed ->
+            val button = requireNotNull(toolbar.buttonAtForTesting(0))
+
+            button.performClick()
+            val popup = requireNotNull(swatchPopup(toolbar))
+            button.performClick()
+
+            assertFalse("the second press closes the palette", popup.isShowing)
+            assertEquals(null, swatchPopup(toolbar))
+            assertEquals(emptyList<NativeToolbarItem>(), pressed)
+        }
+    }
+
+    @Test
+    fun `palette closes when the toolbar is hidden with the keyboard`() {
+        withTextColorPalette(color = null) { toolbar, _ ->
+            requireNotNull(toolbar.buttonAtForTesting(0)).performClick()
+            val popup = requireNotNull(swatchPopup(toolbar))
+            assertTrue(popup.isShowing)
+
+            toolbar.visibility = View.INVISIBLE
+
+            assertFalse("a hidden toolbar must not leave its palette floating", popup.isShowing)
+            assertEquals(null, swatchPopup(toolbar))
+        }
+    }
+
+    @Test
+    fun `swatches are disabled when the mark is not allowed`() {
+        withTextColorPalette(color = null, allowed = false) { toolbar, _ ->
+            val button = requireNotNull(toolbar.buttonAtForTesting(0))
+            assertFalse("the palette button must be disabled", button.isEnabled)
+
+            button.performClick()
+
+            val swatches = requireNotNull(swatchPopup(toolbar)).swatchViewsForTesting()
+            assertEquals(TEXT_COLOR_LABELS.size, swatches.size)
+            assertTrue(swatches.none { it.isEnabled })
+        }
+    }
+
+    private companion object {
+        const val TEXT_STYLE_MARK = "textStyle"
+        const val TEXT_COLOR_RED = "#e53935ff"
+        const val TEXT_COLOR_BLUE = "#1e88e5ff"
+        const val TEXT_COLOR_OUTSIDE_PALETTE = "#00ff00ff"
+        const val PALETTE_SURFACE_SAMPLE_X_DP = 4
+        const val SELECTED_RING_SAMPLE_RADIUS_DP = 15
+        val TEXT_COLOR_LABELS = listOf("Red", "Blue", "Default")
+        const val TEXT_COLOR_PALETTE_JSON =
+            """[{"type":"group","key":"colour","label":"Text colour",""" +
+                """"icon":{"type":"default","id":"textColor"},""" +
+                """"presentation":"menu","disclosure":"none","menuLayout":"palette","items":[""" +
+                """{"type":"textColor","color":"$TEXT_COLOR_RED","label":"Red"},""" +
+                """{"type":"textColor","color":"$TEXT_COLOR_BLUE","label":"Blue"},""" +
+                """{"type":"textColor","color":null,"label":"Default"}]}]"""
     }
 }

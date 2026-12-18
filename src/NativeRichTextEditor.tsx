@@ -9,6 +9,7 @@ export {
     type RemoteSelectionDecoration,
     type LinkRequestContext,
     type ImageRequestContext,
+    type TextColorRequestContext,
     type RichTextEditorProps,
     type RichTextEditorRef,
     type RichTextEditorCaretRect,

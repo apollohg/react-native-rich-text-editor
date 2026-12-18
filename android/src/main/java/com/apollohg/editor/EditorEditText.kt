@@ -888,6 +888,8 @@ class EditorEditText @JvmOverloads constructor(
 
     fun performToolbarToggleMark(markName: String) = performToolbarToggleMarkImpl(markName)
 
+    fun performToolbarSetTextColor(color: String?) = performToolbarSetTextColorImpl(color)
+
     fun performToolbarToggleList(listType: String, isActive: Boolean) =
         performToolbarToggleListImpl(listType, isActive)
 

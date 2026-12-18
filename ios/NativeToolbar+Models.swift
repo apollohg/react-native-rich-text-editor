@@ -7,6 +7,7 @@ struct NativeToolbarState {
     let allowedMarks: Set<String>
     let insertableNodes: Set<String>
     let textAlign: String?
+    let textColor: String?
     let canUndo: Bool
     let canRedo: Bool
 
@@ -28,9 +29,11 @@ struct NativeToolbarState {
         insertableNodes: Set<String>,
         canUndo: Bool,
         canRedo: Bool,
-        textAlign: String? = nil
+        textAlign: String? = nil,
+        textColor: String? = nil
     ) {
         self.textAlign = textAlign
+        self.textColor = textColor
         self.marks = marks
         self.nodes = nodes
         self.commands = commands
@@ -61,7 +64,8 @@ struct NativeToolbarState {
             insertableNodes: Set((activeState["insertableNodes"] as? [String]) ?? []),
             canUndo: (historyState["canUndo"] as? Bool) ?? false,
             canRedo: (historyState["canRedo"] as? Bool) ?? false,
-            textAlign: activeState["textAlign"] as? String
+            textAlign: activeState["textAlign"] as? String,
+            textColor: ToolbarTextColor.activeColor(in: activeState)
         )
     }
 
@@ -104,6 +108,7 @@ enum ToolbarDefaultIconId: String {
     case strike
     case link
     case image
+    case textColor
     case h1
     case h2
     case h3
@@ -132,6 +137,7 @@ enum ToolbarItemKind: String {
     case command
     case node
     case action
+    case textColor
     case group
     case separator
 }
@@ -139,6 +145,21 @@ enum ToolbarItemKind: String {
 enum ToolbarGroupPresentation: String {
     case expand
     case menu
+}
+
+enum ToolbarGroupMenuLayout: String {
+    case list
+    case palette
+}
+
+enum ToolbarTextColor {
+    private static let markAttrsKey = "markAttrs"
+
+    static func activeColor(in activeState: [String: Any]) -> String? {
+        let markAttrs = activeState[markAttrsKey] as? [String: Any]
+        let textStyle = markAttrs?[EditorStyleSheet.textStyleMark] as? [String: Any]
+        return textStyle?[EditorStyleSheet.textColorAttribute] as? String
+    }
 }
 
 enum ToolbarGroupDisclosure: String {
@@ -177,6 +198,7 @@ struct NativeToolbarIcon {
         .strike: "strikethrough",
         .link: "link",
         .image: "photo",
+        .textColor: "paintpalette",
         .blockquote: "text.quote",
         .bulletList: "list.bullet",
         .orderedList: "list.number",
@@ -200,6 +222,7 @@ struct NativeToolbarIcon {
         .strike: "S",
         .link: "🔗",
         .image: "🖼",
+        .textColor: "A",
         .h1: "H1",
         .h2: "H2",
         .h3: "H3",
@@ -321,6 +344,8 @@ struct NativeToolbarItem {
     var items: [NativeToolbarItem] = []
     var buttonStyle: EditorToolbarButtonStyle?
     var parentGroupKey: String?
+    var textColor: String?
+    var menuLayout: ToolbarGroupMenuLayout = .list
 
     static let defaults: [NativeToolbarItem] = [
         NativeToolbarItem(type: .mark, label: "Bold", icon: .defaultIcon(.bold), mark: "bold"),
@@ -346,7 +371,8 @@ struct NativeToolbarItem {
     private static func parse(
         rawItem: [String: Any],
         allowGroup: Bool = true,
-        allowSeparator: Bool = true
+        allowSeparator: Bool = true,
+        allowSwatch: Bool = false
     ) -> NativeToolbarItem? {
         guard let rawType = rawItem["type"] as? String,
               let type = ToolbarItemKind(rawValue: rawType)
@@ -490,6 +516,20 @@ struct NativeToolbarItem {
                 placement: placement,
                 buttonStyle: buttonStyle
             )
+        case .textColor:
+            guard allowSwatch,
+                  let label = rawItem["label"] as? String,
+                  let rawColor = rawItem[EditorStyleSheet.textColorAttribute],
+                  rawColor is NSNull || rawColor is String
+            else {
+                return nil
+            }
+            return NativeToolbarItem(
+                type: .textColor,
+                key: key,
+                label: label,
+                textColor: rawColor as? String
+            )
         case .group:
             guard allowGroup,
                   let key,
@@ -503,7 +543,7 @@ struct NativeToolbarItem {
                 .flatMap(ToolbarGroupPresentation.init(rawValue:))
                 ?? .expand
             let children = rawChildren.compactMap {
-                parse(rawItem: $0, allowGroup: false, allowSeparator: false)
+                parse(rawItem: $0, allowGroup: false, allowSeparator: false, allowSwatch: true)
             }
             guard !children.isEmpty else { return nil }
             return NativeToolbarItem(
@@ -518,7 +558,9 @@ struct NativeToolbarItem {
                 iconSource: (rawItem["iconSource"] as? String)
                     .flatMap(ToolbarGroupIconSource.init(rawValue:)) ?? .static,
                 items: children,
-                buttonStyle: buttonStyle
+                buttonStyle: buttonStyle,
+                menuLayout: (rawItem["menuLayout"] as? String)
+                    .flatMap(ToolbarGroupMenuLayout.init(rawValue:)) ?? .list
             )
         }
     }
@@ -558,6 +600,8 @@ struct NativeToolbarItem {
             return "node:\(nodeType ?? ""):\(index)"
         case .action:
             return "action:\(key ?? ""):\(index)"
+        case .textColor:
+            return "textColor:\(textColor ?? "default"):\(index)"
         case .group:
             return "group:\(key ?? ""):\(index)"
         case .separator:

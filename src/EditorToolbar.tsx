@@ -14,6 +14,7 @@ export {
     type EditorToolbarIconRenderProps,
     type EditorToolbarIconRenderer,
     type EditorToolbarButtonStyle,
+    type EditorToolbarTextColorSwatch,
     type EditorToolbarLeafItem,
     type EditorToolbarGroupChildItem,
     type EditorToolbarGroupItem,

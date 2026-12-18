@@ -38,6 +38,7 @@ import {
     publicSelection,
     LINK_TOOLBAR_ACTION_KEY,
     IMAGE_TOOLBAR_ACTION_KEY,
+    TEXT_COLOR_TOOLBAR_ACTION_KEY,
 } from './RichTextEditorSerialization';
 
 export function useRichTextEditorEvents(
@@ -78,7 +79,10 @@ export function useRichTextEditorEvents(
             | 'applySelectionEventState'
             | 'updateAtomSelection'
         > &
-        Pick<ReturnType<typeof useRichTextEditorCommands>, 'openLinkRequest' | 'openImageRequest'>
+        Pick<
+            ReturnType<typeof useRichTextEditorCommands>,
+            'openLinkRequest' | 'openImageRequest' | 'openTextColorRequest'
+        >
 ) {
     const {
         editorId,
@@ -112,6 +116,7 @@ export function useRichTextEditorEvents(
         setAtomPositions,
         openLinkRequest,
         openImageRequest,
+        openTextColorRequest,
         onToolbarActionRef,
         onPressInlineNodeRef,
     } = context;
@@ -519,6 +524,12 @@ export function useRichTextEditorEvents(
                 return;
             }
 
+            if (key === TEXT_COLOR_TOOLBAR_ACTION_KEY) {
+                openTextColorRequest();
+
+                return;
+            }
+
             onToolbarActionRef.current?.(key);
         },
         [ applyTypedUpdateState,
@@ -533,6 +544,7 @@ export function useRichTextEditorEvents(
             onToolbarActionRef,
             openImageRequest,
             openLinkRequest,
+            openTextColorRequest,
             refreshAtomsFromUpdate ]
     );
 

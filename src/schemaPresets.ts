@@ -41,8 +41,8 @@ export const IMAGE_NODE_NAME = 'image';
 export const TASK_LIST_NODE_NAME = 'taskList';
 export const TASK_ITEM_NODE_NAME = 'taskItem';
 
-const TEXT_STYLE_MARK_NAME = 'textStyle';
-const COLOR_ATTRIBUTE = 'color';
+export const TEXT_STYLE_MARK_NAME = 'textStyle';
+export const COLOR_ATTRIBUTE = 'color';
 
 export const HEADING_LEVELS = [ 1,
     2,

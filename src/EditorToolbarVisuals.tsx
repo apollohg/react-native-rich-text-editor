@@ -8,6 +8,7 @@ import {
     type EditorToolbarImageIcon,
     type EditorToolbarIconRenderer,
     type ToolbarButton,
+    type ToolbarMenuLayout,
 } from './EditorToolbarTypes';
 import { type EditorToolbarTheme } from './EditorTheme';
 import { BUTTON_HIT } from './EditorToolbarRegistry';
@@ -32,6 +33,45 @@ export const BUTTON_HEIGHT_INSET = 4;
 export const MENU_MARGIN = 8;
 
 export const MENU_WIDTH = 192;
+
+export const MENU_ROW_HEIGHT = 40;
+
+export const MENU_VERTICAL_PADDING = 8;
+
+export const SWATCH_SIZE = 32;
+
+export const SWATCH_GAP = 12;
+
+export const PALETTE_PADDING = 12;
+
+const SWATCH_RING_WIDTH = 2;
+
+const SWATCH_RING_GAP = 2;
+
+const SWATCH_FILL_SIZE = SWATCH_SIZE - (SWATCH_RING_WIDTH + SWATCH_RING_GAP) * 2;
+
+const SWATCH_OUTLINE_COLOR = 'rgba(0, 0, 0, 0.16)';
+
+const SWATCH_DEFAULT_STROKE = 1.5;
+
+const SWATCH_DEFAULT_STROKE_ROTATION = '-45deg';
+
+const SWATCH_DISABLED_OPACITY = 0.4;
+
+const PALETTE_COLUMNS = Math.max(
+    1,
+    Math.floor((MENU_WIDTH - PALETTE_PADDING * 2 + SWATCH_GAP) / (SWATCH_SIZE + SWATCH_GAP))
+);
+
+export function resolveMenuHeight(layout: ToolbarMenuLayout, childCount: number): number {
+    if (layout === 'list') {
+        return childCount * MENU_ROW_HEIGHT + MENU_VERTICAL_PADDING * 2;
+    }
+
+    const rows = Math.ceil(childCount / PALETTE_COLUMNS);
+
+    return rows * SWATCH_SIZE + Math.max(0, rows - 1) * SWATCH_GAP + PALETTE_PADDING * 2;
+}
 
 export const KEYBOARD_FRAME_REMEASURE_DELAYS_MS = [ 50, 150, 300 ] as const;
 
@@ -68,6 +108,7 @@ export const DEFAULT_GLYPH_ICONS: Record<EditorToolbarDefaultIconId, string> = {
     strike: 'S',
     link: '🔗',
     image: '🖼',
+    textColor: 'A',
     blockquote: '❝',
     h1: 'H1',
     h2: 'H2',
@@ -97,6 +138,7 @@ export const DEFAULT_MATERIAL_DESIGN_ICONS: Partial<Record<EditorToolbarDefaultI
     strike: 'format-strikethrough-variant',
     link: 'link',
     image: 'image',
+    textColor: 'format-color-text',
     h1: 'format-header-1',
     h2: 'format-header-2',
     h3: 'format-header-3',
@@ -441,15 +483,53 @@ export const styles = StyleSheet.create({
         width: MENU_WIDTH,
         borderRadius: 14,
         borderWidth: StyleSheet.hairlineWidth,
-        paddingVertical: 8,
         shadowColor: MENU_SHADOW,
         shadowOpacity: 0.16,
         shadowRadius: 18,
         shadowOffset: { width: 0, height: 8 },
         elevation: 10,
     },
+    menuList: {
+        paddingVertical: MENU_VERTICAL_PADDING,
+    },
+    palette: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: SWATCH_GAP,
+        padding: PALETTE_PADDING,
+    },
+    swatch: {
+        width: SWATCH_SIZE,
+        height: SWATCH_SIZE,
+        borderRadius: SWATCH_SIZE / 2,
+        borderWidth: SWATCH_RING_WIDTH,
+        borderColor: 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    swatchDisabled: {
+        opacity: SWATCH_DISABLED_OPACITY,
+    },
+    swatchFill: {
+        width: SWATCH_FILL_SIZE,
+        height: SWATCH_FILL_SIZE,
+        borderRadius: SWATCH_FILL_SIZE / 2,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: SWATCH_OUTLINE_COLOR,
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+    },
+    swatchDefaultFill: {
+        borderWidth: SWATCH_DEFAULT_STROKE,
+    },
+    swatchDefaultStroke: {
+        width: SWATCH_FILL_SIZE,
+        height: SWATCH_DEFAULT_STROKE,
+        transform: [{ rotate: SWATCH_DEFAULT_STROKE_ROTATION }],
+    },
     menuItem: {
-        minHeight: 40,
+        minHeight: MENU_ROW_HEIGHT,
         paddingHorizontal: 12,
         flexDirection: 'row',
         alignItems: 'center',

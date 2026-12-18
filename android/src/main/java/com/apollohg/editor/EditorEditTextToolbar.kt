@@ -1,5 +1,7 @@
 package com.apollohg.editor
 
+import org.json.JSONObject
+
 internal fun EditorEditText.prepareForToolbarCommandWithExternalOwner(): Boolean =
     prepareForToolbarCommand(EditorEditText::canDispatchTableCellMutation)
 
@@ -19,6 +21,25 @@ internal fun EditorEditText.performToolbarToggleMarkImpl(markName: String) {
         currentScalarSelection()?.let { inputScalarSelection(it.first, it.second) } ?: return
     v2Driver?.let { driver ->
         driver.toggleMark(markName, selection.first, selection.second)?.let { applyUpdateJSON(it) }
+    }
+}
+
+internal fun EditorEditText.performToolbarSetTextColorImpl(color: String?) {
+    if (!prepareForToolbarCommandWithExternalOwner()) return
+    val selection =
+        currentScalarSelection()?.let { inputScalarSelection(it.first, it.second) } ?: return
+    v2Driver?.let { driver ->
+        val update = if (color == null) {
+            driver.unsetMark(TEXT_STYLE_MARK, selection.first, selection.second)
+        } else {
+            driver.setMark(
+                TEXT_STYLE_MARK,
+                JSONObject().put(TEXT_COLOR_ATTRIBUTE, color).toString(),
+                selection.first,
+                selection.second
+            )
+        }
+        update?.let { applyUpdateJSON(it) }
     }
 }
 

@@ -16,7 +16,8 @@ internal data class NativeToolbarState(
     val insertableNodes: Set<String>,
     val canUndo: Boolean,
     val canRedo: Boolean,
-    val textAlign: String? = null
+    val textAlign: String? = null,
+    val textColor: String? = null
 ) {
     companion object {
         val empty = NativeToolbarState(
@@ -55,7 +56,8 @@ internal data class NativeToolbarState(
                 insertableNodes = stringSet(activeState.optJSONArray("insertableNodes")),
                 canUndo = historyState.optBoolean("canUndo", false),
                 canRedo = historyState.optBoolean("canRedo", false),
-                textAlign = activeState.toolbarNullableString("textAlign")
+                textAlign = activeState.toolbarNullableString("textAlign"),
+                textColor = ToolbarTextColor.activeColor(activeState)
             )
         }
 
@@ -79,6 +81,15 @@ internal data class NativeToolbarState(
             return result
         }
     }
+}
+
+internal object ToolbarTextColor {
+    private const val MARK_ATTRS_KEY = "markAttrs"
+
+    fun activeColor(activeState: JSONObject): String? = activeState
+        .optJSONObject(MARK_ATTRS_KEY)
+        ?.optJSONObject(TEXT_STYLE_MARK)
+        ?.toolbarNullableString(TEXT_COLOR_ATTRIBUTE)
 }
 
 internal enum class ToolbarCommand(val wireValue: String) {
@@ -144,6 +155,7 @@ internal enum class ToolbarDefaultIconId(val wireValue: String) {
     STRIKE("strike"),
     LINK("link"),
     IMAGE("image"),
+    TEXT_COLOR("textColor"),
     H1("h1"),
     H2("h2"),
     H3("h3"),
@@ -178,6 +190,7 @@ internal enum class ToolbarItemKind(val wireValue: String) {
     COMMAND("command"),
     NODE("node"),
     ACTION("action"),
+    TEXT_COLOR("textColor"),
     GROUP("group"),
     SEPARATOR("separator");
 
@@ -197,6 +210,11 @@ internal enum class ToolbarGroupPresentation(val wireValue: String) {
             entries.firstOrNull { it.wireValue == value }
                 ?: throw IllegalArgumentException("Unknown ToolbarGroupPresentation: $value")
     }
+}
+
+internal enum class ToolbarGroupMenuLayout(val wireValue: String) {
+    LIST("list"),
+    PALETTE("palette")
 }
 
 internal enum class ToolbarGroupDisclosure(val wireValue: String) {

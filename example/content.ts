@@ -4,6 +4,7 @@ import {
     TASK_LIST_NODE_NAME,
     type DocumentJSON,
     type EditorToolbarItem,
+    type EditorToolbarTextColorSwatch,
     type MentionSuggestion,
     type TableNamingPreset,
 } from '@apollohg/react-native-rich-text-editor';
@@ -199,6 +200,14 @@ export const INSERT_COUNTER_ACTION_KEY = 'insertCounter';
  */
 export const TOGGLE_TASK_LIST_ACTION_KEY = 'toggleTaskList';
 
+const TEXT_COLOR_SWATCHES: readonly EditorToolbarTextColorSwatch[] = [
+    { color: '#e53935', label: 'Red' },
+    { color: '#fb8c00', label: 'Orange' },
+    { color: '#43a047', label: 'Green' },
+    { color: '#1e88e5', label: 'Blue' },
+    { color: '#8e24aa', label: 'Purple' },
+];
+
 export function buildToolbarItems({
     taskListActive,
     taskListAvailable,
@@ -291,6 +300,13 @@ export function buildToolbarItems({
             mark: 'strike',
             label: 'Strikethrough',
             icon: { type: 'default', id: 'strike' },
+        },
+        {
+            type: 'textColor',
+            label: 'Text colour',
+            icon: { type: 'default', id: 'textColor' },
+            colors: TEXT_COLOR_SWATCHES,
+            defaultLabel: 'Default',
         },
         { type: 'separator' },
         { type: 'link', label: 'Link', icon: { type: 'default', id: 'link' } },

@@ -8,6 +8,10 @@ import {
     type ToolbarGroupButton,
 } from './EditorToolbarTypes';
 import { resolveToolbarItemPlacement } from './EditorToolbarItems';
+import { resolveTextColorSwatches, textColorItemKey } from './TextColor';
+import { TEXT_STYLE_MARK_NAME } from './schemaPresets';
+
+const NO_TOOLBAR_ACTION = () => undefined;
 
 export function useEditorToolbarItems(
     context: Pick<
@@ -24,6 +28,9 @@ export function useEditorToolbarItems(
         | 'onRequestImage'
         | 'onSetTextAlign'
         | 'textAlign'
+        | 'onSetTextColor'
+        | 'onRequestTextColor'
+        | 'textColor'
         | 'onToggleHeading'
         | 'onSetParagraph'
         | 'onToggleBlockquote'
@@ -61,6 +68,8 @@ export function useEditorToolbarItems(
         onRequestLink,
         onRequestImage,
         onSetTextAlign,
+        onSetTextColor,
+        onRequestTextColor,
         onToggleHeading,
         onSetParagraph,
         onToggleBlockquote,
@@ -77,6 +86,7 @@ export function useEditorToolbarItems(
         allowedMarks,
         insertableNodes,
         textAlign,
+        textColor,
         nodes,
         commands,
         canIndentList,
@@ -164,6 +174,8 @@ export function useEditorToolbarItems(
                     // Falls through for unsupported commands.
                 case 'action':
                     return onToolbarAction ? () => onToolbarAction(item.key) : null;
+                case 'textColor':
+                    return onRequestTextColor ?? null;
             }
         },
         [
@@ -176,6 +188,7 @@ export function useEditorToolbarItems(
             onRunCommand,
             onRequestImage,
             onRequestLink,
+            onRequestTextColor,
             onToggleBlockquote,
             onToggleBold,
             onToggleBulletList,
@@ -197,6 +210,10 @@ export function useEditorToolbarItems(
         (item: EditorToolbarLeafItem, index: number, prefix = '') => {
             if (item.type === 'textAlign') {
                 return `${prefix}${item.key ?? `textAlign:${item.align ?? 'reset'}:${index}`}`;
+            }
+
+            if (item.type === 'textColor') {
+                return `${prefix}${textColorItemKey(item.key, index)}`;
             }
 
             return item.key != null
@@ -311,6 +328,10 @@ export function useEditorToolbarItems(
                     isActive = !!nodes[item.nodeType];
                     isDisabled = !insertableNodes.includes(item.nodeType);
                     break;
+                case 'textColor':
+                    isActive = textColor != null;
+                    isDisabled = !allowedMarks.includes(TEXT_STYLE_MARK_NAME);
+                    break;
             }
 
             return {
@@ -337,6 +358,7 @@ export function useEditorToolbarItems(
             isMarkActive,
             makeButtonKey,
             textAlign,
+            textColor,
             nodes,
             onRequestImage,
             onRequestLink,
@@ -409,6 +431,7 @@ export function useEditorToolbarItems(
                     label: item.label,
                     icon,
                     disclosure: item.disclosure ?? 'down',
+                    menuLayout: 'list',
                     buttonStyle: item.buttonStyle,
                     presentation,
                     placement,
@@ -434,6 +457,67 @@ export function useEditorToolbarItems(
                 continue;
             }
 
+            if (item.type === 'textColor' && !onRequestTextColor) {
+                if (!onSetTextColor) {
+                    continue;
+                }
+
+                const paletteKey = makeButtonKey(item, index);
+                const allowed = allowedMarks.includes(TEXT_STYLE_MARK_NAME);
+                const swatches = resolveTextColorSwatches(item.colors, item.defaultLabel);
+
+                if (swatches.length === 0) {
+                    targetEntries.push({
+                        type: 'button',
+                        button: {
+                            key: paletteKey,
+                            label: item.label,
+                            icon: item.icon,
+                            buttonStyle: item.buttonStyle,
+                            action: NO_TOOLBAR_ACTION,
+                            isActive: false,
+                            isDisabled: true,
+                            placement,
+                        },
+                    });
+
+                    continue;
+                }
+
+                const isMenuOpen = menuState?.groupKey === paletteKey;
+
+                const group: ToolbarGroupButton = {
+                    key: paletteKey,
+                    label: item.label,
+                    icon: item.icon,
+                    disclosure: 'none',
+                    menuLayout: 'palette',
+                    buttonStyle: item.buttonStyle,
+                    presentation: 'menu',
+                    placement,
+                    children: swatches.map((swatch, swatchIndex) => ({
+                        key: `${paletteKey}:swatch:${swatchIndex}`,
+                        label: swatch.label,
+                        icon: item.icon,
+                        action: () => onSetTextColor(swatch.color),
+                        isActive: swatch.color != null && swatch.color === textColor,
+                        isDisabled: !allowed,
+                        groupKey: paletteKey,
+                        placement,
+                        swatchColor: swatch.color,
+                    })),
+                    isActive: textColor != null || isMenuOpen,
+                    isDisabled: !allowed,
+                    isExpanded: false,
+                    isOpen: isMenuOpen,
+                };
+
+                nextGroups.set(group.key, group);
+                targetEntries.push({ type: 'group', group });
+
+                continue;
+            }
+
             const button = resolveButton(item, index, '', undefined, placement);
 
             if (button) {
@@ -447,7 +531,17 @@ export function useEditorToolbarItems(
             endItems: compactRenderedItems(endEntries),
             groupsByKey: nextGroups,
         };
-    }, [ expandedGroupKey, menuState?.groupKey, resolveButton, toolbarItems ]);
+    }, [
+        allowedMarks,
+        expandedGroupKey,
+        makeButtonKey,
+        menuState?.groupKey,
+        onRequestTextColor,
+        onSetTextColor,
+        resolveButton,
+        textColor,
+        toolbarItems,
+    ]);
 
     return { startItems, scrollItems, endItems, groupsByKey };
 }

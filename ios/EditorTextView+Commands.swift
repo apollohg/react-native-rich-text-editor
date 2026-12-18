@@ -29,6 +29,32 @@ extension EditorTextView {
         }
     }
 
+    func performToolbarSetTextColor(_ color: String?) {
+        guard prepareForToolbarCommand() else { return }
+        guard let selection = currentScalarSelection() else { return }
+        performInterceptedInput {
+            guard let color else {
+                applyUpdateJSON(EditorV2Shadow.unsetMarkAtSelectionScalar(
+                    id: editorId,
+                    scalarAnchor: selection.anchor,
+                    scalarHead: selection.head,
+                    markName: EditorStyleSheet.textStyleMark
+                ))
+                return
+            }
+            guard let attrsData = try? JSONSerialization.data(withJSONObject: [EditorStyleSheet.textColorAttribute: color]),
+                  let attrsJSON = String(data: attrsData, encoding: .utf8)
+            else { return }
+            applyUpdateJSON(EditorV2Shadow.setMarkAtSelectionScalar(
+                id: editorId,
+                scalarAnchor: selection.anchor,
+                scalarHead: selection.head,
+                markName: EditorStyleSheet.textStyleMark,
+                attrsJson: attrsJSON
+            ))
+        }
+    }
+
     func performToolbarToggleList(_ listType: String, isActive: Bool) {
         guard prepareForToolbarCommand() else { return }
         guard let selection = currentScalarSelection() else { return }

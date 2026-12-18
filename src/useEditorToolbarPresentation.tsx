@@ -6,6 +6,7 @@ import {
     GROUP_CONTENT_PADDING,
     MENU_MARGIN,
     MENU_WIDTH,
+    resolveMenuHeight,
     resolveToolbarButtonVisuals,
     resolveToolbarMetrics,
     styles,
@@ -74,7 +75,9 @@ export function useEditorToolbarPresentation(
 
     const menuGroup = menuState != null ? (groupsByKey.get(menuState.groupKey) ?? null) : null;
 
-    const menuHeight = menuGroup ? menuGroup.children.length * 40 + 16 : 0;
+    const menuHeight = menuGroup
+        ? resolveMenuHeight(menuGroup.menuLayout, menuGroup.children.length)
+        : 0;
 
     const {
         toolbarHeight: resolvedToolbarHeight,
@@ -109,6 +112,12 @@ export function useEditorToolbarPresentation(
     const resolveButtonVisuals = (
         button: Pick<ToolbarButton, 'buttonStyle' | 'isActive' | 'isDisabled'>
     ) => resolveToolbarButtonVisuals(button, theme, resolvedButtonHeight);
+
+    const swatchForegroundColor = resolveButtonVisuals({
+        buttonStyle: undefined,
+        isActive: false,
+        isDisabled: false,
+    }).color;
 
     const renderButton = (
         button: Pick<
@@ -401,6 +410,7 @@ export function useEditorToolbarPresentation(
                             onLayout={handleMenuLayout}
                             style={[
                                 styles.menuCard,
+                                menuGroup.menuLayout === 'palette' ? styles.palette : styles.menuList,
                                 {
                                     top: menuTop,
                                     left: menuLeft,
@@ -411,6 +421,54 @@ export function useEditorToolbarPresentation(
                         >
                             {menuGroup.children.map(button => {
                                 const visuals = resolveButtonVisuals(button);
+
+                                if (button.swatchColor !== undefined) {
+                                    return (
+                                        <Pressable
+                                            key={button.key}
+                                            testID={'editor-toolbar-swatch'}
+                                            onPressIn={handleToolbarPressIn}
+                                            onPressOut={handleToolbarPressOut}
+                                            onPress={() => handleButtonPress(button)}
+                                            disabled={button.isDisabled}
+                                            style={[
+                                                styles.swatch,
+                                                button.isActive && { borderColor: swatchForegroundColor },
+                                                button.isDisabled && styles.swatchDisabled,
+                                            ]}
+                                            accessibilityRole={'button'}
+                                            accessibilityLabel={button.label}
+                                            accessibilityState={{
+                                                selected: button.isActive,
+                                                disabled: button.isDisabled,
+                                            }}
+                                        >
+                                            {button.swatchColor === null ? (
+                                                <View
+                                                    style={[
+                                                        styles.swatchFill,
+                                                        styles.swatchDefaultFill,
+                                                        { borderColor: swatchForegroundColor },
+                                                    ]}
+                                                >
+                                                    <View
+                                                        style={[
+                                                            styles.swatchDefaultStroke,
+                                                            { backgroundColor: swatchForegroundColor },
+                                                        ]}
+                                                    />
+                                                </View>
+                                            ) : (
+                                                <View
+                                                    style={[
+                                                        styles.swatchFill,
+                                                        { backgroundColor: button.swatchColor },
+                                                    ]}
+                                                />
+                                            )}
+                                        </Pressable>
+                                    );
+                                }
 
                                 return (
                                     <Pressable

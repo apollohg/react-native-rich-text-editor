@@ -2,6 +2,7 @@ import { type ComponentRef, useCallback, useContext, useEffect, useMemo, useRef,
 import { View, useWindowDimensions } from 'react-native';
 import { DEFAULT_EDITOR_TOOLBAR_ITEMS } from './EditorToolbarItems';
 import { type EditorToolbarProps, type ToolbarMenuState } from './EditorToolbarTypes';
+import { activeTextColor } from './TextColor';
 import {
     EditorToolbarFrameOwnerContext,
     useEditorToolbarMentionState,
@@ -17,6 +18,8 @@ export function useEditorToolbarState({
     onToggleStrike,
     onToggleBulletList,
     onSetTextAlign,
+    onSetTextColor,
+    onRequestTextColor,
     onToggleHeading,
     onSetParagraph,
     onToggleBlockquote,
@@ -129,6 +132,8 @@ export function useEditorToolbarState({
         onRequestLink,
         onRequestImage,
         onSetTextAlign,
+        onSetTextColor,
+        onRequestTextColor,
         onToggleHeading,
         onSetParagraph,
         onToggleBlockquote,
@@ -145,6 +150,7 @@ export function useEditorToolbarState({
         allowedMarks,
         insertableNodes,
         textAlign: activeState.textAlign ?? null,
+        textColor: activeTextColor({ markAttrs: activeState.markAttrs ?? {} }),
         nodes,
         commands,
         canIndentList,

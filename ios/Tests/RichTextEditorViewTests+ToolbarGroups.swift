@@ -621,3 +621,175 @@ extension RichTextEditorViewTests {
         XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), "<p>Title</p><p>code</p><p>body</p>")
     }
 }
+
+private enum TextColorPaletteFixture {
+    static let red = "#e53935ff"
+    static let blue = "#1e88e5ff"
+    static let outsidePalette = "#00ff00ff"
+    static let markName = "textStyle"
+    static let labels = ["Red", "Blue", "Default"]
+    static let documentHTML = "<p>hello</p>"
+    static let swatchesJSON = """
+    [{"type":"textColor","color":"\(red)","label":"Red"},
+    {"type":"textColor","color":"\(blue)","label":"Blue"},
+    {"type":"textColor","color":null,"label":"Default"}]
+    """
+    static let itemsJSON = """
+    [{"type":"group","key":"colour","label":"Text colour","icon":{"type":"default","id":"textColor"},
+    "presentation":"menu","disclosure":"none","menuLayout":"palette","items":\(swatchesJSON)}]
+    """
+
+    static func stateJSON(color: String?, allowed: Bool = true) -> String {
+        let attrs = color.map { "{\"\(markName)\":{\"color\":\"\($0)\"}}" } ?? "{}"
+        let allowedMarks = allowed ? "[\"\(markName)\"]" : "[]"
+        return "{\"activeState\":{\"markAttrs\":\(attrs),\"allowedMarks\":\(allowedMarks)}}"
+    }
+}
+
+private struct TextColorPaletteCase {
+    let color: String?
+    let states: [UIMenuElement.State]
+    let buttonActive: Bool
+}
+
+extension RichTextEditorViewTests {
+    private func makeTextColorToolbar(color: String?, allowed: Bool = true) -> EditorAccessoryToolbarView {
+        let toolbar = EditorAccessoryToolbarView(frame: CGRect(x: 0, y: 0, width: 390, height: 56))
+        toolbar.setItemsJSONForTesting(TextColorPaletteFixture.itemsJSON)
+        toolbar.applyStateJSONForTesting(TextColorPaletteFixture.stateJSON(color: color, allowed: allowed))
+        return toolbar
+    }
+
+    private func textColorActions(_ toolbar: EditorAccessoryToolbarView) throws -> [UIAction] {
+        let menu = try XCTUnwrap(toolbar.makeGroupMenu(item: toolbar.items[0]))
+        return menu.children
+            .flatMap { ($0 as? UIMenu)?.children ?? [$0] }
+            .compactMap { $0 as? UIAction }
+    }
+
+    func testTextColorPaletteParsesItsSwatches() throws {
+        let items = NativeToolbarItem.from(json: TextColorPaletteFixture.itemsJSON)
+        let group = try XCTUnwrap(items.first)
+
+        XCTAssertEqual(group.type, .group)
+        XCTAssertEqual(group.menuLayout, .palette)
+        XCTAssertEqual(group.disclosure, .none)
+        XCTAssertEqual(group.items.map(\.type), [.textColor, .textColor, .textColor])
+        XCTAssertEqual(
+            group.items.map(\.textColor),
+            [TextColorPaletteFixture.red, TextColorPaletteFixture.blue, nil]
+        )
+        XCTAssertEqual(group.items.map(\.label), TextColorPaletteFixture.labels)
+        XCTAssertFalse(
+            NativeToolbarItem.from(json: """
+            [{"type":"textColor","color":"\(TextColorPaletteFixture.red)","label":"Red"}]
+            """).contains { $0.type == .textColor },
+            "a swatch is only valid inside its palette group"
+        )
+    }
+
+    func testToolbarStateReadsTheActiveTextColor() {
+        let coloured = NativeToolbarState(update: [
+            "activeState": ["markAttrs": [TextColorPaletteFixture.markName: ["color": TextColorPaletteFixture.red]]]
+        ])
+        let nullColour = NativeToolbarState(update: [
+            "activeState": ["markAttrs": [TextColorPaletteFixture.markName: ["color": NSNull()]]]
+        ])
+        let plain = NativeToolbarState(update: ["activeState": ["markAttrs": [String: Any]()]])
+
+        XCTAssertEqual(coloured.textColor, TextColorPaletteFixture.red)
+        XCTAssertNil(nullColour.textColor)
+        XCTAssertNil(plain.textColor)
+    }
+
+    func testTextColorPaletteMarksOnlyTheMatchingSwatch() throws {
+        let cases = [
+            TextColorPaletteCase(color: TextColorPaletteFixture.blue, states: [.off, .on, .off], buttonActive: true),
+            TextColorPaletteCase(
+                color: TextColorPaletteFixture.outsidePalette,
+                states: [.off, .off, .off],
+                buttonActive: true
+            ),
+            TextColorPaletteCase(color: nil, states: [.off, .off, .off], buttonActive: false)
+        ]
+        for testCase in cases {
+            let toolbar = makeTextColorToolbar(color: testCase.color)
+            let actions = try textColorActions(toolbar)
+            let label = "selection colour \(testCase.color ?? "none")"
+
+            XCTAssertEqual(actions.map(\.title), TextColorPaletteFixture.labels, label)
+            XCTAssertEqual(actions.map(\.state), testCase.states, label)
+            XCTAssertTrue(actions.allSatisfy { $0.image != nil }, "\(label): every swatch draws its colour")
+            XCTAssertTrue(actions.allSatisfy { !$0.attributes.contains(.disabled) }, label)
+            XCTAssertTrue(
+                actions.allSatisfy { !$0.attributes.contains(.keepsMenuPresented) },
+                "\(label): choosing a colour closes the palette"
+            )
+            XCTAssertEqual(
+                toolbar.buttonState(for: toolbar.items[0], state: toolbar.currentState).active,
+                testCase.buttonActive,
+                "\(label): button active state"
+            )
+        }
+    }
+
+    func testTextColorPaletteUsesAPaletteMenuWhereAvailable() throws {
+        let toolbar = makeTextColorToolbar(color: nil)
+        let menu = try XCTUnwrap(toolbar.makeGroupMenu(item: toolbar.items[0]))
+
+        if #available(iOS 17.0, *) {
+            let palette = try XCTUnwrap(menu.children.first as? UIMenu, "children: \(menu.children)")
+            XCTAssertEqual(menu.children.count, 1)
+            XCTAssertTrue(palette.options.contains(.displayAsPalette))
+            XCTAssertTrue(palette.options.contains(.displayInline))
+            XCTAssertEqual(palette.children.count, TextColorPaletteFixture.labels.count)
+        } else {
+            XCTAssertEqual(menu.children.compactMap { $0 as? UIAction }.count, TextColorPaletteFixture.labels.count)
+        }
+    }
+
+    func testTextColorSwatchesAreDisabledWhenTheMarkIsNotAllowed() throws {
+        let toolbar = makeTextColorToolbar(color: nil, allowed: false)
+        let actions = try textColorActions(toolbar)
+
+        XCTAssertEqual(actions.count, TextColorPaletteFixture.labels.count)
+        XCTAssertTrue(actions.allSatisfy { $0.attributes.contains(.disabled) })
+        XCTAssertFalse(toolbar.buttonState(for: toolbar.items[0], state: toolbar.currentState).enabled)
+    }
+
+    func testChoosingATextColorSwatchColoursTheSelection() throws {
+        let editorId = makeV2Editor()
+        defer { destroyV2Editor(id: editorId) }
+        _ = EditorV2Shadow.setHtml(id: editorId, html: TextColorPaletteFixture.documentHTML)
+        let view = NativeEditorExpoView()
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 160)
+        let window = hostNativeEditorExpoView(view)
+        defer {
+            view.removeFromSuperview()
+            window.isHidden = true
+        }
+        view.setEditorId(editorId)
+        let textView = view.richTextView.textView
+        XCTAssertTrue(textView.becomeFirstResponder())
+        let swatches = try XCTUnwrap(NativeToolbarItem.from(json: TextColorPaletteFixture.itemsJSON).first).items
+        let selectAll = { [self] in
+            setSelection(in: textView, utf16Range: NSRange(location: 0, length: textView.textStorage.length))
+            flushMainQueue()
+        }
+
+        selectAll()
+        view.handleToolbarItemPress(swatches[0])
+        flushMainQueue()
+
+        let colouredHTML = EditorV2Shadow.getHtml(id: editorId)
+        XCTAssertTrue(colouredHTML.contains("color"), "the red swatch must colour the text: \(colouredHTML)")
+        XCTAssertEqual(view.toolbarState.textColor, TextColorPaletteFixture.red, "html: \(colouredHTML)")
+
+        selectAll()
+        view.handleToolbarItemPress(swatches[2])
+        flushMainQueue()
+
+        XCTAssertEqual(EditorV2Shadow.getHtml(id: editorId), TextColorPaletteFixture.documentHTML)
+        XCTAssertNil(view.toolbarState.textColor)
+    }
+}

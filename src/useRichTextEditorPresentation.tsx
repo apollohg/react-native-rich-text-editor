@@ -17,6 +17,8 @@ import {
 import { ATOM_CONTENT_NATIVE_ID_PREFIX, ATOM_NATIVE_ID_PREFIX } from './atomConstants';
 import { AtomHost, atomIsVisible } from './AtomHost';
 import { IMAGE_NODE_NAME } from './schemas';
+import { activeTextColor } from './TextColor';
+import { TEXT_STYLE_MARK_NAME } from './schemaPresets';
 import {
     EditorToolbar,
     EditorToolbarFrameOwnerProvider,
@@ -73,6 +75,7 @@ export function useRichTextEditorPresentation(
         | 'activeState'
         | 'onRequestLink'
         | 'onRequestImage'
+        | 'onRequestTextColor'
         | 'onPressInlineNode'
         | 'toolbarItemsSerializationCacheRef'
         | 'toolbarItems'
@@ -127,6 +130,8 @@ export function useRichTextEditorPresentation(
             | 'commandOutdentListItem'
             | 'openLinkRequest'
             | 'openImageRequest'
+            | 'openTextColorRequest'
+            | 'commandSetTextColor'
             | 'editorHandleRef'
         > &
         Pick<
@@ -169,6 +174,7 @@ export function useRichTextEditorPresentation(
         activeState,
         onRequestLink,
         onRequestImage,
+        onRequestTextColor,
         onPressInlineNode,
         toolbarItemsSerializationCacheRef,
         toolbarItems,
@@ -224,6 +230,8 @@ export function useRichTextEditorPresentation(
         commandOutdentListItem,
         openLinkRequest,
         openImageRequest,
+        openTextColorRequest,
+        commandSetTextColor,
         onToolbarAction,
     } = context;
 
@@ -580,6 +588,12 @@ export function useRichTextEditorPresentation(
 
     const canRequestImage = typeof onRequestImage === 'function';
 
+    const canRequestTextColor = typeof onRequestTextColor === 'function';
+
+    const isTextColorActive = activeTextColor(activeState) != null;
+
+    const allowsTextColor = activeState.allowedMarks.includes(TEXT_STYLE_MARK_NAME);
+
     const cachedToolbarItems = toolbarItemsSerializationCacheRef.current;
 
     let toolbarItemsJson: string;
@@ -592,7 +606,10 @@ export function useRichTextEditorPresentation(
         cachedToolbarItems.allowsLink === allowsLink &&
         cachedToolbarItems.canRequestLink === canRequestLink &&
         cachedToolbarItems.canRequestImage === canRequestImage &&
-        cachedToolbarItems.canInsertImage === canInsertImage
+        cachedToolbarItems.canInsertImage === canInsertImage &&
+        cachedToolbarItems.canRequestTextColor === canRequestTextColor &&
+        cachedToolbarItems.isTextColorActive === isTextColorActive &&
+        cachedToolbarItems.allowsTextColor === allowsTextColor
     ) {
         toolbarItemsJson = cachedToolbarItems.serialized;
     } else {
@@ -601,7 +618,8 @@ export function useRichTextEditorPresentation(
             activeState,
             editable,
             onRequestLink,
-            onRequestImage
+            onRequestImage,
+            onRequestTextColor
         );
 
         toolbarItemsJson = stringifyCachedJson(mappedItems);
@@ -614,6 +632,9 @@ export function useRichTextEditorPresentation(
             canRequestLink,
             canRequestImage,
             canInsertImage,
+            canRequestTextColor,
+            isTextColorActive,
+            allowsTextColor,
             serialized: toolbarItemsJson,
         };
     }
@@ -732,6 +753,10 @@ export function useRichTextEditorPresentation(
                                 commandToggleList(listType)
                             }
                             onSetTextAlign={commandSetTextAlign}
+                            onSetTextColor={commandSetTextColor}
+                            onRequestTextColor={
+                                onRequestTextColor ? openTextColorRequest : undefined
+                            }
                             onToggleHeading={commandToggleHeading}
                             onSetParagraph={commandSetParagraph}
                             onToggleBlockquote={commandToggleBlockquote}

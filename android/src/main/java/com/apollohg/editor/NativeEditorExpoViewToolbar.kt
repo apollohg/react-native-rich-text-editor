@@ -219,6 +219,7 @@ internal fun NativeEditorExpoView.handleToolbarItemPress(
     var preflightUpdate: PreflightUpdateEvent? = null
     val needsEditorPreflight = when (item.type) {
         ToolbarItemKind.MARK,
+        ToolbarItemKind.TEXT_COLOR,
         ToolbarItemKind.HEADING,
         ToolbarItemKind.PARAGRAPH,
         ToolbarItemKind.TEXT_ALIGN,
@@ -272,6 +273,8 @@ internal fun NativeEditorExpoView.handleToolbarItemPress(
     val input = richTextView.activeTextInput
     when (item.type) {
         ToolbarItemKind.MARK -> item.mark?.let { input.performToolbarToggleMark(it) }
+
+        ToolbarItemKind.TEXT_COLOR -> input.performToolbarSetTextColor(item.textColor)
 
         ToolbarItemKind.HEADING -> item.headingLevel?.let { input.performToolbarToggleHeading(it) }
 

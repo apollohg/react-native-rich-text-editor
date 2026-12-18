@@ -65,6 +65,7 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
     private var expandedGroupKey: String? = null
     private var rebuildGeneration: Int = 0
     private var groupPopup: PopupMenu? = null
+    private var swatchPopup: EditorToolbarSwatchPopup? = null
     private val bindings = mutableListOf<ButtonBinding>()
     private val separators = mutableListOf<View>()
     private val mentionChips = mutableListOf<MentionSuggestionChipView>()
@@ -243,8 +244,7 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
     private fun rebuildContent(preserveScrollPosition: Boolean = true) {
         val targetScrollX = if (preserveScrollPosition) centerScrollView.scrollX else 0
         val generation = ++rebuildGeneration
-        groupPopup?.dismiss()
-        groupPopup = null
+        dismissGroupPopups()
         bindings.clear()
         buttonBackgroundColors.clear()
         buttonCornerRadii.clear()
@@ -471,12 +471,57 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
                 rebuildContent()
             }
 
-            ToolbarGroupPresentation.MENU -> showGroupMenu(anchor, item)
+            ToolbarGroupPresentation.MENU -> when (item.menuLayout) {
+                ToolbarGroupMenuLayout.PALETTE -> toggleSwatchPalette(anchor, item)
+                ToolbarGroupMenuLayout.LIST -> showGroupMenu(anchor, item)
+            }
+        }
+    }
+
+    private fun dismissGroupPopups() {
+        groupPopup?.dismiss()
+        groupPopup = null
+        swatchPopup?.dismiss()
+        swatchPopup = null
+    }
+
+    private fun toggleSwatchPalette(anchor: View, item: NativeToolbarItem) {
+        val wasShowing = swatchPopup?.isShowingFor(anchor) == true
+        dismissGroupPopups()
+        if (wasShowing) return
+        val popup = EditorToolbarSwatchPopup(
+            currentThemedContext(),
+            backgroundColor = resolveColorAttr(
+                MaterialR.attr.colorSurfaceContainer,
+                MaterialR.attr.colorSurface,
+                android.R.attr.colorBackground
+            ),
+            foregroundColor = resolveColorAttr(
+                MaterialR.attr.colorOnSurface,
+                android.R.attr.textColorPrimary
+            )
+        )
+        swatchPopup = popup
+        popup.setOnDismissListener {
+            if (swatchPopup === popup) swatchPopup = null
+        }
+        val swatches = item.items.map { child ->
+            val (enabled, active) = buttonState(child, state)
+            EditorToolbarSwatchPopup.Swatch(
+                color = parseColor(child.textColor),
+                label = child.label.orEmpty(),
+                selected = active,
+                enabled = enabled
+            )
+        }
+        popup.show(anchor, swatches) { index ->
+            popup.dismiss()
+            onPressItem?.invoke(item.items[index])
         }
     }
 
     private fun showGroupMenu(anchor: View, item: NativeToolbarItem) {
-        groupPopup?.dismiss()
+        dismissGroupPopups()
         val popupMenu = PopupMenu(currentThemedContext(), anchor)
         groupPopup = popupMenu
         val requests = mutableListOf<ToolbarImageRequest>()
@@ -588,9 +633,13 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
         ?: defaultSize
 
     override fun onDetachedFromWindow() {
-        groupPopup?.dismiss()
-        groupPopup = null
+        dismissGroupPopups()
         super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != View.VISIBLE) dismissGroupPopups()
     }
 
     private fun updateChrome() {
@@ -829,9 +878,14 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
 
             ToolbarItemKind.ACTION -> Pair(!item.isDisabled, item.isActive)
 
+            ToolbarItemKind.TEXT_COLOR -> Pair(
+                state.allowedMarks.contains(TEXT_STYLE_MARK),
+                item.textColor != null && item.textColor == state.textColor
+            )
+
             ToolbarItemKind.GROUP -> Pair(
                 item.items.any { child -> buttonState(child, state).first },
-                item.items.any { child -> buttonState(child, state).second } ||
+                groupHasActiveContent(item, state) ||
                     (
                         (item.presentation ?: ToolbarGroupPresentation.EXPAND) ==
                             ToolbarGroupPresentation.EXPAND &&
@@ -842,6 +896,15 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
             ToolbarItemKind.SEPARATOR -> Pair(false, false)
         }
     }
+
+    private fun groupHasActiveContent(item: NativeToolbarItem, state: NativeToolbarState): Boolean =
+        when (item.menuLayout) {
+            ToolbarGroupMenuLayout.PALETTE -> state.textColor != null
+
+            ToolbarGroupMenuLayout.LIST -> item.items.any { child ->
+                buttonState(child, state).second
+            }
+        }
 
     private fun dp(value: Int): Int = (value * density).toInt()
 
