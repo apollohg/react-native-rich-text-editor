@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.4.1] - 2026-12-20
+
+### Added
+
+- Added a `textColor` toolbar item with a swatch palette and an `onRequestTextColor` callback for custom pickers. Use `setTextColor(color)` on the editor ref or pass `null` to clear the colour while preserving other `textStyle` attributes (#65).
+- Paragraphs and headings now support `setTextAlign('justify')`. The default toolbar includes Justify, and the editor preserves the alignment in HTML and JSON. Android renders justified text on API 26 and later (#66).
+- Custom toolbar actions can use `activeWhen` to follow a mark attribute at the selection, such as the current text colour (#71).
+- Rust hosts can render native frames through `ffi_v2::native_frame`.
+
+### Fixed
+
+- On iOS, Select All keeps the entire selection highlighted as you scroll through a long document (#64).
+- On iOS, `autoFocus` now waits for the initial selection, so a note opened with `selection: 'end'` starts with the caret at the end (#67).
+- On Android, `autoFocus` now opens the keyboard when an editor appears in a modal.
+- Android preserves the selection when the keyboard finishes composing text.
+- Android editors now reserve space for the keyboard toolbar so the last line and table controls stay visible. Remove any extra spacer used to work around the overlap (#70).
+- Destroying a document handle during parent cleanup no longer causes `ENGINE_DESTROYED` errors when the editor unmounts (#69).
+- The inline toolbar now fills the editor width.
+- Heading levels H1 through H6 now have distinct default icons (#68).
+- Toolbar group menus now indicate the active item and update as the selection changes (#71, #73).
+- List markers and task checkboxes now follow each item's reading direction in the editor and viewer. On iOS, unaligned right-to-left viewer text also starts on the right.
+- Fixed the Rust editor core build on Windows by disabling assembly in `sha2`.
+
 ## [2.4.0] - 2026-12-08
 
 ### Added
@@ -891,6 +914,7 @@ This is a hard cutover to shared native document, collaboration, and viewer boun
 - Controlled and uncontrolled content modes (HTML and JSON).
 - Undo/redo history.
 
+[2.4.1]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.4.0...2.4.1
 [2.4.0]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.3.1...2.4.0
 [2.3.1]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.3.0...2.3.1
 [2.3.0]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.2.5...2.3.0
