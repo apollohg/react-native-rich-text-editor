@@ -748,6 +748,54 @@ extension PreparedProseLayoutTests {
         }
     }
 
+    func testParagraphsWithoutPhysicalAlignmentStartAtTheirReadingSide() throws {
+        let width: CGFloat = 300
+        let rightToLeft = "שלום"
+        let wrapping = Array(repeating: rightToLeft, count: 19).joined(separator: " ")
+        struct ReadingSideCase {
+            let text: String
+            var saved: String?
+            var theme: String?
+            let startsAtRight: Bool
+        }
+        for fixture in [
+            ReadingSideCase(text: "seven", startsAtRight: false),
+            ReadingSideCase(text: rightToLeft, startsAtRight: true),
+            ReadingSideCase(text: wrapping, startsAtRight: true),
+            ReadingSideCase(text: "12 \(rightToLeft)", startsAtRight: true),
+            ReadingSideCase(text: "seven \(rightToLeft)", startsAtRight: false),
+            ReadingSideCase(text: rightToLeft, theme: "auto", startsAtRight: true),
+            ReadingSideCase(text: rightToLeft, theme: "left", startsAtRight: false),
+            ReadingSideCase(text: rightToLeft, saved: "left", startsAtRight: false),
+            ReadingSideCase(text: "\(rightToLeft)\u{2028}", startsAtRight: true),
+            ReadingSideCase(text: "", startsAtRight: false)
+        ] {
+            let (text, saved) = (fixture.text, fixture.saved)
+            let (theme, startsAtRight) = (fixture.theme, fixture.startsAtRight)
+            let context = "text=\(text.prefix(12)) saved=\(saved ?? "none") theme=\(theme ?? "none")"
+            let registry = PreparedProseLayoutRegistry(compile: { request in
+                let block = ViewerBlock(nodeType: "paragraph", depth: 0, inBlockquote: false, listContext: nil,
+                    listItemBoundary: nil, inlines: text.isEmpty ? [] : [.text(text: text, marks: [])], textAlign: saved)
+                return ViewerDocument(semanticKey: request.compiledCacheKey, blocks: [block], isEmpty: false,
+                    retainedBytes: 0, trailingEmptyTextBlockCount: 0)
+            })
+            let themeJSON = theme.map { #"{"version":1,"styles":{"paragraph":{"textAlign":"\#($0)"}}}"# } ?? "{}"
+            let layout = registry.measure(request: ProseViewerRequest(source: .json(context),
+                configuration: ProseViewerConfiguration(configJSON: "{}", themeJSON: themeJSON, collapsesWhenEmpty: false)),
+                widthPoints: width, scale: 2)
+            XCTAssertNil(layout.error, context)
+            let lines = try XCTUnwrap(layout.blocks.first).fragments.filter { $0.kind == .text }
+            XCTAssertFalse(lines.isEmpty, context)
+            for (index, line) in lines.enumerated() {
+                XCTAssertEqual(
+                    startsAtRight ? line.bounds.maxX : line.bounds.minX, startsAtRight ? width : 0,
+                    accuracy: 0.5, "\(context) line \(index) of \(lines.count)"
+                )
+                XCTAssertEqual(line.origin.x, line.bounds.minX, context)
+            }
+        }
+    }
+
     func testDocumentAlignmentOverridesViewerThemeAndSeparatesCachedLayouts() throws {
         let theme = """
         {"version":1,"styles":{"paragraph":{"textAlign":"center","paddingLeft":9,"paddingRight":11}}}

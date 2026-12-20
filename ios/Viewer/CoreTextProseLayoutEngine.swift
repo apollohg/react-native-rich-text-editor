@@ -1464,10 +1464,10 @@ final class CoreTextProseLayoutEngine {
         let alignment = (paint.textValues["textAlign"] as? String).flatMap(EditorTextAlignment.init(rawValue:))
         let isJustified = alignment == .justify
         let leadingSlackShare: CGFloat = switch alignment {
-        case .left, nil: 0
+        case .left: 0
         case .center: 0.5
         case .right: 1
-        case .justify: Self.startsRightToLeft(attributed.string) ? 1 : 0
+        case .justify, nil: Self.startsRightToLeft(attributed.string) ? 1 : 0
         }
         func alignmentOffset(lineWidth: CGFloat) -> CGFloat {
             max(0, availableWidth - lineWidth) * leadingSlackShare
