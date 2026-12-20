@@ -188,7 +188,8 @@ internal fun NativeEditorExpoView.resolveToolbarViewportInsetPx(
     }
 
     if (heightBehavior == EditorHeightBehavior.FIXED) {
-        includeScrollViewport(richTextView.editorScrollView)
+        // The viewport itself already excludes the previous inset.
+        includeScrollViewport(richTextView)
     } else {
         var ancestor = parent
         while (ancestor is View) {

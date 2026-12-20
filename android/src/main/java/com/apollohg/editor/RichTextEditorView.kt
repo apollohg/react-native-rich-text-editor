@@ -43,28 +43,6 @@ class RichTextEditorView @JvmOverloads constructor(
     private val caretOverlayView: EditorCaretOverlayView
 
     private inner class EditorScrollView(context: Context) : ScrollView(context) {
-        override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
-            val delta = super.computeScrollDeltaToGetChildRectOnScreen(rect)
-            val child = getChildAt(0) ?: return delta
-            val screenBottom = scrollY + height
-            if (viewportBottomInsetPx <= 0 || rect.bottom <= child.bottom ||
-                rect.bottom <= screenBottom || rect.top <= scrollY
-            ) {
-                return delta
-            }
-
-            // ScrollView's reveal clamp omits the padding reserved for the keyboard.
-            val requested = if (rect.height() >
-                height
-            ) {
-                rect.top - scrollY
-            } else {
-                rect.bottom - screenBottom
-            }
-            val available = (child.bottom + paddingBottom - screenBottom).coerceAtLeast(0)
-            return maxOf(delta, minOf(requested, available))
-        }
-
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
         private var atomDown = false
         private var downX = 0f
@@ -461,7 +439,6 @@ class RichTextEditorView @JvmOverloads constructor(
     val appliedFontScale: Float
         get() = editorEditText.theme?.fontScale ?: EditorTheme.UNSCALED_FONT_SCALE
     private var viewportBottomInsetPx: Int = 0
-    private var autoGrowBottomInsetPx = 0
     private var lastAtomViewportHeight = -1
     internal var onAtomLayoutChange: ((Float, List<AtomLayoutPosition>) -> Unit)? = null
     private var atomRenderConfiguration: AtomRenderConfiguration? = null
@@ -1024,8 +1001,10 @@ class RichTextEditorView @JvmOverloads constructor(
     fun setViewportBottomInsetPx(bottomInsetPx: Int) {
         val clampedInset = bottomInsetPx.coerceAtLeast(0)
         if (viewportBottomInsetPx == clampedInset) return
+        // Reserve space outside the viewport so overlays and scrolling share its visible bounds.
+        val bottom = paddingBottom - viewportBottomInsetPx + clampedInset
         viewportBottomInsetPx = clampedInset
-        updateScrollContainerInsets()
+        setPadding(paddingLeft, paddingTop, paddingRight, bottom)
         editorEditText.setViewportBottomInsetPx(clampedInset)
         tableSurface?.activeInput?.setViewportBottomInsetPx(clampedInset)
         refreshOverlays()
@@ -1260,15 +1239,7 @@ class RichTextEditorView @JvmOverloads constructor(
     }
 
     private fun updateScrollContainerInsets() {
-        // An outer scroller can only reveal space included in the auto-grow measurement.
-        val autoGrow = heightBehavior == EditorHeightBehavior.AUTO_GROW
-        val inset = if (autoGrow) viewportBottomInsetPx else 0
-        if (inset != autoGrowBottomInsetPx) {
-            val bottom = paddingBottom - autoGrowBottomInsetPx + inset
-            autoGrowBottomInsetPx = inset
-            setPadding(paddingLeft, paddingTop, paddingRight, bottom)
-        }
-        if (autoGrow) {
+        if (heightBehavior == EditorHeightBehavior.AUTO_GROW) {
             editorScrollView.setPadding(0, 0, 0, 0)
             return
         }
@@ -1277,7 +1248,7 @@ class RichTextEditorView @JvmOverloads constructor(
         val contentInsets = theme?.takeIf { it.styleSheet == null }?.contentInsets
         val topInset = ((contentInsets?.top ?: 0f) * density).toInt()
         val bottomInset = ((contentInsets?.bottom ?: 0f) * density).toInt()
-        editorScrollView.setPadding(0, topInset, 0, bottomInset + viewportBottomInsetPx)
+        editorScrollView.setPadding(0, topInset, 0, bottomInset)
     }
 
     private fun createContainerLayoutParams(): LayoutParams =

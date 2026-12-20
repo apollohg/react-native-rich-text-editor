@@ -91,6 +91,11 @@ internal fun NativeEditorExpoView.tableSelectionObstructions(): TableSelectionOb
     val keyboardHeight = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
     val width = window.width.toFloat()
     val height = window.height.toFloat()
+    val keyboardTop = height - keyboardHeight
+    val obstructionTop = richTextView.editorEditText.viewportBottomOcclusionTopOnScreenPx?.let {
+        val windowOrigin = IntArray(2).also(window::getLocationOnScreen)
+        minOf(keyboardTop, (it - windowOrigin[1]).toFloat())
+    } ?: keyboardTop
     return TableSelectionObstructions(
         safeArea = RectF(
             unsafe.left / density,
@@ -98,8 +103,8 @@ internal fun NativeEditorExpoView.tableSelectionObstructions(): TableSelectionOb
             (width - unsafe.right) / density,
             (height - unsafe.bottom) / density
         ),
-        keyboard = if (keyboardHeight > 0) {
-            RectF(0f, (height - keyboardHeight) / density, width / density, height / density)
+        keyboard = if (obstructionTop < height) {
+            RectF(0f, obstructionTop / density, width / density, height / density)
         } else {
             null
         }

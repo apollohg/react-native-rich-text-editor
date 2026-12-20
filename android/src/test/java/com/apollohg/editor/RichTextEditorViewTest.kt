@@ -297,13 +297,11 @@ internal class RichTextEditorViewTest : RichTextEditorViewTestFixture() {
             )
         )
 
-        richTextEditorView.setViewportBottomInsetPx(96)
+        richTextEditorView.setViewportBottomInsetPx(PUBLIC_VIEWPORT_BOTTOM_INSET_PX)
 
         val density = context.resources.displayMetrics.density
-        assertEquals(
-            (12f * density).toInt() + 96,
-            richTextEditorView.editorScrollView.paddingBottom
-        )
+        assertEquals(PUBLIC_VIEWPORT_BOTTOM_INSET_PX, richTextEditorView.paddingBottom)
+        assertEquals((12f * density).toInt(), richTextEditorView.editorScrollView.paddingBottom)
         assertEquals(0, richTextEditorView.editorEditText.paddingBottom)
     }
 
@@ -323,14 +321,12 @@ internal class RichTextEditorViewTest : RichTextEditorViewTestFixture() {
             )
         )
 
-        richTextEditorView.setViewportBottomInsetPx(96)
+        richTextEditorView.setViewportBottomInsetPx(PUBLIC_VIEWPORT_BOTTOM_INSET_PX)
 
         assertTrue(!richTextEditorView.editorScrollView.clipToPadding)
         assertEquals((8f * density).toInt(), richTextEditorView.editorScrollView.paddingTop)
-        assertEquals(
-            (12f * density).toInt() + 96,
-            richTextEditorView.editorScrollView.paddingBottom
-        )
+        assertEquals(PUBLIC_VIEWPORT_BOTTOM_INSET_PX, richTextEditorView.paddingBottom)
+        assertEquals((12f * density).toInt(), richTextEditorView.editorScrollView.paddingBottom)
         assertEquals(0, richTextEditorView.editorEditText.paddingTop)
         assertEquals(0, richTextEditorView.editorEditText.paddingBottom)
     }
@@ -422,9 +418,14 @@ internal class RichTextEditorViewTest : RichTextEditorViewTestFixture() {
                 val textBottom = editor.totalPaddingTop + layout.height
                 val lastLine = Rect(0, textBottom, 0, textBottom)
                 richText.editorViewport.offsetDescendantRectToMyCoords(editor, lastLine)
-                trailingInsets += scroll.height - lastLine.bottom
+                assertEquals(
+                    "viewport excludes the keyboard",
+                    richText.height - reserved,
+                    scroll.height
+                )
+                trailingInsets += richText.height - lastLine.bottom
                 travel += scroll.scrollY
-                expectedTravel += layout.height + top + bottom + reserved - scroll.height
+                expectedTravel += layout.height + top + bottom + reserved - richText.height
                 assertEquals(
                     "keyboard inset $reserved must preserve rich content and its caret",
                     originalState,

@@ -611,6 +611,10 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         if (heightBehavior != EditorHeightBehavior.AUTO_GROW) return
+        // React can apply the new height after the first caret request was clamped.
+        if (changed && keyboardToolbarView.isShown) {
+            richTextView.activeTextInput.ensureSelectionVisible()
+        }
         val available = (bottom - top) - paddingTop - paddingBottom
         if (available <= richTextView.height) return
         richTextView.layout(
