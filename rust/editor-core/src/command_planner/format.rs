@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::model::{Document, Fragment, Mark, Node};
 use crate::schema::{NodeRole, Schema};
 use crate::selection::Selection;
+use crate::text_color::{COLOR_ATTR, TEXT_STYLE_MARK};
 
 use super::{SemanticCommandHistory, SemanticCommandPlan, SemanticOperation};
 
@@ -102,6 +103,76 @@ pub(crate) fn plan_toggle_mark(
     })
 }
 
+pub(crate) fn plan_set_text_color(
+    document: &Document,
+    schema: &Schema,
+    selection: &Selection,
+    stored_marks: Option<&[Mark]>,
+    color: Option<String>,
+) -> Option<MarkCommandPlan> {
+    let mut targets: Vec<(u32, u32, Option<Mark>)> = Vec::new();
+    let applicable = crate::editor_state::visit_text_color_targets(
+        document,
+        schema,
+        selection,
+        stored_marks,
+        |from, to, style| {
+            if let Some((_, end, previous)) = targets.last_mut() {
+                if *end == from && previous.as_ref() == style {
+                    *end = to;
+                    return;
+                }
+            }
+            targets.push((from, to, style.cloned()));
+        },
+    );
+    if !applicable {
+        return None;
+    }
+    let spec = schema.mark(TEXT_STYLE_MARK)?;
+    let mut operations = Vec::new();
+    for (from, to, style) in targets {
+        if color.is_none() && style.is_none() {
+            continue;
+        }
+        let mut attrs = style
+            .as_ref()
+            .map(|mark| crate::boundary::clone_json_object_stack_safe(mark.attrs()))
+            .unwrap_or_default();
+        attrs.insert(COLOR_ATTR.into(), color.clone().into());
+        crate::text_color::fill_defaults(spec, &mut attrs);
+        let keep = attrs.values().any(|value| !value.is_null());
+        let mark = keep.then(|| Mark::new(TEXT_STYLE_MARK.into(), attrs));
+        if style == mark {
+            continue;
+        }
+        if from == to {
+            return match mark {
+                Some(mark) => plan_set_mark(document, schema, selection, stored_marks, mark),
+                None => plan_unset_mark(document, schema, selection, stored_marks, TEXT_STYLE_MARK),
+            };
+        }
+        if style.is_some() {
+            operations.push(SemanticOperation::RemoveMark {
+                from,
+                to,
+                mark_type: TEXT_STYLE_MARK.into(),
+            });
+        }
+        if let Some(mark) = mark {
+            operations.push(SemanticOperation::AddMark { from, to, mark });
+        }
+    }
+    Some(MarkCommandPlan {
+        semantic: SemanticCommandPlan {
+            operations,
+            selection_after: Some(selection.clone()),
+            history: SemanticCommandHistory::FormatBoundary,
+        },
+        stored_marks_after: None,
+    })
+}
+
 pub(crate) fn plan_set_mark(
     document: &Document,
     schema: &Schema,
@@ -116,7 +187,7 @@ pub(crate) fn plan_set_mark(
     let to = (*anchor).max(*head);
     let mark_type = mark.mark_type().to_string();
     if from == to {
-        if let Some((range_from, range_to)) = (mark_type != crate::text_color::TEXT_STYLE_MARK)
+        if let Some((range_from, range_to)) = (mark_type != TEXT_STYLE_MARK)
             .then(|| crate::editor_state::mark_range_at_position(document, from, &mark_type))
             .flatten()
         {
@@ -196,7 +267,7 @@ pub(crate) fn plan_unset_mark(
     let from = (*anchor).min(*head);
     let to = (*anchor).max(*head);
     if from == to {
-        if let Some((range_from, range_to)) = (mark_type != crate::text_color::TEXT_STYLE_MARK)
+        if let Some((range_from, range_to)) = (mark_type != TEXT_STYLE_MARK)
             .then(|| crate::editor_state::mark_range_at_position(document, from, mark_type))
             .flatten()
         {

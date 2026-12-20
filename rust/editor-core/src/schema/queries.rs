@@ -256,46 +256,29 @@ impl Schema {
         node_spec: &NodeSpec,
         active_mark_names: &[&str],
     ) -> Vec<String> {
-        let mut result = Vec::new();
-        let allows_inline = node_spec
-            .content
-            .symbols()
-            .any(|symbol| symbol == "inline" || symbol == "text");
+        self.all_marks()
+            .filter(|spec| self.allows_mark_at(node_spec, spec, active_mark_names.iter().copied()))
+            .map(|spec| spec.name.clone())
+            .collect()
+    }
 
-        for mark_spec in self.all_marks() {
-            let is_active = active_mark_names.contains(&mark_spec.name.as_str());
-
-            // Active marks are always toggleable (so they can be removed).
-            if is_active {
-                result.push(mark_spec.name.clone());
-                continue;
-            }
-
-            if !allows_inline {
-                continue;
-            }
-
-            let excluded_by_active = active_mark_names.iter().any(|&active_name| {
-                if let Some(active_spec) = self.mark(active_name) {
-                    mark_excluded_by(&active_spec.excludes, &mark_spec.name)
-                } else {
-                    false
-                }
-            });
-            if excluded_by_active {
-                continue;
-            }
-
-            let excludes_active = active_mark_names
-                .iter()
-                .any(|&active_name| mark_excluded_by(&mark_spec.excludes, active_name));
-            if excludes_active {
-                continue;
-            }
-
-            result.push(mark_spec.name.clone());
-        }
-        result
+    pub(crate) fn allows_mark_at<'a>(
+        &self,
+        node_spec: &NodeSpec,
+        mark_spec: &MarkSpec,
+        mut active: impl Iterator<Item = &'a str> + Clone,
+    ) -> bool {
+        active.clone().any(|name| name == mark_spec.name)
+            || (node_spec
+                .content
+                .symbols()
+                .any(|symbol| symbol == "inline" || symbol == "text")
+                && !active.any(|name| {
+                    mark_excluded_by(&mark_spec.excludes, name)
+                        || self
+                            .mark(name)
+                            .is_some_and(|spec| mark_excluded_by(&spec.excludes, &mark_spec.name))
+                }))
     }
 
     /// Return node type names that can be inserted at the given parent, assuming

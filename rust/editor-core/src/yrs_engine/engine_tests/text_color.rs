@@ -1,4 +1,9 @@
 use super::*;
+use crate::native_transaction_bridge::table_command_envelope_for_test as command_from_json;
+use crate::text_color::SET_TEXT_COLOR;
+
+const FONT: &str = "fontfamily";
+const BLUE: &str = "#0000ffff";
 
 const TEXT_STYLE: &str = crate::text_color::TEXT_STYLE_MARK;
 const COLOR: &str = crate::text_color::COLOR_ATTR;
@@ -277,27 +282,26 @@ fn text_color_html_keeps_opaque_metadata_on_import_and_saved_document_admission(
 #[test]
 fn text_color_custom_text_style_preserves_declared_attrs_and_color_opt_in() {
     for (supports_color, allow_undeclared_attrs) in [(false, false), (false, true), (true, false)] {
-        let mut config = transaction_engine_config(crate::yrs_engine::EditingLimits::default());
-        let mut marks = config.schema.all_marks().cloned().collect::<Vec<_>>();
-        let spec = marks
-            .iter_mut()
-            .find(|mark| mark.name == TEXT_STYLE)
-            .unwrap();
-        spec.allow_undeclared_attrs = allow_undeclared_attrs;
-        if !supports_color {
-            spec.attrs.remove(COLOR);
-        }
-        spec.attrs.insert(
-            "fontfamily".into(),
-            crate::schema::AttrSpec {
-                default: Some(serde_json::Value::Null),
-                has_default: true,
-                ..Default::default()
-            },
+        let mut engine = custom_style_engine(json!(null), |spec| {
+            spec.allow_undeclared_attrs = allow_undeclared_attrs;
+            if !supports_color {
+                spec.attrs.remove(COLOR);
+            }
+        });
+        assert_eq!(
+            engine.active_state().unwrap().commands[SET_TEXT_COLOR],
+            supports_color
         );
-        config.schema =
-            crate::schema::Schema::new(config.schema.all_nodes().cloned().collect(), marks);
-        let mut engine = YrsDocumentEngine::new(config).unwrap();
+        if !supports_color {
+            let before = atomic_audit(&engine);
+            for color in [Some("red"), None] {
+                assert!(engine
+                    .apply_command(1, text_color_command(color))
+                    .unwrap()
+                    .is_none());
+            }
+            assert_eq!(atomic_audit(&engine), before);
+        }
         for style in ["", " style=\"color:red\""] {
             let html = format!("<p><span fontfamily=\"serif\"{style}>text</span></p>");
             engine
@@ -309,7 +313,7 @@ fn text_color_custom_text_style_preserves_declared_attrs_and_color_opt_in() {
                 .unwrap();
             let document = engine.document_json().unwrap();
             let attrs = &document["content"][0]["content"][0]["marks"][0]["attrs"];
-            assert_eq!(attrs["fontfamily"], "serif", "{html}");
+            assert_eq!(attrs[FONT], "serif", "{html}");
             if supports_color && !style.is_empty() {
                 assert_eq!(attrs[COLOR], "#ff0000ff");
             }
@@ -326,5 +330,217 @@ fn text_color_custom_text_style_preserves_declared_attrs_and_color_opt_in() {
                 .unwrap();
             assert_eq!(engine.document_json().unwrap(), document, "{exported}");
         }
+    }
+}
+
+fn custom_style_engine(
+    default_font: serde_json::Value,
+    customize: impl FnOnce(&mut crate::schema::MarkSpec),
+) -> YrsDocumentEngine {
+    let mut config = transaction_engine_config(crate::yrs_engine::EditingLimits::default());
+    let mut marks = config.schema.all_marks().cloned().collect::<Vec<_>>();
+    let spec = marks
+        .iter_mut()
+        .find(|mark| mark.name == TEXT_STYLE)
+        .unwrap();
+    spec.attrs.insert(
+        FONT.into(),
+        crate::schema::AttrSpec {
+            default: Some(default_font),
+            has_default: true,
+            ..Default::default()
+        },
+    );
+    customize(spec);
+    config.schema = crate::schema::Schema::new(config.schema.all_nodes().cloned().collect(), marks);
+    YrsDocumentEngine::new(config).unwrap()
+}
+
+fn text_color_command(color: Option<&str>) -> TypedCommand {
+    command_from_json(&json!({"type":SET_TEXT_COLOR, COLOR:color}).to_string()).unwrap()
+}
+
+#[test]
+fn text_color_command_requires_explicit_nullable_color_and_rejects_invalid_css_atomically() {
+    for payload in [
+        json!({"type":SET_TEXT_COLOR}),
+        json!({"type":SET_TEXT_COLOR, COLOR:false}),
+        json!({"type":SET_TEXT_COLOR, COLOR:"red", "attrs":{}}),
+    ] {
+        assert!(
+            command_from_json(&payload.to_string()).is_err(),
+            "{payload}"
+        );
+    }
+    let mut engine = transaction_engine();
+    engine
+        .apply_command(1, text_color_command(Some("red")))
+        .unwrap();
+    let before = atomic_audit(&engine);
+    assert!(engine
+        .apply_command(2, text_color_command(Some("url(x)")))
+        .is_err());
+    assert_eq!(atomic_audit(&engine), before);
+}
+
+#[test]
+fn text_color_command_preserves_per_run_fonts_history_and_shared_color_on_reversed_range() {
+    let mut engine = custom_style_engine(json!(null), |_| {});
+    engine.import_html(
+        r#"<p><span fontfamily="serif" style="color:red">aa</span><strong><span fontfamily="mono">bb</span></strong>cc</p>"#,
+        &FromHtmlOptions::default(),
+        TransactionOrigin::DocumentImport,
+    ).unwrap();
+    select_text(&mut engine, 1, 5, 1);
+    let before = engine.document_json().unwrap();
+    let selection = engine.resolved_selection().cloned();
+    let result = engine
+        .apply_command(2, text_color_command(Some("rgb(0,0,255)")))
+        .unwrap()
+        .unwrap();
+    assert!(result.active_state.commands[SET_TEXT_COLOR]);
+    assert_eq!(
+        result.active_state.mark_attrs[TEXT_STYLE],
+        json!({COLOR:BLUE})
+    );
+    assert_eq!(engine.resolved_selection(), selection.as_ref());
+    let colored = engine.document_json().unwrap();
+    let runs = &colored["content"][0]["content"];
+    assert_eq!(
+        runs[0]["marks"][0]["attrs"],
+        json!({FONT:"serif",COLOR:"#ff0000ff"})
+    );
+    assert_eq!(
+        runs[1]["marks"][0]["attrs"],
+        json!({FONT:"serif",COLOR:BLUE})
+    );
+    assert_eq!(
+        runs[2]["marks"],
+        json!([{"type":"bold"},{"type":TEXT_STYLE,"attrs":{FONT:"mono",COLOR:BLUE}}])
+    );
+    assert_eq!(runs[3]["marks"][0]["attrs"], json!({FONT:null,COLOR:BLUE}));
+    assert!(runs[4].get("marks").is_none());
+    let same = engine
+        .apply_command(3, text_color_command(Some("blue")))
+        .unwrap()
+        .unwrap();
+    assert!(!same.changed);
+    engine.apply_command(4, text_color_command(None)).unwrap();
+    let cleared = engine.document_json().unwrap();
+    let runs = &cleared["content"][0]["content"];
+    assert_eq!(
+        runs[1]["marks"][0]["attrs"],
+        json!({FONT:"serif",COLOR:null})
+    );
+    assert_eq!(runs[2], before["content"][0]["content"][1]);
+    assert_eq!(runs[3], json!({"type":"text","text":"cc"}));
+    engine.undo(5).unwrap().unwrap();
+    assert_eq!(engine.document_json().unwrap(), colored);
+    engine.undo(6).unwrap().unwrap();
+    assert_eq!(engine.document_json().unwrap(), before);
+    engine.redo(7).unwrap().unwrap();
+    assert_eq!(engine.document_json().unwrap(), colored);
+}
+
+#[test]
+fn text_color_command_edits_stored_style_before_typing_and_clears_only_color() {
+    let mut engine = custom_style_engine(json!(null), |_| {});
+    engine
+        .apply_command(
+            1,
+            TypedCommand::SetMark {
+                mark_type: TEXT_STYLE.into(),
+                attrs: HashMap::from([(FONT.into(), json!("serif"))]),
+            },
+        )
+        .unwrap();
+    let before = engine.document_json();
+    engine
+        .apply_command(2, text_color_command(Some("blue")))
+        .unwrap();
+    assert_eq!(engine.document_json(), before);
+    assert_eq!(
+        engine.active_state().unwrap().mark_attrs[TEXT_STYLE],
+        json!({FONT:"serif",COLOR:BLUE})
+    );
+    engine
+        .apply_command(3, TypedCommand::InsertText { text: "X".into() })
+        .unwrap();
+    engine.apply_command(4, text_color_command(None)).unwrap();
+    engine
+        .apply_command(5, TypedCommand::InsertText { text: "Y".into() })
+        .unwrap();
+    let document = engine.document_json().unwrap();
+    let runs = &document["content"][0]["content"];
+    assert_eq!(
+        runs[0]["marks"][0]["attrs"],
+        json!({FONT:"serif",COLOR:BLUE})
+    );
+    assert_eq!(
+        runs[1]["marks"][0]["attrs"],
+        json!({FONT:"serif",COLOR:null})
+    );
+}
+
+#[test]
+fn text_color_command_clear_skips_unstyled_runs_and_disallowed_selections_are_atomic() {
+    let mut engine =
+        custom_style_engine(json!("serif"), |style| style.excludes = Some("code".into()));
+    engine
+        .import_html(
+            "<p>ab<code>cd</code></p>",
+            &FromHtmlOptions::default(),
+            TransactionOrigin::DocumentImport,
+        )
+        .unwrap();
+    select_text(&mut engine, 1, 0, 2);
+    let before = engine.document_json();
+    assert!(
+        !engine
+            .apply_command(2, text_color_command(None))
+            .unwrap()
+            .unwrap()
+            .changed
+    );
+    assert_eq!(engine.document_json(), before);
+    for (anchor, head) in [(0, 4), (3, 3)] {
+        select_text(&mut engine, 3, anchor, head);
+        assert!(!engine.active_state().unwrap().commands[SET_TEXT_COLOR]);
+        let before = atomic_audit(&engine);
+        assert!(engine
+            .apply_command(4, text_color_command(Some("red")))
+            .unwrap()
+            .is_none());
+        assert_eq!(atomic_audit(&engine), before);
+    }
+}
+
+#[test]
+fn text_color_command_availability_requires_text_style_and_tracks_stored_mark_exclusions() {
+    let mut without_style =
+        custom_style_engine(json!(null), |spec| spec.name = "otherStyle".into());
+    assert!(!without_style.active_state().unwrap().commands[SET_TEXT_COLOR]);
+    assert!(without_style
+        .apply_command(1, text_color_command(Some("red")))
+        .unwrap()
+        .is_none());
+
+    let mut engine = custom_style_engine(json!(null), |spec| spec.excludes = Some("code".into()));
+    assert!(engine.active_state().unwrap().commands[SET_TEXT_COLOR]);
+    for (id, available) in [(2, false), (3, true)] {
+        let result = engine
+            .apply_command(
+                id,
+                TypedCommand::ToggleMark {
+                    mark_type: "code".into(),
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.active_state.commands[SET_TEXT_COLOR], available);
+        assert_eq!(
+            engine.active_state().unwrap().commands[SET_TEXT_COLOR],
+            available
+        );
     }
 }

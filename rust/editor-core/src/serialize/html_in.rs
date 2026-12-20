@@ -11,6 +11,7 @@ use crate::boundary::ResourceLimits;
 use crate::model::{Document, Fragment, Mark, Node};
 use crate::schema::{NodeRole, Schema};
 use crate::tables::TableRole;
+use crate::text_color::supports_text_color;
 
 /// Type alias for a node reference in the scraper parse tree.
 type SNodeRef<'a> = ego_tree::NodeRef<'a, scraper::Node>;
@@ -127,11 +128,6 @@ fn mark_from_element(tag: &str, elem: &scraper::node::Element, schema: &Schema) 
         mark_type.to_string(),
         mark_attrs_from_element(spec, elem, HashMap::new()),
     ))
-}
-
-fn supports_text_color(spec: &crate::schema::MarkSpec) -> bool {
-    spec.name == crate::text_color::TEXT_STYLE_MARK
-        && spec.attrs.contains_key(crate::text_color::COLOR_ATTR)
 }
 
 fn mark_attrs_from_element(

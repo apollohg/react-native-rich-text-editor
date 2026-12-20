@@ -1,6 +1,7 @@
 use super::*;
 use crate::schema::presets::tiptap_table_schema;
 use crate::test_support::mention_schema::mention_table_schema;
+use crate::text_color::{COLOR_ATTR, SET_TEXT_COLOR, TEXT_STYLE_MARK};
 use serde_json::{json, Value};
 
 const PLANNING_OWNER: u64 = 52_000;
@@ -104,6 +105,7 @@ fn marks_over_selections_without_text_are_no_ops() {
         json!({ "type": "setMark", "markType": "link", "attrs": { "href": "https://example.com" } }),
         json!({ "type": "toggleMark", "markType": "bold" }),
         json!({ "type": "unsetMark", "markType": "link" }),
+        json!({ "type": SET_TEXT_COLOR, COLOR_ATTR: "red" }),
     ] {
         assert_no_op(&mut session, (0, 2), mark_command(command));
     }
@@ -131,6 +133,14 @@ fn marks_across_paragraphs_apply_to_every_textblock() {
         ),
         (
             json!({ "type": "unsetMark", "markType": "link" }),
+            json!(null),
+        ),
+        (
+            json!({ "type": SET_TEXT_COLOR, COLOR_ATTR: "red" }),
+            json!([{ "type": TEXT_STYLE_MARK, "attrs": { COLOR_ATTR: "#ff0000ff" } }]),
+        ),
+        (
+            json!({ "type": SET_TEXT_COLOR, COLOR_ATTR: null }),
             json!(null),
         ),
     ];

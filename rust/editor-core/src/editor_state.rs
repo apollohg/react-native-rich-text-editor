@@ -13,9 +13,10 @@ use crate::tables::commands::{
     DEFAULT_INSERTED_TABLE_HEADER_ROW, DEFAULT_INSERTED_TABLE_ROWS, DEFAULT_TAB_APPENDS_A_ROW,
 };
 use crate::tables::interchange::CellStep;
+use crate::text_color::{COLOR_ATTR, SET_TEXT_COLOR, TEXT_STYLE_MARK};
 use crate::transform::{Step, Transaction};
 
-const FIXED_COMMAND_ENTRIES: usize = 12;
+const FIXED_COMMAND_ENTRIES: usize = 13;
 const HEADING_COMMAND_LEVELS: u8 = 6;
 const TABLE_COMMAND_ENTRIES: usize = 18;
 pub(crate) const ACTIVE_COMMAND_ENTRIES: usize =
@@ -60,7 +61,7 @@ fn active_state_impl(
     schema: &Schema,
     selection: &Selection,
     stored_marks: Option<&[Mark]>,
-    commands: HashMap<String, bool>,
+    mut commands: HashMap<String, bool>,
     limits: &ResourceLimits,
 ) -> ActiveState {
     let pos = match selection.from(document) {
@@ -113,6 +114,12 @@ fn active_state_impl(
                 .unwrap_or_default()
         }
     };
+    if stored_marks.is_some() {
+        commands.insert(
+            SET_TEXT_COLOR.into(),
+            can_set_text_color(document, schema, selection, stored_marks),
+        );
+    }
     let insertable_nodes = insertable_nodes_for_selection(document, schema, selection, limits);
 
     ActiveState {
@@ -210,6 +217,10 @@ fn command_applicability_with_known_node_count_impl(
         table_surface
             .as_ref()
             .map(|surface| surface.projection_index()),
+    );
+    commands.insert(
+        SET_TEXT_COLOR.into(),
+        can_set_text_color(document, schema, selection, None),
     );
     commands.insert("setTextAlign".into(), !alignment_targets.is_empty());
     commands.insert(
@@ -830,53 +841,163 @@ fn effective_marks_for_selection(
     }
     let from = (*anchor).min(*head);
     let to = (*anchor).max(*head);
-    let mut overlapping = Vec::new();
-    collect_text_marks(document.root(), schema, 0, from, to, &mut overlapping, true);
-    let Some(mut common) = overlapping.first().cloned() else {
+    let mut common: Option<Vec<Mark>> = None;
+    let mut common_color = None;
+    visit_text_runs(document.root(), schema, 0, from, to, &mut |run| {
+        let color = run
+            .style()
+            .and_then(|style| style.attrs().get(COLOR_ATTR))
+            .and_then(serde_json::Value::as_str);
+        if let Some(marks) = &mut common {
+            marks.retain(|mark| run.marks.contains(mark));
+            if common_color != color {
+                common_color = None;
+            }
+        } else {
+            common = Some(run.marks.to_vec());
+            common_color = color;
+        }
+        true
+    });
+    let Some(mut common) = common else {
         return marks_at_position(document, schema, from);
     };
-    for marks in overlapping.iter().skip(1) {
-        common.retain(|mark| marks.contains(mark));
+    if let Some(color) = common_color.filter(|_| {
+        !common
+            .iter()
+            .any(|mark| mark.mark_type() == TEXT_STYLE_MARK)
+    }) {
+        common.push(Mark::new(
+            TEXT_STYLE_MARK.into(),
+            HashMap::from([(COLOR_ATTR.into(), color.into())]),
+        ));
     }
     common
 }
 
-fn collect_text_marks(
-    node: &Node,
-    schema: &Schema,
-    start: u32,
+struct TextRun<'a> {
     from: u32,
     to: u32,
-    out: &mut Vec<Vec<Mark>>,
-    is_root: bool,
-) {
-    if from >= to {
-        return;
+    parent: &'a Node,
+    marks: &'a [Mark],
+}
+
+impl<'a> TextRun<'a> {
+    fn style(&self) -> Option<&'a Mark> {
+        self.marks
+            .iter()
+            .find(|mark| mark.mark_type() == TEXT_STYLE_MARK)
     }
-    if node.is_text() {
-        if start < to && start.saturating_add(node.node_size()) > from {
-            out.push(node.marks().to_vec());
-        }
-        return;
-    }
+}
+
+fn visit_text_runs<'a>(
+    node: &'a Node,
+    schema: &Schema,
+    mut start: u32,
+    from: u32,
+    to: u32,
+    visit: &mut impl FnMut(TextRun<'a>) -> bool,
+) -> bool {
     let Some(content) = node.content() else {
-        return;
-    };
-    let mut child_start = if is_root {
-        start
-    } else {
-        start.saturating_add(1)
+        return true;
     };
     for child in content.iter() {
-        let child_end = child_start.saturating_add(child.node_size());
-        if child_end > from
-            && child_start < to
-            && (child.is_text() || !schema.is_inline_content_node(child.node_type()))
-        {
-            collect_text_marks(child, schema, child_start, from, to, out, false);
+        if start >= to {
+            break;
         }
-        child_start = child_end;
+        let end = start.saturating_add(child.node_size());
+        if end > from {
+            if child.is_text() {
+                if !visit(TextRun {
+                    from: start.max(from),
+                    to: end.min(to),
+                    parent: node,
+                    marks: child.marks(),
+                }) {
+                    return false;
+                }
+            } else if !schema.is_inline_content_node(child.node_type())
+                && !visit_text_runs(child, schema, start.saturating_add(1), from, to, visit)
+            {
+                return false;
+            }
+        }
+        start = end;
     }
+    true
+}
+
+fn can_set_text_color(
+    document: &Document,
+    schema: &Schema,
+    selection: &Selection,
+    stored_marks: Option<&[Mark]>,
+) -> bool {
+    visit_text_color_targets(document, schema, selection, stored_marks, |_, _, _| {})
+}
+
+pub(crate) fn visit_text_color_targets(
+    document: &Document,
+    schema: &Schema,
+    selection: &Selection,
+    stored_marks: Option<&[Mark]>,
+    mut visit: impl FnMut(u32, u32, Option<&Mark>),
+) -> bool {
+    let Selection::Text { anchor, head } = *selection else {
+        return false;
+    };
+    let Some(spec) = schema
+        .mark(TEXT_STYLE_MARK)
+        .filter(|spec| crate::text_color::supports_text_color(spec))
+    else {
+        return false;
+    };
+    let needs_style = spec
+        .attrs
+        .iter()
+        .any(|(name, attr)| name != COLOR_ATTR && !attr.has_default);
+    let mut found = false;
+    let mut check = |run: TextRun<'_>| {
+        let Some(parent) = schema.node(run.parent.node_type()) else {
+            return false;
+        };
+        let style = run.style();
+        if !matches!(parent.role, NodeRole::TextBlock)
+            || (needs_style && style.is_none())
+            || !schema.allows_mark_at(parent, spec, run.marks.iter().map(Mark::mark_type))
+        {
+            return false;
+        }
+        visit(run.from, run.to, style);
+        found = true;
+        true
+    };
+    if anchor == head {
+        let Ok(resolved) = document.resolve(anchor) else {
+            return false;
+        };
+        let inherited;
+        let marks = if let Some(marks) = stored_marks {
+            marks
+        } else {
+            inherited = marks_at_position(document, schema, anchor);
+            &inherited
+        };
+        return check(TextRun {
+            from: anchor,
+            to: head,
+            parent: resolved.parent(document),
+            marks,
+        });
+    }
+    visit_text_runs(
+        document.root(),
+        schema,
+        0,
+        anchor.min(head),
+        anchor.max(head),
+        &mut check,
+    ) && found
 }
 
 pub(crate) fn insertable_nodes_for_selection(

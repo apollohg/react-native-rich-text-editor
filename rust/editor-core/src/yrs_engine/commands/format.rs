@@ -1,4 +1,5 @@
 use crate::model::Mark;
+use crate::text_color::{canonical_color, fill_defaults, COLOR_ATTR, TEXT_STYLE_MARK};
 use crate::yrs_engine::{
     Affinity, EditorOffsetKind, HistoryPolicy, OperationResult, RevisionedPosition,
     RevisionedRange, SelectionIntent, TypedOperation, TypedTransaction,
@@ -107,6 +108,18 @@ fn state_only_mark_transaction(
     })
 }
 
+fn mark_transaction(
+    context: &PlanningContext<'_>,
+    selection: &crate::selection::Selection,
+    plan: crate::command_planner::MarkCommandPlan,
+) -> OperationResult<CommandPlan> {
+    if plan.stored_marks_after.is_some() {
+        Ok(state_only_mark_transaction(context, plan))
+    } else {
+        super::text::semantic_transaction(context, selection, plan.semantic)
+    }
+}
+
 pub(super) fn plan(
     context: PlanningContext<'_>,
     command: TypedCommand,
@@ -134,25 +147,39 @@ pub(super) fn plan(
             ) else {
                 return Ok(CommandPlan::NotApplicable);
             };
-            if plan.stored_marks_after.is_some() {
-                Ok(state_only_mark_transaction(&context, plan))
-            } else {
-                super::text::semantic_transaction(&context, &selection, plan.semantic)
-            }
+            mark_transaction(&context, &selection, plan)
+        }
+        TypedCommand::SetTextColor { color } => {
+            let color = color
+                .map(|value| {
+                    canonical_color(&value).ok_or_else(|| {
+                        crate::yrs_engine::OperationError::operation_invalid(
+                            context.request_id,
+                            0,
+                            COLOR_ATTR,
+                            "invalid textStyle color",
+                        )
+                    })
+                })
+                .transpose()?;
+            let Some(plan) = crate::command_planner::plan_set_text_color(
+                context.document,
+                context.schema,
+                &selection,
+                context.stored_marks,
+                color,
+            ) else {
+                return Ok(CommandPlan::NotApplicable);
+            };
+            mark_transaction(&context, &selection, plan)
         }
         TypedCommand::SetMark {
             mark_type,
             mut attrs,
         } => {
-            if mark_type == crate::text_color::TEXT_STYLE_MARK {
+            if mark_type == TEXT_STYLE_MARK {
                 if let Some(spec) = context.schema.mark(&mark_type) {
-                    for (name, attr) in &spec.attrs {
-                        if let Some(default) = &attr.default {
-                            attrs.entry(name.clone()).or_insert_with(|| {
-                                crate::boundary::clone_json_value_stack_safe(default)
-                            });
-                        }
-                    }
+                    fill_defaults(spec, &mut attrs);
                 }
             }
             validate_mark_request(&context, &mark_type, &attrs)?;
@@ -165,11 +192,7 @@ pub(super) fn plan(
             ) else {
                 return Ok(CommandPlan::NotApplicable);
             };
-            if plan.stored_marks_after.is_some() {
-                Ok(state_only_mark_transaction(&context, plan))
-            } else {
-                super::text::semantic_transaction(&context, &selection, plan.semantic)
-            }
+            mark_transaction(&context, &selection, plan)
         }
         TypedCommand::UnsetMark { mark_type } => {
             crate::command_planner::validate_mark_type(context.schema, &mark_type).map_err(
@@ -191,11 +214,7 @@ pub(super) fn plan(
             ) else {
                 return Ok(CommandPlan::NotApplicable);
             };
-            if plan.stored_marks_after.is_some() {
-                Ok(state_only_mark_transaction(&context, plan))
-            } else {
-                super::text::semantic_transaction(&context, &selection, plan.semantic)
-            }
+            mark_transaction(&context, &selection, plan)
         }
         TypedCommand::ToggleHeading { level } => {
             if !context.structural_command_is_available(

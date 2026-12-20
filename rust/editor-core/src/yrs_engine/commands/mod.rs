@@ -62,6 +62,9 @@ pub enum TypedCommand {
     UnsetMark {
         mark_type: String,
     },
+    SetTextColor {
+        color: Option<String>,
+    },
     ToggleHeading {
         level: u8,
     },
@@ -229,6 +232,7 @@ pub(crate) fn plan(
         command @ (TypedCommand::ToggleMark { .. }
         | TypedCommand::SetMark { .. }
         | TypedCommand::UnsetMark { .. }
+        | TypedCommand::SetTextColor { .. }
         | TypedCommand::ToggleHeading { .. }
         | TypedCommand::SetParagraph
         | TypedCommand::ToggleCodeBlock

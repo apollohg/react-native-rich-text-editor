@@ -3,9 +3,24 @@ use std::collections::HashMap;
 use cssparser::{Parser, ParserInput};
 use serde_json::Value;
 
+pub(crate) const SET_TEXT_COLOR: &str = "setTextColor";
 pub(crate) const TEXT_STYLE_MARK: &str = "textStyle";
 pub(crate) const COLOR_ATTR: &str = "color";
 const CHANNEL_MAX: f32 = u8::MAX as f32;
+
+pub(crate) fn supports_text_color(spec: &crate::schema::MarkSpec) -> bool {
+    spec.name == TEXT_STYLE_MARK && spec.attrs.contains_key(COLOR_ATTR)
+}
+
+pub(crate) fn fill_defaults(spec: &crate::schema::MarkSpec, attrs: &mut HashMap<String, Value>) {
+    for (name, attr) in &spec.attrs {
+        if let Some(default) = &attr.default {
+            attrs
+                .entry(name.clone())
+                .or_insert_with(|| crate::boundary::clone_json_value_stack_safe(default));
+        }
+    }
+}
 
 pub(crate) fn canonical_color(value: &str) -> Option<String> {
     let value = value.trim();

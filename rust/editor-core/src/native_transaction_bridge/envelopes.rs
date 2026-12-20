@@ -232,11 +232,17 @@ enum CommandEnvelope {
         #[serde(rename = "markType")]
         mark_type: String,
     },
+    SetTextColor {
+        #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+        color: Option<String>,
+    },
     ToggleHeading {
         level: u8,
     },
     SetParagraph,
-    SetTextAlign { align: crate::alignment::TextAlign },
+    SetTextAlign {
+        align: crate::alignment::TextAlign,
+    },
     UnsetTextAlign,
     ToggleCodeBlock,
     ToggleBlockquote,
@@ -408,9 +414,7 @@ impl From<TableHeaderTargetEnvelope> for TableHeaderTarget {
     }
 }
 
-fn deserialize_optional_table_dimension<'de, D>(
-    deserializer: D,
-) -> Result<Option<u32>, D::Error>
+fn deserialize_optional_table_dimension<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -534,6 +538,7 @@ impl From<CommandEnvelope> for TypedCommand {
             CommandEnvelope::ToggleMark { mark_type } => Self::ToggleMark { mark_type },
             CommandEnvelope::SetMark { mark_type, attrs } => Self::SetMark { mark_type, attrs },
             CommandEnvelope::UnsetMark { mark_type } => Self::UnsetMark { mark_type },
+            CommandEnvelope::SetTextColor { color } => Self::SetTextColor { color },
             CommandEnvelope::ToggleHeading { level } => Self::ToggleHeading { level },
             CommandEnvelope::SetParagraph => Self::SetParagraph,
             CommandEnvelope::ToggleCodeBlock => Self::ToggleCodeBlock,
@@ -590,13 +595,13 @@ impl From<CommandEnvelope> for TypedCommand {
             CommandEnvelope::DeleteTable { table_pos } => {
                 Self::Table(TableCommand::DeleteTable { table_pos })
             }
-            CommandEnvelope::AddTableRow { side } => Self::Table(TableCommand::AddTableRow {
-                side: side.into(),
-            }),
+            CommandEnvelope::AddTableRow { side } => {
+                Self::Table(TableCommand::AddTableRow { side: side.into() })
+            }
             CommandEnvelope::DeleteTableRows => Self::Table(TableCommand::DeleteTableRows),
-            CommandEnvelope::AddTableColumn { side } => Self::Table(TableCommand::AddTableColumn {
-                side: side.into(),
-            }),
+            CommandEnvelope::AddTableColumn { side } => {
+                Self::Table(TableCommand::AddTableColumn { side: side.into() })
+            }
             CommandEnvelope::DeleteTableColumns => Self::Table(TableCommand::DeleteTableColumns),
             CommandEnvelope::ToggleTableHeader { target } => {
                 Self::Table(TableCommand::ToggleTableHeader {
