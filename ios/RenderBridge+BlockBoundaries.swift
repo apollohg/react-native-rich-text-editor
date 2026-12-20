@@ -57,27 +57,11 @@ extension RenderBridge {
     }
 
     static func effectiveBlockContext(_ blockStack: [BlockContext]) -> BlockContext? {
-        guard let currentBlock = blockStack.last else { return nil }
-        if currentBlock.listContext != nil {
-            return currentBlock
+        guard var currentBlock = blockStack.last else { return nil }
+        if currentBlock.listContext == nil {
+            currentBlock.listContext = blockStack.dropLast().last { $0.listContext != nil }?.listContext
         }
-        guard let inheritedListBlock = nearestListBlock(in: Array(blockStack.dropLast())) else {
-            return currentBlock
-        }
-        return BlockContext(
-            nodeType: currentBlock.nodeType,
-            depth: currentBlock.depth,
-            listContext: inheritedListBlock.listContext,
-            listMarkerContext: currentBlock.listMarkerContext,
-            markerPending: false
-        )
-    }
-
-    private static func nearestListBlock(in contexts: [BlockContext]) -> BlockContext? {
-        for context in contexts.reversed() where context.listContext != nil {
-            return context
-        }
-        return nil
+        return currentBlock
     }
 
     static func trailingRenderedContentHasBlockquote(

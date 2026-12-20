@@ -60,7 +60,7 @@ internal class EditorInlineNodeEdgeSpan(
     override fun hashCode(): Int = Objects.hash(side, leftWidthPx, rightWidthPx)
 }
 
-private fun CharSequence.isRightToLeftParagraphAt(offset: Int): Boolean {
+internal fun CharSequence.isRightToLeftParagraphAt(offset: Int): Boolean {
     val paragraphStart = TextUtils.lastIndexOf(this, LINE_FEED, offset - 1) + 1
     val paragraphEnd = TextUtils.indexOf(this, LINE_FEED, offset).takeIf { it >= 0 } ?: length
     return TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(

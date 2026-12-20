@@ -4,6 +4,37 @@ import UIKit
 import XCTest
 
 extension PreparedProseLayoutTests {
+    func testListMarkersFollowEachItemsReadingDirection() throws {
+        let width: CGFloat = 220
+        let contexts = [
+            ViewerListContext(ordered: true, index: 12, kind: nil, checked: false, isLast: true),
+            ViewerListContext(ordered: false, index: 1, kind: nil, checked: false, isLast: true),
+            ViewerListContext(ordered: false, index: 1, kind: "task", checked: true, isLast: true)
+        ]
+        let samples = ["12 שלום עולם", "English שלום", "مرحبا بالعالم"]
+        let blocks = samples.enumerated().map { index, text in
+            ViewerBlock(nodeType: "paragraph", depth: 1, inBlockquote: false, listContext: contexts[index],
+                listItemBoundary: ViewerListItemBoundary(identity: index, nestingDepth: 0,
+                    isFirstRenderableLeaf: true, isFinalRenderableLeaf: true),
+                listItemAncestors: [ViewerListItemAncestor(identity: index, context: contexts[index])],
+                inlines: [.text(text: text, marks: [])])
+        }
+        let document = ViewerDocument(semanticKey: String(repeating: "e", count: 64), blocks: blocks,
+            isEmpty: false, retainedBytes: 0, trailingEmptyTextBlockCount: 0)
+        let registry = PreparedProseLayoutRegistry(compile: { _ in document })
+        let layout = registry.measure(request: ProseViewerRequest(source: .json("{}"),
+            configuration: ProseViewerConfiguration(configJSON: "{}", themeJSON: "{}")), widthPoints: width, scale: 2)
+        XCTAssertEqual(layout.blocks.count, samples.count)
+        for (index, block) in layout.blocks.enumerated() {
+            let marker = try XCTUnwrap(block.fragments.first { $0.kind == .marker }).bounds
+            let text = try XCTUnwrap(block.fragments.first { $0.kind == .text }).bounds
+            XCTAssertGreaterThanOrEqual(marker.minX, 0)
+            XCTAssertLessThanOrEqual(marker.maxX, width)
+            XCTAssertTrue(index == 1 ? marker.maxX < text.minX : marker.minX > text.maxX,
+                "\(samples[index]) marker=\(marker) text=\(text)")
+        }
+    }
+
     func testMixedViewerListsRetainBaseArithmeticAndResolveContainerAndMarkerPrefixes() throws {
         let outer = ViewerListContext(ordered: false, index: 1, kind: nil, checked: false, isLast: true)
         let inner = ViewerListContext(ordered: true, index: 2, kind: nil, checked: false, isLast: true)

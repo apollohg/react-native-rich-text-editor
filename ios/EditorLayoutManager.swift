@@ -300,7 +300,8 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
 
         let characterRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
-        let nsString = textStorage.string as NSString
+        let string = textStorage.string
+        let nsString = string as NSString
         var drawnParagraphStarts = Set<Int>()
         var drawnBlockquoteStarts = Set<Int>()
         var drawnStripeRects: [CGRect] = []
@@ -322,6 +323,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             self.drawListMarker(
                 listContext: listContext,
                 paragraphStart: paragraphStart,
+                rightToLeft: EditorTextAlignment.startsRightToLeft(string, in: paragraphRange),
                 origin: origin,
                 textStorage: textStorage
             )
@@ -666,6 +668,10 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             baseFont: baseFont,
             origin: textContainerOrigin,
             markerGap: markerGap,
+            rightGutter: rightGutter(
+                for: lineFragmentRect, attributes: attrs,
+                rightToLeft: EditorTextAlignment.startsRightToLeft(textStorage.string, in: paragraphRange)
+            ),
             explicitSize: (attrs[editorTaskCheckboxAttribute] as? EditorMentionRenderedBox)?.box.number("size", fallback: 24)
         ).insetBy(dx: -LayoutConstants.taskMarkerHitSlop.width, dy: -LayoutConstants.taskMarkerHitSlop.height)
 
@@ -724,6 +730,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     private func drawListMarker(
         listContext: [String: Any],
         paragraphStart: Int,
+        rightToLeft: Bool,
         origin: CGPoint,
         textStorage: NSTextStorage
     ) {
@@ -756,6 +763,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         let glyphLocation = location(forGlyphAt: glyphIndex)
         let baselineY = lineFragmentRect.minY + glyphLocation.y
 
+        let rightGutter = rightGutter(for: lineFragmentRect, attributes: attrs, rightToLeft: rightToLeft)
         if isTask {
             let checkboxRect = Self.taskMarkerDrawingRect(
                 usedRect: usedRect,
@@ -765,6 +773,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                 baseFont: baseFont,
                 origin: origin,
                 markerGap: markerGap,
+                rightGutter: rightGutter,
                 explicitSize: (attrs[editorTaskCheckboxAttribute] as? EditorMentionRenderedBox)?.box.number("size", fallback: 24)
             )
             if let box = attrs[editorTaskCheckboxAttribute] as? EditorMentionRenderedBox,
@@ -795,7 +804,8 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                 markerFont: markerFont,
                 markerText: markerText,
                 origin: origin,
-                markerGap: markerGap
+                markerGap: markerGap,
+                rightGutter: rightGutter
             )
             let markerAttrs: [NSAttributedString.Key: Any] = [
                 .font: markerFont,
@@ -813,7 +823,8 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             baseFont: baseFont,
             markerScale: markerScale,
             origin: origin,
-            markerGap: markerGap
+            markerGap: markerGap,
+            rightGutter: rightGutter
         )
         let path = UIBezierPath(ovalIn: bulletRect)
         textColor.setFill()
@@ -1093,6 +1104,21 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         )
     }
 
+    private func rightGutter(
+        for line: CGRect,
+        attributes: [NSAttributedString.Key: Any],
+        rightToLeft: Bool
+    ) -> CGFloat? {
+        guard rightToLeft, let style = attributes[.paragraphStyle] as? NSParagraphStyle else { return nil }
+        // TextKit's used rect can start at zero for an RTL line with leading digits.
+        return line.maxX - style.firstLineHeadIndent - (textContainers.first?.lineFragmentPadding ?? 0)
+    }
+
+    private static func markerX(_ text: CGRect, gap: CGFloat, width: CGFloat, rightGutter: CGFloat?) -> CGFloat {
+        if let rightGutter { return rightGutter + gap }
+        return text.minX - gap - width
+    }
+
     static func taskMarkerDrawingRect(
         usedRect: CGRect,
         lineFragmentRect: CGRect,
@@ -1101,6 +1127,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         baseFont: UIFont,
         origin: CGPoint,
         markerGap: CGFloat = LayoutConstants.listMarkerTextGap,
+        rightGutter: CGFloat? = nil,
         explicitSize: CGFloat? = nil
     ) -> CGRect {
         let referenceRect = usedRect.height > 0 ? usedRect : lineFragmentRect
@@ -1109,7 +1136,7 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             max(markerWidth - 4, 24)
         )
         let centerY = baselineY - ((baseFont.ascender + baseFont.descender) / 2.0)
-        let x = origin.x + referenceRect.minX - markerGap - checkboxSize
+        let x = origin.x + markerX(referenceRect, gap: markerGap, width: checkboxSize, rightGutter: rightGutter)
         let y = origin.y + centerY - (checkboxSize / 2.0)
         return CGRect(x: x, y: y, width: checkboxSize, height: checkboxSize)
     }
@@ -1122,14 +1149,15 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         markerFont: UIFont,
         markerText: String,
         origin: CGPoint,
-        markerGap: CGFloat = LayoutConstants.listMarkerTextGap
+        markerGap: CGFloat = LayoutConstants.listMarkerTextGap,
+        rightGutter: CGFloat? = nil
     ) -> CGPoint {
         let referenceRect = usedRect.height > 0 ? usedRect : lineFragmentRect
         let visibleMarkerText = markerText.trimmingCharacters(in: .whitespaces)
         let markerSize = (visibleMarkerText as NSString).size(withAttributes: [
             .font: markerFont
         ])
-        let x = origin.x + referenceRect.minX - markerGap - ceil(markerSize.width)
+        let x = origin.x + markerX(referenceRect, gap: markerGap, width: ceil(markerSize.width), rightGutter: rightGutter)
         let y = origin.y + baselineY - markerFont.ascender
         return CGPoint(x: x, y: y)
     }
@@ -1155,13 +1183,14 @@ final class EditorLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         baseFont: UIFont,
         markerScale: CGFloat,
         origin: CGPoint,
-        markerGap: CGFloat = LayoutConstants.listMarkerTextGap
+        markerGap: CGFloat = LayoutConstants.listMarkerTextGap,
+        rightGutter: CGFloat? = nil
     ) -> CGRect {
         let bulletDiameter = max(baseFont.pointSize * markerScale * 0.32, 4)
         let targetCenterAboveBaseline = (baseFont.xHeight > 0 ? baseFont.xHeight : baseFont.capHeight) / 2.0
         let centerY = baselineY - targetCenterAboveBaseline
         let referenceRect = usedRect.height > 0 ? usedRect : lineFragmentRect
-        let x = origin.x + referenceRect.minX - markerGap - bulletDiameter
+        let x = origin.x + markerX(referenceRect, gap: markerGap, width: bulletDiameter, rightGutter: rightGutter)
         let y = origin.y + centerY - (bulletDiameter / 2.0)
 
         return CGRect(

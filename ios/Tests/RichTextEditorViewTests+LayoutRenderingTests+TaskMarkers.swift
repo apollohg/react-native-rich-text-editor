@@ -2,6 +2,30 @@ import ExpoModulesCore
 import XCTest
 
 extension RichTextEditorViewTests {
+    func testRightToLeftTaskMarkerIsTappableOnlyInTheRightGutter() {
+        let view = EditorTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 120))
+        view.attributedText = RenderBridge.renderElements(
+            fromJSON: taskListJSON(items: [(text: "English", checked: false), (text: "12 שלום עולם", checked: false)]),
+            baseFont: .systemFont(ofSize: 16), textColor: .label
+        )
+        view.layoutIfNeeded()
+        let left = taskMarkerTightRect(forCharacterIndex: 0, in: view)
+        let start = (view.textStorage.string as NSString).range(of: "12").location
+        let line = taskListLineFragmentRect(forCharacterIndex: start, in: view)
+        let right = CGPoint(x: view.bounds.width - left.midX, y: line.midY)
+        let glyph = view.layoutManager.glyphIndexForCharacter(at: start)
+        let used = view.layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+        let style = view.textStorage.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle
+        let text = view.layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer)
+        XCTAssertLessThan(text.maxX, right.x)
+        let first = view.layoutManager.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil)
+        XCTAssertEqual(used.maxX, view.textContainer.size.width - first.minX, accuracy: 1,
+            "RTL task text should mirror the LTR inset, used=\(used), first=\(first)")
+        XCTAssertTrue(view.hasTaskListMarker(at: right),
+            "RTL checkbox missing at \(right), used=\(used), glyph=\(text), line=\(line), style=\(String(describing: style))")
+        XCTAssertFalse(view.hasTaskListMarker(at: CGPoint(x: left.midX, y: line.midY)))
+    }
+
     func testProjectedTaskMarkerTargetsMappedItem() throws {
         try assertProjectedTaskMarker(stale: false)
     }

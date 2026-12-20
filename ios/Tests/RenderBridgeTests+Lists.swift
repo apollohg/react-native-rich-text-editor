@@ -2,6 +2,24 @@ import CoreText
 import XCTest
 
 extension RenderBridgeTests {
+    func testRTLListAlignmentRespectsExplicitAlignmentAcrossMarkedRuns() {
+        for (alignment, expected) in [("left", NSTextAlignment.left), ("center", .center), ("justify", .justified)] {
+            let result = RenderBridge.renderElements(fromArray: [
+                ["type": "blockStart", "nodeType": "listItem", "depth": 1,
+                    "listContext": ["ordered": true, "index": 1, "total": 1, "start": 1, "isFirst": true, "isLast": true]],
+                ["type": "blockStart", "nodeType": "paragraph", "depth": 2, "textAlign": alignment],
+                ["type": "textRun", "text": "12 ", "marks": []],
+                ["type": "textRun", "text": "שלום", "marks": [["type": "bold"]]],
+                ["type": "blockEnd"], ["type": "blockEnd"]
+            ], baseFont: baseFont, textColor: textColor)
+            XCTAssertEqual(result.string, "12 שלום")
+            for offset in [0, result.length - 1] {
+                let style = result.attribute(.paragraphStyle, at: offset, effectiveRange: nil) as? NSParagraphStyle
+                XCTAssertEqual(style?.alignment, expected, "Lost \(alignment) in list at offset \(offset)")
+            }
+        }
+    }
+
     /// Ordered list items should reserve gutter space without injecting marker text.
     func testRender_orderedListItem() {
         let json = """

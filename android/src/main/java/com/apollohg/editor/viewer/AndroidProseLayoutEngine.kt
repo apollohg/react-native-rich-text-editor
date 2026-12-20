@@ -1145,7 +1145,6 @@ internal class StaticLayoutAndroidProseLayoutEngine(
                         placement.markerAnchors.getValue(ancestor.identity),
                         tableBounds.top,
                         tableBounds.bottom,
-                        placement.ancestorGutters.getValue(ancestor.identity),
                         blockTheme.listMarkerColor
                     )
                 }
@@ -1772,7 +1771,6 @@ internal class StaticLayoutAndroidProseLayoutEngine(
         val codeInset: Int,
         val itemSpacing: Int,
         val firstMarkers: List<Pair<ViewerListItemAncestor, PreparedMarker>>,
-        val ancestorGutters: Map<Int, Int>,
         val markerAnchors: Map<Int, Int>
     )
 
@@ -1795,11 +1793,10 @@ internal class StaticLayoutAndroidProseLayoutEngine(
             disappearingListItemIdentities
         )
         val firstMarkers = placement.firstMarkers
-        val ancestorGutters = placement.ancestorGutters
         val listInset = placement.listInset
         val quoteInset = placement.quoteInset
         val codeInset = placement.codeInset
-        val textX = placement.textX
+        var textX = placement.textX
         val itemSpacing = placement.itemSpacing
         val customAtom = (block.inlines.singleOrNull() as? ViewerInline.Atom)?.takeIf {
             block.isBlockAtom && theme.viewerAtoms?.nodeTypes?.contains(it.nodeType) == true
@@ -1833,7 +1830,6 @@ internal class StaticLayoutAndroidProseLayoutEngine(
                         placement.markerAnchors.getValue(ancestor.identity),
                         cursorY,
                         bounds.bottom,
-                        ancestorGutters.getValue(ancestor.identity),
                         theme.listMarkerColor
                     )
             }
@@ -1985,7 +1981,6 @@ internal class StaticLayoutAndroidProseLayoutEngine(
                         placement.markerAnchors.getValue(ancestor.identity),
                         cursorY,
                         end,
-                        ancestorGutters.getValue(ancestor.identity),
                         theme.listMarkerColor
                     )
             }
@@ -2046,6 +2041,8 @@ internal class StaticLayoutAndroidProseLayoutEngine(
             usePlainText = plainTextLayout,
             holdsInlineNodes = attributed.holdsInlineNodes
         )
+        val rightToLeft = layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT
+        if (rightToLeft) textX -= listInset
         val codeTopInset = if (block.nodeType == "codeBlock") theme.codePaddingVerticalPx else 0
         val firstLineHeight = layout.getLineBottom(0) - layout.getLineTop(0)
         val markerTopProtection = firstMarkers.maxOfOrNull { (_, marker) ->
@@ -2194,13 +2191,19 @@ internal class StaticLayoutAndroidProseLayoutEngine(
         val firstLineTop = textTop + layout.getLineTop(0)
         val firstLineBottom = textTop + layout.getLineBottom(0)
         firstMarkers.forEach { (ancestor, marker) ->
+            val anchor = placement.markerAnchors.getValue(ancestor.identity)
+            val markerX = if (rightToLeft) {
+                val indent = anchor - theme.insetLeftPx - quoteInset
+                theme.insetLeftPx + contentWidth - indent - marker.widthPx
+            } else {
+                anchor
+            }
             fragments +=
                 markerFragment(
                     marker,
-                    placement.markerAnchors.getValue(ancestor.identity),
+                    markerX,
                     firstLineTop,
                     firstLineBottom,
-                    ancestorGutters.getValue(ancestor.identity),
                     theme.listMarkerColor
                 )
         }
@@ -2334,24 +2337,19 @@ internal class StaticLayoutAndroidProseLayoutEngine(
                     ).toInt()
             )
         }
-        val ancestorGutters = ancestorMarkers.associate { (ancestor, marker) ->
-            ancestor.identity to (
-                marker.widthPx +
-                    (
-                        marker.checkbox?.gap?.times(theme.density)?.toInt()
-                            ?: marker.gapPx ?: theme.listMarkerGapPx
-                        )
-                )
-        }
-        val listInset =
-            baseListInset +
-                ancestorMarkers.sumOf { (ancestor, _) ->
-                    listIndent(ancestor) + (ancestorGutters[ancestor.identity] ?: 0)
-                }
         val quoteInset = if (block.inBlockquote && theme.sourceTheme?.styleSheet == null) {
             theme.quoteBorderWidthPx + theme.quoteMarkerGapPx + theme.quoteIndentPx
         } else {
             0
+        }
+        var listInset = baseListInset
+        val markerAnchors = mutableMapOf<Int, Int>()
+        ancestorMarkers.forEach { (ancestor, marker) ->
+            listInset += listIndent(ancestor)
+            markerAnchors[ancestor.identity] = theme.insetLeftPx + quoteInset + listInset
+            val gap = marker.checkbox?.gap?.times(theme.density)?.toInt()
+                ?: marker.gapPx ?: theme.listMarkerGapPx
+            listInset += marker.widthPx + gap
         }
         val codeInset = if (block.nodeType == "codeBlock") theme.codePaddingHorizontalPx else 0
         val textX = theme.insetLeftPx + listInset + quoteInset + codeInset
@@ -2372,12 +2370,6 @@ internal class StaticLayoutAndroidProseLayoutEngine(
                 }
             }
         }
-        var inset = baseListInset
-        val markerAnchors = mutableMapOf<Int, Int>()
-        ancestorMarkers.forEach { (ancestor, _) ->
-            inset += listIndent(ancestor) + (ancestorGutters[ancestor.identity] ?: 0)
-            markerAnchors[ancestor.identity] = theme.insetLeftPx + quoteInset + inset
-        }
         return ListPlacement(
             textX,
             max(1, contentWidth - listInset - quoteInset - codeInset * 2),
@@ -2386,7 +2378,6 @@ internal class StaticLayoutAndroidProseLayoutEngine(
             codeInset,
             itemSpacing,
             ancestorMarkers.filter { (ancestor, _) -> ancestor.isFirstRenderableLeaf },
-            ancestorGutters,
             markerAnchors
         )
     }
@@ -3076,13 +3067,11 @@ internal class StaticLayoutAndroidProseLayoutEngine(
 
     private fun markerFragment(
         marker: PreparedMarker,
-        textX: Int,
+        x: Int,
         verticalTop: Int,
         verticalBottom: Int,
-        gutter: Int,
         color: Int
     ): PreparedProseFragment {
-        val x = textX - gutter
         val markerTop = verticalTop + (verticalBottom - verticalTop - marker.heightPx) / 2
         val layoutY = markerTop + marker.ascentPx - marker.baselinePx
         return PreparedProseFragment(

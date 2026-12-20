@@ -35,10 +35,38 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 internal class RichTextEditorViewTaskMarkersTest : RichTextEditorViewTestFixture() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `right to left task marker is tappable only in the right gutter`() {
+        val editor = EditorEditText(RuntimeEnvironment.getApplication())
+        editor.applyRenderJSON(singleTaskListRenderJson().replace("Task item", "12 שלום עולם"))
+        editor.measure(
+            View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY)
+        )
+        editor.layout(0, 0, editor.measuredWidth, editor.measuredHeight)
+        val layout = editor.layout
+        val y =
+            editor.totalPaddingTop +
+                (layout.editorTextLineTop(0) + layout.editorTextLineBottom(0)) / 2f
+        val markerStart = layout.getPrimaryHorizontal(0)
+        val markerEnd = layout.getPrimaryHorizontal(
+            LayoutConstants.TASK_LIST_MARKER_UNCHECKED.length
+        )
+        val right = editor.totalPaddingLeft + (markerStart + markerEnd) / 2f
+        assertTrue(
+            "RTL marker spans $markerStart..$markerEnd, width=${layout.width}, text=${editor.text}",
+            markerStart > markerEnd && markerEnd > layout.width / 2f
+        )
+        assertEquals("marker at $right, $y", 0, editor.taskListMarkerScalarHitAt(right, y))
+        assertNull(editor.taskListMarkerScalarHitAt(editor.width - right, y))
+    }
+
     @Test
     fun `tapping rendered task marker toggles without moving selection`() {
         val context = Robolectric.buildActivity(Activity::class.java)

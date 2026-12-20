@@ -705,6 +705,9 @@ final class RenderBridge {
                         && elements.indices.contains(elementIndex + 1)
                         && elements[elementIndex + 1]["type"] as? String == "blockEnd"
                     closeStyledBlock(endedBlock, ancestors: endedAncestors, in: result, theme: theme, baseFont: baseFont, textColor: textColor, omitBottomMargin: omitBottomMargin)
+                    if endedBlock.listMarkerContext != nil {
+                        alignListText(in: result, from: endedBlock.styleStart)
+                    }
                     if EditorStyleSheet.element(endedBlock.nodeType) == "codeBlock", endedBlock.styleStart < result.length {
                         result.addAttribute(editorCodeBlockAttribute, value: EditorCodeBlockPresentation(language: endedBlock.language), range: NSRange(location: endedBlock.styleStart, length: result.length - endedBlock.styleStart))
                     }

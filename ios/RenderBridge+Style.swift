@@ -3,6 +3,20 @@ import ImageIO
 import UIKit
 
 extension RenderBridge {
+    static func alignListText(in result: NSMutableAttributedString, from start: Int) {
+        guard start < result.length else { return }
+        let range = NSRange(location: start, length: result.length - start)
+        let text = result.mutableString.substring(with: range)
+        guard EditorTextAlignment.startsRightToLeft(text, in: NSRange(location: 0, length: range.length)) else { return }
+        // TextKit can resolve natural alignment to the UI direction even with an RTL indent.
+        result.enumerateAttribute(.paragraphStyle, in: range) { value, run, _ in
+            guard let style = value as? NSParagraphStyle, style.alignment == .natural,
+                  let aligned = style.mutableCopy() as? NSMutableParagraphStyle else { return }
+            aligned.alignment = .right
+            result.addAttribute(.paragraphStyle, value: aligned, range: run)
+        }
+    }
+
     static func isListContinuationParagraph(_ paragraphStart: Int, in text: NSAttributedString) -> Bool {
         guard paragraphStart > 0, paragraphStart <= text.length else { return false }
         return text.attribute(RenderBridgeAttributes.blockBoundary, at: paragraphStart - 1, effectiveRange: nil) as? Bool != true

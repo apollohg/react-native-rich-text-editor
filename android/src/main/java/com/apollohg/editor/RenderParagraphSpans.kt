@@ -170,7 +170,11 @@ class CenteredBulletSpan(
         // Use body text metrics (not the marker's inflated font) for centering.
         paint.textSize = bodyFontSizePx
         val fm = paint.fontMetrics
-        val centerX = resolvedCenterX(x)
+        val centerX = if (text.isRightToLeftParagraphAt(start)) {
+            x + markerGapToTextPx + bulletRadiusPx
+        } else {
+            resolvedCenterX(x)
+        }
         val centerY = y + (fm.ascent + fm.descent) / 2f
         canvas.drawCircle(centerX, centerY, bulletRadiusPx, paint)
 

@@ -9,9 +9,6 @@ let preparedStrikeAttribute = NSAttributedString.Key("PREPPreparedStrike")
 final class CoreTextProseLayoutEngine {
     private static let paragraphSeparators: Set<unichar> = [0x000A, 0x000D, 0x2029]
     private static let lineBreaks = paragraphSeparators.union([0x2028])
-    private static let firstStrongRightToLeft = try? NSRegularExpression(
-        pattern: #"^[^\p{bc=L}\p{bc=R}\p{bc=AL}]*[\p{bc=R}\p{bc=AL}]"#
-    )
     private static let firstPrintableASCII: UInt8 = 0x20
     private static let lastPrintableASCII: UInt8 = 0x7E
     static let maxTablePreparationWorkers = 4
@@ -1297,7 +1294,7 @@ final class CoreTextProseLayoutEngine {
         let markerColor = placement.markerColor
         let checkbox = placement.checkbox
         let codeInset = block.nodeType == "codeBlock" ? theme.codePaddingHorizontal : 0
-        let textX = contentX + listInset + quoteInset + codeInset + box.inset.left
+        var textX = contentX + listInset + quoteInset + codeInset + box.inset.left
         let itemSpacing = placement.itemSpacing
         if block.isBlockAtom, let atoms = theme.viewerAtoms,
            atoms.nodeTypes.contains(block.nodeType),
@@ -1463,11 +1460,15 @@ final class CoreTextProseLayoutEngine {
         var firstLineBounds: CGRect?
         let alignment = (paint.textValues["textAlign"] as? String).flatMap(EditorTextAlignment.init(rawValue:))
         let isJustified = alignment == .justify
+        let rightToLeft = EditorTextAlignment.startsRightToLeft(
+            attributed.string.string, in: NSRange(location: 0, length: text.length)
+        )
+        if rightToLeft { textX -= listInset }
         let leadingSlackShare: CGFloat = switch alignment {
         case .left: 0
         case .center: 0.5
         case .right: 1
-        case .justify, nil: Self.startsRightToLeft(attributed.string) ? 1 : 0
+        case .justify, nil: rightToLeft ? 1 : 0
         }
         func alignmentOffset(lineWidth: CGFloat) -> CGFloat {
             max(0, availableWidth - lineWidth) * leadingSlackShare
@@ -1623,7 +1624,9 @@ final class CoreTextProseLayoutEngine {
             fragments.append(.init(kind: .border, bounds: border, color: theme.quoteBorderColor.cgColor, strokeWidth: theme.quoteBorderWidth))
         }
         if let marker, let firstLineBounds {
-            let markerX = textX - markerGutter
+            let markerX = rightToLeft
+                ? textX + availableWidth + markerGutter - marker.width
+                : textX - markerGutter
             let markerHeight = marker.ascent + marker.descent
             let markerTop = firstLineBounds.midY - markerHeight / 2
             let markerBaseline = markerTop + marker.ascent
@@ -1782,10 +1785,6 @@ final class CoreTextProseLayoutEngine {
                 directions[index]
             ))
         }
-    }
-
-    private static func startsRightToLeft(_ text: NSAttributedString) -> Bool {
-        firstStrongRightToLeft?.firstMatch(in: text.string, range: NSRange(location: 0, length: text.length)) != nil
     }
 
     private static func glyphExtent(of characters: NSRange, in line: CTLine) -> ClosedRange<CGFloat>? {

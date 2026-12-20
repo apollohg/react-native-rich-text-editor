@@ -1,5 +1,6 @@
 package com.apollohg.editor
 
+import android.text.Layout
 import android.text.Spanned
 import android.view.MotionEvent
 import com.apollohg.editor.EditorEditText.Companion.MARKER_TAP_HORIZONTAL_SLOP_DP
@@ -73,10 +74,13 @@ internal fun EditorEditText.taskListMarkerScalarHitAt(x: Float, y: Float): Int? 
     val lineStart = textLayout.getLineStart(line).coerceIn(0, spanned.length)
     val lineEnd = textLayout.getLineEnd(line).coerceIn(lineStart, spanned.length)
     val markerEnd = renderedTaskListMarkerEnd(spanned, lineStart, lineEnd) ?: return null
-    val markerRight = textLayout.getPrimaryHorizontal(markerEnd).coerceAtLeast(
-        textLayout.getPrimaryHorizontal(lineStart)
-    ) + MARKER_TAP_HORIZONTAL_SLOP_DP * resources.displayMetrics.density
-    if (localX > markerRight) {
+    val startX = textLayout.getPrimaryHorizontal(lineStart)
+    val endX = textLayout.getPrimaryHorizontal(markerEnd)
+    val slop = MARKER_TAP_HORIZONTAL_SLOP_DP * resources.displayMetrics.density
+    // Include the leading gutter, but never extend the target across the text.
+    if (textLayout.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT) {
+        if (localX < minOf(startX, endX) - slop) return null
+    } else if (localX > maxOf(startX, endX) + slop) {
         return null
     }
 

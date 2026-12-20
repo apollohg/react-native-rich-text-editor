@@ -44,6 +44,36 @@ import org.robolectric.annotation.GraphicsMode
 internal class RenderBridgeListsTest : RenderBridgeTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `right to left bullets preserve the configured text side gap when wrapping`() {
+        val word = "שלום"
+        val json = """[
+            {"type":"blockStart","nodeType":"listItem","depth":0,"listContext":{"ordered":false}},
+            {"type":"blockStart","nodeType":"paragraph","depth":1},
+            {"type":"textRun","text":"${"$word ".repeat(10)}","marks":[]},
+            {"type":"blockEnd"},{"type":"blockEnd"}
+        ]"""
+        val gap = 12
+        val theme = EditorTheme.fromJson(
+            """{"version":1,"styles":{"bulletList":{"indent":0},
+                "listMarker":{"gap":$gap,"color":"#ff0000ff"}}}"""
+        )
+        val result = RenderBridge.buildSpannable(json, baseFontSize, Color.BLACK, theme)
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = baseFontSize }
+        val layout = EditorDocumentLayout(result, paint, 180)
+        assertTrue(layout.lineCount > 1)
+        val textStart = layout.getPrimaryHorizontal(result.indexOf(word))
+        assertEquals(textStart, layout.getPrimaryHorizontal(layout.getLineStart(1)), 0.01f)
+        val bitmap = Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
+        layout.draw(Canvas(bitmap))
+        val markerLeft = (0 until bitmap.width).firstOrNull { x ->
+            (0 until layout.getLineBottom(0)).any { y -> bitmap.getPixel(x, y) == Color.RED }
+        }
+        assertNotNull("the styled bullet must be drawn", markerLeft)
+        assertEquals("gap from text edge to bullet", gap.toFloat(), markerLeft!! - textStart, 1f)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `render - paragraph padding does not change the list marker width`() {
         val json = """[
             {"type":"blockStart","nodeType":"listItem","depth":0,"listContext":{"ordered":true,"index":1}},

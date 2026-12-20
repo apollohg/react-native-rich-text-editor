@@ -39,10 +39,55 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 internal class PreparedProseLayoutMarkersTest : PreparedProseLayoutTestFixture() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `list markers follow each items reading direction`() {
+        val width = 220
+        val bullet = ViewerListContext(false, 1, null, false, true)
+        val contexts =
+            listOf(bullet.copy(ordered = true, index = 12), bullet, bullet.copy(kind = "task"))
+        val samples = listOf("12 שלום עולם", "English שלום", "مرحبا بالعالم")
+        val blocks = samples.mapIndexed { index, text ->
+            ViewerBlock(
+                nodeType = "paragraph",
+                depth = 1,
+                inBlockquote = false,
+                listContext = contexts[index],
+                listItemBoundary = ViewerListItemBoundary(index, 0, true, true),
+                inlines = listOf(ViewerInline.Text(text, emptyList())),
+                listItemAncestors = listOf(
+                    ViewerListItemAncestor(index, contexts[index], 0, true, true)
+                )
+            )
+        }
+        val key = "mixed-direction-list"
+        val layout = StaticLayoutAndroidProseLayoutEngine().prepare(
+            document = ViewerDocument(key, blocks, false, 0),
+            key = testLayoutKey(key),
+            theme = PreparedProseTheme.resolve(null, density = 1f),
+            widthPx = width,
+            density = 1f,
+            collapsesWhenEmpty = false
+        )
+        assertEquals(samples.size, layout.blocks.size)
+        layout.blocks.forEachIndexed { index, block ->
+            val marker = block.fragments.single {
+                it.kind == PreparedProseFragmentKind.MARKER
+            }.bounds
+            val text = block.fragments.first { it.kind == PreparedProseFragmentKind.TEXT }.bounds
+            assertTrue(marker.left >= 0 && marker.right <= width)
+            assertTrue(
+                "${samples[index]} marker=$marker text=$text",
+                if (index == 1) marker.right < text.left else marker.left > text.right
+            )
+        }
+    }
+
     @Test
     fun `ordered markers use default schemes by semantic ancestor depth`() {
         val orderedContext = ViewerListContext(

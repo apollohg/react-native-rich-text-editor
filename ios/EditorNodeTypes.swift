@@ -50,6 +50,14 @@ enum EditorTextAlignment: String {
     case right
     case justify
 
+    private static let firstStrongRightToLeft = try? NSRegularExpression(
+        pattern: #"[^\p{bc=L}\p{bc=R}\p{bc=AL}]*[\p{bc=R}\p{bc=AL}]"#
+    )
+
+    static func startsRightToLeft(_ text: String, in range: NSRange) -> Bool {
+        firstStrongRightToLeft?.firstMatch(in: text, options: .anchored, range: range) != nil
+    }
+
     static let setCommand = "setTextAlign"
     private static let setJustifyCommand = "setTextAlignJustify"
     private static let unsetCommand = "unsetTextAlign"
