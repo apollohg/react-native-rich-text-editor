@@ -184,12 +184,8 @@ enum EditorV2Shadow {
         adapter(for: id)?.toggleMark(markName, anchor: scalarAnchor, head: scalarHead) ?? "{}"
     }
 
-    static func setMarkAtSelectionScalar(id: UInt64, scalarAnchor: UInt32, scalarHead: UInt32, markName: String, attrsJson: String) -> String {
-        adapter(for: id)?.setMark(markName, attrsJson: attrsJson, anchor: scalarAnchor, head: scalarHead) ?? "{}"
-    }
-
-    static func unsetMarkAtSelectionScalar(id: UInt64, scalarAnchor: UInt32, scalarHead: UInt32, markName: String) -> String {
-        adapter(for: id)?.unsetMark(markName, anchor: scalarAnchor, head: scalarHead) ?? "{}"
+    static func setTextColorAtSelectionScalar(id: UInt64, scalarAnchor: UInt32, scalarHead: UInt32, color: String?) -> String {
+        adapter(for: id)?.setTextColor(color, anchor: scalarAnchor, head: scalarHead) ?? "{}"
     }
 
     static func toggleBlockquoteAtSelectionScalar(id: UInt64, scalarAnchor: UInt32, scalarHead: UInt32) -> String {

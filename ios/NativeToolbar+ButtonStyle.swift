@@ -78,11 +78,11 @@ extension EditorAccessoryToolbarView {
         case .action:
             return (
                 enabled: !item.isDisabled,
-                active: item.isActive
+                active: item.activeWhen?.matches(state) ?? item.isActive
             )
         case .textColor:
             return (
-                enabled: state.allowedMarks.contains(EditorStyleSheet.textStyleMark),
+                enabled: state.commands[EditorV2Adapter.setTextColorCommand] == true,
                 active: item.textColor != nil && item.textColor == state.textColor
             )
         case .group:

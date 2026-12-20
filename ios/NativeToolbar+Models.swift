@@ -1,13 +1,17 @@
 import UIKit
 
 struct NativeToolbarState {
+    private static let markAttrsKey = "markAttrs"
     let marks: [String: Bool]
+    let markAttrs: [String: [String: Any]]
     let nodes: [String: Bool]
     let commands: [String: Bool]
     let allowedMarks: Set<String>
     let insertableNodes: Set<String>
     let textAlign: String?
-    let textColor: String?
+    var textColor: String? {
+        markAttrs[EditorStyleSheet.textStyleMark]?[EditorStyleSheet.textColorAttribute] as? String
+    }
     let canUndo: Bool
     let canRedo: Bool
 
@@ -30,10 +34,10 @@ struct NativeToolbarState {
         canUndo: Bool,
         canRedo: Bool,
         textAlign: String? = nil,
-        textColor: String? = nil
+        markAttrs: [String: [String: Any]] = [:]
     ) {
         self.textAlign = textAlign
-        self.textColor = textColor
+        self.markAttrs = markAttrs
         self.marks = marks
         self.nodes = nodes
         self.commands = commands
@@ -65,7 +69,7 @@ struct NativeToolbarState {
             canUndo: (historyState["canUndo"] as? Bool) ?? false,
             canRedo: (historyState["canRedo"] as? Bool) ?? false,
             textAlign: activeState["textAlign"] as? String,
-            textColor: ToolbarTextColor.activeColor(in: activeState)
+            markAttrs: activeState[Self.markAttrsKey] as? [String: [String: Any]] ?? [:]
         )
     }
 
@@ -153,13 +157,26 @@ enum ToolbarGroupMenuLayout: String {
     case palette
 }
 
-enum ToolbarTextColor {
-    private static let markAttrsKey = "markAttrs"
+struct ToolbarActionCondition {
+    let mark: String
+    let attribute: String
+    let value: NSObject
 
-    static func activeColor(in activeState: [String: Any]) -> String? {
-        let markAttrs = activeState[markAttrsKey] as? [String: Any]
-        let textStyle = markAttrs?[EditorStyleSheet.textStyleMark] as? [String: Any]
-        return textStyle?[EditorStyleSheet.textColorAttribute] as? String
+    init?(_ raw: Any?) {
+        guard let condition = raw as? [String: Any],
+              let mark = condition["mark"] as? String,
+              let attribute = condition["attribute"] as? String,
+              let value = condition["value"] as? NSObject,
+              value is NSString || value is NSNumber || value is NSNull else { return nil }
+        self.mark = mark
+        self.attribute = attribute
+        self.value = value
+    }
+
+    func matches(_ state: NativeToolbarState) -> Bool {
+        guard let actual = state.markAttrs[mark]?[attribute] else { return false }
+        // Foundation otherwise considers true and 1 equal.
+        return EditorV2Adapter.exactBool(actual) == EditorV2Adapter.exactBool(value) && value.isEqual(actual)
     }
 }
 
@@ -339,6 +356,7 @@ struct NativeToolbarItem {
     var command: ToolbarCommand?
     var nodeType: String?
     var isActive: Bool = false
+    var activeWhen: ToolbarActionCondition?
     var isDisabled: Bool = false
     var placement: ToolbarItemPlacement?
     var presentation: ToolbarGroupPresentation?
@@ -516,6 +534,7 @@ struct NativeToolbarItem {
                 label: label,
                 icon: icon,
                 isActive: (rawItem["isActive"] as? Bool) ?? false,
+                activeWhen: ToolbarActionCondition(rawItem["activeWhen"]),
                 isDisabled: (rawItem["isDisabled"] as? Bool) ?? false,
                 placement: placement,
                 buttonStyle: buttonStyle

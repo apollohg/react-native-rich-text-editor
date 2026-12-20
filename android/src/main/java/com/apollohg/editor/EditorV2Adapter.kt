@@ -976,6 +976,13 @@ internal class EditorV2Adapter private constructor(
         head
     )
 
+    override fun setTextColor(color: String?, anchor: Int, head: Int): String? = commandAtSelection(
+        JSONObject().put("type", EditorV2Driver.SET_TEXT_COLOR_COMMAND)
+            .put(TEXT_COLOR_ATTRIBUTE, color ?: JSONObject.NULL),
+        anchor,
+        head
+    )
+
     override fun setTextAlign(align: String, anchor: Int, head: Int): String? {
         if (EditorTextAlignment.fromWireValue(align) == null) {
             emit(contractError("Unsupported text alignment"))

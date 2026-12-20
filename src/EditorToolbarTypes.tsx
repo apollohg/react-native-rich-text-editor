@@ -158,8 +158,8 @@ export interface EditorToolbarButtonStyle {
  * - `list` : toggles the given list type.
  * - `command` : runs an {@link EditorToolbarCommand}.
  * - `node` : inserts the named node type, e.g. `'horizontalRule'`.
- * - `action` : host-defined; calls `onToolbarAction` with its `key`, and the
- *   host supplies `isActive`/`isDisabled` since the engine knows nothing about it.
+ * - `action` : calls `onToolbarAction` with its `key`. The host can set
+ *   `isActive` and `isDisabled`, or bind the active state to a mark attribute.
  */
 export type EditorToolbarLeafItem = (
     | {
@@ -244,6 +244,12 @@ export type EditorToolbarLeafItem = (
           label: string;
           icon: EditorToolbarIcon;
           isActive?: boolean;
+          /** Overrides isActive. Matches the selection's exact attribute value, including explicit null. */
+          activeWhen?: {
+              mark: string;
+              attribute: string;
+              value: string | number | boolean | null;
+          };
           isDisabled?: boolean;
           placement?: EditorToolbarItemPlacement;
       }

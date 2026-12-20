@@ -17,8 +17,7 @@ import {
 import { ATOM_CONTENT_NATIVE_ID_PREFIX, ATOM_NATIVE_ID_PREFIX } from './atomConstants';
 import { AtomHost, atomIsVisible } from './AtomHost';
 import { IMAGE_NODE_NAME } from './schemas';
-import { activeTextColor } from './TextColor';
-import { TEXT_STYLE_MARK_NAME } from './schemaPresets';
+import { activeTextColor, SET_TEXT_COLOR_COMMAND } from './TextColor';
 import {
     EditorToolbar,
     EditorToolbarFrameOwnerProvider,
@@ -592,7 +591,7 @@ export function useRichTextEditorPresentation(
 
     const isTextColorActive = activeTextColor(activeState) != null;
 
-    const allowsTextColor = activeState.allowedMarks.includes(TEXT_STYLE_MARK_NAME);
+    const allowsTextColor = activeState.commands[SET_TEXT_COLOR_COMMAND] === true;
 
     const cachedToolbarItems = toolbarItemsSerializationCacheRef.current;
 
@@ -737,7 +736,7 @@ export function useRichTextEditorPresentation(
             {shouldRenderJsToolbar ? (
                 <View
                     testID={'native-editor-js-toolbar'}
-                    style={{ marginTop: inlineToolbarMarginTop }}
+                    style={{ alignSelf: 'stretch', marginTop: inlineToolbarMarginTop }}
                 >
                     <EditorToolbarFrameOwnerProvider ownerId={toolbarFrameOwnerId}>
                         <EditorToolbar

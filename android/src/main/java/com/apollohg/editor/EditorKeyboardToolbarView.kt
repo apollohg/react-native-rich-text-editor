@@ -65,6 +65,7 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
     private var expandedGroupKey: String? = null
     private var rebuildGeneration: Int = 0
     private var groupPopup: PopupMenu? = null
+    private var refreshGroupPopup: (() -> Unit)? = null
     private var swatchPopup: EditorToolbarSwatchPopup? = null
     private val bindings = mutableListOf<ButtonBinding>()
     private val separators = mutableListOf<View>()
@@ -190,6 +191,7 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
             binding.button.isSelected = active
             updateButtonAppearance(binding, enabled, active)
         }
+        refreshGroupPopup?.invoke()
     }
 
     fun setMentionSuggestions(
@@ -481,6 +483,7 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
     private fun dismissGroupPopups() {
         groupPopup?.dismiss()
         groupPopup = null
+        refreshGroupPopup = null
         swatchPopup?.dismiss()
         swatchPopup = null
     }
@@ -533,23 +536,47 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
             }
             requests.forEach { it.close() }
             requests.clear()
-            if (groupPopup === popupMenu) groupPopup = null
-        }
-        popupMenu.setForceShowIcon(item.items.any { it.icon?.imageSource != null })
-        item.items.forEachIndexed { index, child ->
-            val (enabled, active) = buttonState(child, state)
-            val menuItem = popupMenu.menu.add(0, index, index, menuItemTitle(child, active))
-            menuItem.isEnabled = enabled
-            child.icon?.imageSource?.let { source ->
-                val size = resolvedMenuIconSizePx(child)
-                val request = ToolbarImageRequest(context, source, size) { drawable ->
-                    if (!dismissed) {
-                        updateMenuItemImage(menuItem, child, drawable, enabled, active)
-                    }
-                }
-                requests.add(request)
+            if (groupPopup === popupMenu) {
+                groupPopup = null
+                refreshGroupPopup = null
             }
         }
+        val icons = mutableMapOf<Int, Drawable?>()
+        fun refreshRow(index: Int, child: NativeToolbarItem) {
+            val menuItem = popupMenu.menu.getItem(index)
+            val (enabled, active) = buttonState(child, state)
+            menuItem.isEnabled = enabled
+            menuItem.title = menuItemTitle(child, active)
+            if (index in icons) {
+                updateMenuItemImage(menuItem, child, icons[index], enabled, active)
+            }
+        }
+        popupMenu.setForceShowIcon(
+            item.items.any {
+                it.icon?.imageSource != null ||
+                    it.icon?.defaultId != null
+            }
+        )
+        item.items.forEachIndexed { index, child ->
+            popupMenu.menu.add(0, index, index, child.label)
+            val icon = child.icon
+            val size = resolvedMenuIconSizePx(child)
+            if (icon?.defaultId != null) {
+                icons[index] = icon.menuDrawable(context, size)
+            }
+            refreshRow(index, child)
+            icon?.imageSource?.let { source ->
+                requests.add(
+                    ToolbarImageRequest(context, source, size) { drawable ->
+                        if (!dismissed) {
+                            icons[index] = drawable
+                            refreshRow(index, child)
+                        }
+                    }
+                )
+            }
+        }
+        refreshGroupPopup = { item.items.forEachIndexed(::refreshRow) }
         popupMenu.setOnMenuItemClickListener { menuItem ->
             val child =
                 item.items.getOrNull(menuItem.itemId) ?: return@setOnMenuItemClickListener false
@@ -869,10 +896,13 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
                 Pair(state.insertableNodes.contains(nodeType), state.nodes[nodeType] == true)
             }
 
-            ToolbarItemKind.ACTION -> Pair(!item.isDisabled, item.isActive)
+            ToolbarItemKind.ACTION -> Pair(
+                !item.isDisabled,
+                item.activeWhen?.matches(state) ?: item.isActive
+            )
 
             ToolbarItemKind.TEXT_COLOR -> Pair(
-                state.allowedMarks.contains(TEXT_STYLE_MARK),
+                state.commands[EditorV2Driver.SET_TEXT_COLOR_COMMAND] == true,
                 item.textColor != null && item.textColor == state.textColor
             )
 

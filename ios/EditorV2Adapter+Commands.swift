@@ -23,6 +23,18 @@ extension EditorV2Adapter {
         }
     }
 
+    static let setTextColorCommand = "setTextColor"
+
+    func setTextColor(_ color: String?, anchor: UInt32, head: UInt32) -> String? {
+        guard beginRuntimeOperation() else { return nil }
+        defer { endRuntimeOperation() }
+        return commandAtSelection(
+            ["type": Self.setTextColorCommand, EditorStyleSheet.textColorAttribute: color as Any? ?? NSNull()],
+            anchor: anchor,
+            head: head
+        )
+    }
+
     func setTextAlign(_ alignment: String?, anchor: UInt32, head: UInt32) -> String? {
         guard beginRuntimeOperation() else { return nil }
         defer { endRuntimeOperation() }

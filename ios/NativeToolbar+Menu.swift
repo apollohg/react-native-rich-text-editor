@@ -18,8 +18,17 @@ extension EditorAccessoryToolbarView {
                         tintable: child.icon?.tintable ?? true
                     )
                 }
+            } else if let name = child.icon?.resolvedSFSymbolName(), let symbol = UIImage(systemName: name) {
+                image = symbol
+            } else if child.icon?.defaultId != nil, let glyph = child.icon?.resolvedGlyphText() {
+                let text = NSAttributedString(string: glyph, attributes: [
+                    .font: UIFont.systemFont(ofSize: resolvedButtonIconSize(for: child), weight: .semibold)
+                ])
+                image = UIGraphicsImageRenderer(size: text.size()).image { _ in
+                    text.draw(at: .zero)
+                }.withRenderingMode(.alwaysTemplate)
             } else {
-                image = child.icon?.resolvedSFSymbolName().flatMap { UIImage(systemName: $0) }
+                image = nil
             }
             var title = child.label ?? child.icon?.resolvedGlyphText() ?? "Item"
             if child.icon?.imageSource != nil, image == nil {

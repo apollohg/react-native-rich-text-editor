@@ -4,9 +4,7 @@ import { type useEditorToolbarItems } from './useEditorToolbarItems';
 import { type useEditorToolbarInteractions } from './useEditorToolbarInteractions';
 import {
     GROUP_CONTENT_PADDING,
-    MENU_MARGIN,
-    MENU_WIDTH,
-    resolveMenuHeight,
+    resolveMenuFrame,
     resolveToolbarButtonVisuals,
     resolveToolbarMetrics,
     styles,
@@ -46,6 +44,7 @@ export function useEditorToolbarPresentation(
             | 'handleToolbarLayout'
             | 'resolvedShowTopBorder'
             | 'handleMenuLayout'
+            | 'menuKeyboardTop'
         >
 ) {
     const {
@@ -71,13 +70,10 @@ export function useEditorToolbarPresentation(
         endItems,
         menuCardRef,
         handleMenuLayout,
+        menuKeyboardTop,
     } = context;
 
     const menuGroup = menuState != null ? (groupsByKey.get(menuState.groupKey) ?? null) : null;
-
-    const menuHeight = menuGroup
-        ? resolveMenuHeight(menuGroup.menuLayout, menuGroup.children.length)
-        : 0;
 
     const {
         toolbarHeight: resolvedToolbarHeight,
@@ -86,28 +82,6 @@ export function useEditorToolbarPresentation(
     } = resolveToolbarMetrics(theme);
 
     const resolvedSeparatorHeight = Math.max(16, resolvedButtonHeight - 12);
-
-    const menuTop =
-        menuState == null
-            ? 0
-            : Math.max(
-                MENU_MARGIN,
-                Math.min(
-                    menuState.y + menuState.height + 8,
-                    windowHeight - menuHeight - MENU_MARGIN
-                )
-            );
-
-    const menuLeft =
-        menuState == null
-            ? 0
-            : Math.max(
-                MENU_MARGIN,
-                Math.min(
-                    menuState.x + menuState.width - MENU_WIDTH,
-                    windowWidth - MENU_WIDTH - MENU_MARGIN
-                )
-            );
 
     const resolveButtonVisuals = (
         button: Pick<ToolbarButton, 'buttonStyle' | 'isActive' | 'isDisabled'>
@@ -402,7 +376,11 @@ export function useEditorToolbarPresentation(
                     animationType={'fade'}
                     onRequestClose={() => setMenuState(null)}
                 >
-                    <Pressable style={styles.menuBackdrop} onPress={() => setMenuState(null)}>
+                    <Pressable
+                        accessible={false}
+                        style={styles.menuBackdrop}
+                        onPress={() => setMenuState(null)}
+                    >
                         <View
                             ref={menuCardRef}
                             testID={'editor-toolbar-menu-card'}
@@ -410,31 +388,100 @@ export function useEditorToolbarPresentation(
                             onLayout={handleMenuLayout}
                             style={[
                                 styles.menuCard,
-                                menuGroup.menuLayout === 'palette' ? styles.palette : styles.menuList,
+                                resolveMenuFrame(
+                                    menuState,
+                                    menuGroup.menuLayout,
+                                    menuGroup.children.length,
+                                    windowWidth,
+                                    Math.min(windowHeight, menuKeyboardTop ?? windowHeight)
+                                ),
                                 {
-                                    top: menuTop,
-                                    left: menuLeft,
                                     backgroundColor: theme?.backgroundColor ?? TOOLBAR_BG,
                                     borderColor: theme?.borderColor ?? MENU_BORDER,
                                 },
                             ]}
                         >
-                            {menuGroup.children.map(button => {
-                                const visuals = resolveButtonVisuals(button);
+                            <ScrollView
+                                alwaysBounceVertical={false}
+                                keyboardShouldPersistTaps="always"
+                                contentContainerStyle={
+                                    menuGroup.menuLayout === 'palette'
+                                        ? styles.palette
+                                        : styles.menuList
+                                }
+                            >
+                                {menuGroup.children.map(button => {
+                                    const visuals = resolveButtonVisuals(button);
 
-                                if (button.swatchColor !== undefined) {
+                                    if (button.swatchColor !== undefined) {
+                                        return (
+                                            <Pressable
+                                                key={button.key}
+                                                testID={'editor-toolbar-swatch'}
+                                                onPressIn={handleToolbarPressIn}
+                                                onPressOut={handleToolbarPressOut}
+                                                onPress={() => handleButtonPress(button)}
+                                                disabled={button.isDisabled}
+                                                style={[
+                                                    styles.swatch,
+                                                    button.isActive && {
+                                                        borderColor: swatchForegroundColor,
+                                                    },
+                                                    button.isDisabled && styles.swatchDisabled,
+                                                ]}
+                                                accessibilityRole={'button'}
+                                                accessibilityLabel={button.label}
+                                                accessibilityState={{
+                                                    selected: button.isActive,
+                                                    disabled: button.isDisabled,
+                                                }}
+                                            >
+                                                {button.swatchColor === null ? (
+                                                    <View
+                                                        style={[
+                                                            styles.swatchFill,
+                                                            styles.swatchDefaultFill,
+                                                            { borderColor: swatchForegroundColor },
+                                                        ]}
+                                                    >
+                                                        <View
+                                                            style={[
+                                                                styles.swatchDefaultStroke,
+                                                                {
+                                                                    backgroundColor:
+                                                                        swatchForegroundColor,
+                                                                },
+                                                            ]}
+                                                        />
+                                                    </View>
+                                                ) : (
+                                                    <View
+                                                        style={[
+                                                            styles.swatchFill,
+                                                            { backgroundColor: button.swatchColor },
+                                                        ]}
+                                                    />
+                                                )}
+                                            </Pressable>
+                                        );
+                                    }
+
                                     return (
                                         <Pressable
                                             key={button.key}
-                                            testID={'editor-toolbar-swatch'}
                                             onPressIn={handleToolbarPressIn}
                                             onPressOut={handleToolbarPressOut}
                                             onPress={() => handleButtonPress(button)}
                                             disabled={button.isDisabled}
-                                            style={[
-                                                styles.swatch,
-                                                button.isActive && { borderColor: swatchForegroundColor },
-                                                button.isDisabled && styles.swatchDisabled,
+                                            style={({ pressed }) => [
+                                                styles.menuItem,
+                                                {
+                                                    backgroundColor: visuals.backgroundColor,
+                                                },
+                                                pressed &&
+                                                    !button.isDisabled && {
+                                                        opacity: 0.75,
+                                                    },
                                             ]}
                                             accessibilityRole={'button'}
                                             accessibilityLabel={button.label}
@@ -443,72 +490,24 @@ export function useEditorToolbarPresentation(
                                                 disabled: button.isDisabled,
                                             }}
                                         >
-                                            {button.swatchColor === null ? (
-                                                <View
-                                                    style={[
-                                                        styles.swatchFill,
-                                                        styles.swatchDefaultFill,
-                                                        { borderColor: swatchForegroundColor },
-                                                    ]}
-                                                >
-                                                    <View
-                                                        style={[
-                                                            styles.swatchDefaultStroke,
-                                                            { backgroundColor: swatchForegroundColor },
-                                                        ]}
-                                                    />
-                                                </View>
-                                            ) : (
-                                                <View
-                                                    style={[
-                                                        styles.swatchFill,
-                                                        { backgroundColor: button.swatchColor },
-                                                    ]}
-                                                />
-                                            )}
+                                            <ToolbarIcon
+                                                icon={button.icon}
+                                                itemKey={button.key}
+                                                isActive={button.isActive === true}
+                                                isDisabled={button.isDisabled === true}
+                                                renderToolbarIcon={renderToolbarIcon}
+                                                color={visuals.color}
+                                                size={visuals.iconSize}
+                                            />
+                                            <Text
+                                                style={[styles.menuLabel, { color: visuals.color }]}
+                                            >
+                                                {button.label}
+                                            </Text>
                                         </Pressable>
                                     );
-                                }
-
-                                return (
-                                    <Pressable
-                                        key={button.key}
-                                        onPressIn={handleToolbarPressIn}
-                                        onPressOut={handleToolbarPressOut}
-                                        onPress={() => handleButtonPress(button)}
-                                        disabled={button.isDisabled}
-                                        style={({ pressed }) => [
-                                            styles.menuItem,
-                                            {
-                                                backgroundColor: visuals.backgroundColor,
-                                            },
-                                            pressed &&
-                                                !button.isDisabled && {
-                                                opacity: 0.75,
-                                            },
-                                        ]}
-                                        accessibilityRole={'button'}
-                                        accessibilityLabel={button.label}
-                                        accessibilityState={{
-                                            selected: button.isActive,
-                                            disabled: button.isDisabled,
-                                        }}
-                                    >
-                                        <ToolbarIcon
-                                            icon={button.icon}
-                                            itemKey={button.key}
-                                            isActive={button.isActive === true}
-                                            isDisabled={button.isDisabled === true}
-                                            renderToolbarIcon={renderToolbarIcon}
-                                            color={visuals.color}
-                                            size={visuals.iconSize}
-                                        />
-                                        <Text style={[ styles.menuLabel, { color: visuals.color } ]}>
-                                            {button.label}
-                                        </Text>
-                                    </Pressable>
-                                );
-                            })}
+                                })}
+                            </ScrollView>
                         </View>
                     </Pressable>
                 </Modal>

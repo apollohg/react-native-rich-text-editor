@@ -17,6 +17,7 @@ const SOURCE = { uri: 'file:///bundle/icon.png', width: 24, height: 24, scale: 2
 it.each(['up', 'down', 'none'] as const)('preserves %s disclosure and resolves group image assets across the native bridge', disclosure => {
     const resolve = jest.spyOn(Image, 'resolveAssetSource').mockReturnValue(SOURCE);
     const icon = { type: 'image' as const, source: ASSET_ID, tintable: false, fallbackText: 'I' };
+    const activeWhen = { mark: 'textStyle', attribute: 'size', value: null };
     const items: EditorToolbarItem[] = [
         {
             type: 'group',
@@ -27,7 +28,7 @@ it.each(['up', 'down', 'none'] as const)('preserves %s disclosure and resolves g
             icon,
             items: [
                 { type: 'link', label: 'Link', icon },
-                { type: 'action', key: 'custom', label: 'Custom', icon },
+                { type: 'action', key: 'custom', label: 'Custom', icon, activeWhen },
             ],
         },
     ];
@@ -40,7 +41,7 @@ it.each(['up', 'down', 'none'] as const)('preserves %s disclosure and resolves g
             iconSource: 'activeChild',
             items: [
                 expect.objectContaining({ type: 'action', icon: expectedIcon }),
-                expect.objectContaining({ type: 'action', icon: expectedIcon }),
+                expect.objectContaining({ type: 'action', icon: expectedIcon, activeWhen }),
             ],
         })
     );

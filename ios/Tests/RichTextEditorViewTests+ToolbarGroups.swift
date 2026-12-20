@@ -184,6 +184,10 @@ extension RichTextEditorViewTests {
         let actions = menu.children.compactMap { $0 as? UIAction }
         XCTAssertTrue(button.showsMenuAsPrimaryAction)
         XCTAssertEqual(actions.map(\.title), (1...6).map { "Heading \($0)" })
+        let icons = try actions.map { action in
+            try XCTUnwrap(action.image?.pngData(), "Missing menu icon for \(action.title)")
+        }
+        XCTAssertEqual(Set(icons).count, actions.count, "Every heading level needs distinct artwork")
         XCTAssertTrue(actions.allSatisfy { $0.attributes.contains(.keepsMenuPresented) })
 
         let attachedMenu = button.menu
@@ -500,6 +504,48 @@ extension RichTextEditorViewTests {
 }
 
 extension RichTextEditorViewTests {
+    func testCustomActionAndMenuFollowSelectionAttributes() throws {
+        let toolbar = EditorAccessoryToolbarView(frame: .zero)
+        toolbar.setItemsJSONForTesting("""
+        [{"type":"group","key":"size","label":"Size","icon":{"type":"glyph","text":"S"},
+        "presentation":"menu","iconSource":"activeChild","items":[
+        {"type":"action","key":"small","label":"Small","icon":{"type":"glyph","text":"1"},
+        "isActive":true,"activeWhen":{"mark":"textStyle","attribute":"size","value":1}},
+        {"type":"action","key":"auto","label":"Auto","icon":{"type":"glyph","text":"A"},
+        "activeWhen":{"mark":"textStyle","attribute":"size","value":true}},
+        {"type":"action","key":"reset","label":"Reset","icon":{"type":"glyph","text":"R"},
+        "activeWhen":{"mark":"textStyle","attribute":"size","value":null}}
+        ]},
+        {"type":"action","key":"large","label":"Large","icon":{"type":"glyph","text":"L"},
+        "activeWhen":{"mark":"textStyle","attribute":"size","value":"large"}},
+        {"type":"action","key":"pin","label":"Pin","icon":{"type":"glyph","text":"P"},"isActive":true}]
+        """)
+        let buttons = toolbar.constructedButtonBindings.map(\.button)
+        struct SelectionCase {
+            let attrs: String
+            let icon: String
+            let selected: [String]
+            let large: Bool
+        }
+        let cases = [
+            SelectionCase(attrs: #"{"size":1.0}"#, icon: "1", selected: ["Small"], large: false),
+            SelectionCase(attrs: #"{"size":true}"#, icon: "A", selected: ["Auto"], large: false),
+            SelectionCase(attrs: #"{"size":null}"#, icon: "R", selected: ["Reset"], large: false),
+            SelectionCase(attrs: #"{"size":"large"}"#, icon: "S", selected: [], large: true),
+            SelectionCase(attrs: "{}", icon: "S", selected: [], large: false)
+        ]
+        for test in cases {
+            toolbar.applyStateJSONForTesting("""
+            {"activeState":{"markAttrs":{"textStyle":\(test.attrs)}}}
+            """)
+            let menu = try XCTUnwrap(toolbar.makeGroupMenu(item: toolbar.items[0]))
+            let actions = menu.children.compactMap { $0 as? UIAction }
+            XCTAssertEqual(actions.filter { $0.state == .on }.map(\.title), test.selected, test.attrs)
+            XCTAssertEqual(buttons.map(\.isSelected), [!test.selected.isEmpty, test.large, true], test.attrs)
+            XCTAssertEqual(buttons.first?.title(for: .normal), test.icon, test.attrs)
+        }
+    }
+
     func testGroupIconFollowsLiveSelectionAndFallsBackForAmbiguousState() {
         let toolbar = EditorAccessoryToolbarView(frame: .zero)
         toolbar.setItemsJSONForTesting("""
@@ -671,7 +717,9 @@ private enum TextColorPaletteFixture {
     static func stateJSON(color: String?, allowed: Bool = true) -> String {
         let attrs = color.map { "{\"\(markName)\":{\"color\":\"\($0)\"}}" } ?? "{}"
         let allowedMarks = allowed ? "[\"\(markName)\"]" : "[]"
-        return "{\"activeState\":{\"markAttrs\":\(attrs),\"allowedMarks\":\(allowedMarks)}}"
+        return """
+        {"activeState":{"markAttrs":\(attrs),"allowedMarks":\(allowedMarks),"commands":{"setTextColor":\(allowed)}}}
+        """
     }
 }
 

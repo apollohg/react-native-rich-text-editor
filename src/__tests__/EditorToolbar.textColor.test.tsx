@@ -1,11 +1,12 @@
 import { renderToolbar } from './helpers/EditorToolbarFixture';
-import { StyleSheet, View } from 'react-native';
-import { fireEvent } from '@testing-library/react-native';
+import { DeviceEventEmitter, Dimensions, Keyboard, ScrollView, StyleSheet, View } from 'react-native';
+import { act, fireEvent, within } from '@testing-library/react-native';
 import type { ActiveState } from '../NativeEditorBridge';
 import type { EditorToolbarItem } from '../EditorToolbar';
 
 const BUTTON_LABEL = 'Text colour';
 const SWATCH_TEST_ID = 'editor-toolbar-swatch';
+const MENU_CARD_TEST_ID = 'editor-toolbar-menu-card';
 const TEXT_STYLE = 'textStyle';
 const RED = '#ff0000ff';
 const BLUE = '#1e88e5ff';
@@ -26,6 +27,7 @@ const item: EditorToolbarItem = {
 function colourState(color: string | null): Partial<ActiveState> {
     return {
         allowedMarks: [ TEXT_STYLE ],
+        commands: { setTextColor: true },
         markAttrs: color == null ? {} : { [TEXT_STYLE]: { color } },
     };
 }
@@ -72,6 +74,66 @@ describe('text colour toolbar item', () => {
         fireEvent.press(getByLabelText(BUTTON_LABEL));
 
         expect(swatchLabels(getAllByTestId(SWATCH_TEST_ID))).toEqual([ 'Red', 'Blue', 'Default' ]);
+    });
+
+    it('keeps a large palette scrollable inside a narrow window as the keyboard grows', () => {
+        const window = { width: 164, height: 480, scale: 1, fontScale: 1 };
+        const keyboardTop = 300;
+        const raisedKeyboardTop = 72;
+        const paletteSize = 64;
+        const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue(window);
+        const metrics = jest.spyOn(Keyboard, 'metrics').mockReturnValue({
+            screenX: 0,
+            screenY: keyboardTop,
+            width: window.width,
+            height: window.height - keyboardTop,
+        });
+        const colors = Array.from({ length: paletteSize }, (_, index) => ({
+            color: RED,
+            label: `Red ${index}`,
+        }));
+        try {
+            const toolbar = renderColourToolbar(colourState(RED), {
+                ...item,
+                type: 'textColor',
+                colors,
+            });
+            fireEvent.press(toolbar.getByLabelText(BUTTON_LABEL));
+            const card = () => toolbar.getByTestId(MENU_CARD_TEST_ID);
+            const frame = () => StyleSheet.flatten(card().props.style);
+            const initial = frame();
+            expect(initial.left).toBeGreaterThan(0);
+            expect(initial.left + initial.width).toBeLessThan(window.width);
+            expect(initial.top).toBeGreaterThan(0);
+            expect(initial.top + initial.maxHeight).toBeLessThan(keyboardTop);
+
+            act(() => {
+                DeviceEventEmitter.emit('keyboardDidChangeFrame', {
+                    endCoordinates: { screenY: raisedKeyboardTop },
+                });
+            });
+            expect(frame().maxHeight).toBeLessThan(initial.maxHeight);
+            expect(frame().top + frame().maxHeight).toBeLessThan(raisedKeyboardTop);
+
+            const scroll = within(card()).UNSAFE_getByType(ScrollView);
+            expect(scroll.props.keyboardShouldPersistTaps).toBe('always');
+            expect(scroll.props.scrollEnabled).not.toBe(false);
+            expect(StyleSheet.flatten(scroll.props.contentContainerStyle).flexWrap).toBe('wrap');
+            const swatches = within(scroll).getAllByTestId(SWATCH_TEST_ID);
+            expect(frame().maxHeight).toBeGreaterThan(
+                StyleSheet.flatten(swatches[0].props.style).height
+            );
+            expect(swatchLabels(swatches)).toEqual([
+                ...colors.map(color => color.label),
+                'Default',
+            ]);
+            fireEvent.press(swatches[colors.length]);
+            expect(toolbar.onSetTextColor.mock.calls).toEqual([[null]]);
+            expect(toolbar.queryByTestId(MENU_CARD_TEST_ID)).toBeNull();
+        } finally {
+            dimensions.mockRestore();
+            metrics.mockRestore();
+        }
     });
 
     it('marks the swatch that matches the selection, whatever spelling the item used', () => {
@@ -133,6 +195,23 @@ describe('text colour toolbar item', () => {
         expect(queryAllByTestId(SWATCH_TEST_ID)).toEqual([]);
     });
 
+    it('disables both pickers when the schema allows textStyle without color', () => {
+        const activeState = { allowedMarks: [ TEXT_STYLE ], commands: { setTextColor: false } };
+
+        for (const request of [ undefined, jest.fn() ]) {
+            const toolbar = renderColourToolbar(activeState, item, request);
+            const button = toolbar.getByLabelText(BUTTON_LABEL);
+
+            expect(button.props.accessibilityState.disabled).toBe(true);
+            fireEvent.press(button);
+            expect(toolbar.queryAllByTestId(SWATCH_TEST_ID)).toHaveLength(0);
+            if (request) {
+                expect(request).not.toHaveBeenCalled();
+            }
+            toolbar.unmount();
+        }
+    });
+
     it('is disabled with nothing to show', () => {
         const { getByLabelText } = renderColourToolbar(colourState(null), {
             type: 'textColor',
@@ -170,7 +249,7 @@ describe('text colour toolbar item', () => {
 
         fireEvent.press(getByLabelText(BUTTON_LABEL));
 
-        const cardColor = StyleSheet.flatten(getByTestId('editor-toolbar-menu-card').props.style).backgroundColor;
+        const cardColor = StyleSheet.flatten(getByTestId(MENU_CARD_TEST_ID).props.style).backgroundColor;
         const ringColor = StyleSheet.flatten(getByLabelText('Red').props.style).borderColor;
 
         const defaultSwatchColors = getByLabelText('Default')

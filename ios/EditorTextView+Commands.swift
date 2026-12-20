@@ -33,24 +33,11 @@ extension EditorTextView {
         guard prepareForToolbarCommand() else { return }
         guard let selection = currentScalarSelection() else { return }
         performInterceptedInput {
-            guard let color else {
-                applyUpdateJSON(EditorV2Shadow.unsetMarkAtSelectionScalar(
-                    id: editorId,
-                    scalarAnchor: selection.anchor,
-                    scalarHead: selection.head,
-                    markName: EditorStyleSheet.textStyleMark
-                ))
-                return
-            }
-            guard let attrsData = try? JSONSerialization.data(withJSONObject: [EditorStyleSheet.textColorAttribute: color]),
-                  let attrsJSON = String(data: attrsData, encoding: .utf8)
-            else { return }
-            applyUpdateJSON(EditorV2Shadow.setMarkAtSelectionScalar(
+            applyUpdateJSON(EditorV2Shadow.setTextColorAtSelectionScalar(
                 id: editorId,
                 scalarAnchor: selection.anchor,
                 scalarHead: selection.head,
-                markName: EditorStyleSheet.textStyleMark,
-                attrsJson: attrsJSON
+                color: color
             ))
         }
     }

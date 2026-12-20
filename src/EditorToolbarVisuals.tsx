@@ -9,6 +9,7 @@ import {
     type EditorToolbarIconRenderer,
     type ToolbarButton,
     type ToolbarMenuLayout,
+    type ToolbarMenuState,
 } from './EditorToolbarTypes';
 import { type EditorToolbarTheme } from './EditorTheme';
 import { BUTTON_HIT } from './EditorToolbarRegistry';
@@ -58,19 +59,50 @@ const SWATCH_DEFAULT_STROKE_ROTATION = '-45deg';
 
 const SWATCH_DISABLED_OPACITY = 0.4;
 
-const PALETTE_COLUMNS = Math.max(
-    1,
-    Math.floor((MENU_WIDTH - PALETTE_PADDING * 2 + SWATCH_GAP) / (SWATCH_SIZE + SWATCH_GAP))
-);
-
-export function resolveMenuHeight(layout: ToolbarMenuLayout, childCount: number): number {
+function resolveMenuHeight(layout: ToolbarMenuLayout, childCount: number, width: number): number {
     if (layout === 'list') {
         return childCount * MENU_ROW_HEIGHT + MENU_VERTICAL_PADDING * 2;
     }
 
-    const rows = Math.ceil(childCount / PALETTE_COLUMNS);
+    const contentWidth = width - PALETTE_PADDING * 2;
+    const columns = Math.max(
+        1,
+        Math.floor((contentWidth + SWATCH_GAP) / (SWATCH_SIZE + SWATCH_GAP))
+    );
+    const rows = Math.ceil(childCount / columns);
 
     return rows * SWATCH_SIZE + Math.max(0, rows - 1) * SWATCH_GAP + PALETTE_PADDING * 2;
+}
+
+export function resolveMenuFrame(
+    anchor: ToolbarMenuState,
+    layout: ToolbarMenuLayout,
+    childCount: number,
+    windowWidth: number,
+    visibleHeight: number
+) {
+    const width = Math.min(MENU_WIDTH, Math.max(0, windowWidth - MENU_MARGIN * 2));
+    const left = Math.max(
+        MENU_MARGIN,
+        Math.min(anchor.x + anchor.width - width, windowWidth - width - MENU_MARGIN)
+    );
+    const border = StyleSheet.hairlineWidth * 2;
+    const height = resolveMenuHeight(layout, childCount, width - border) + border;
+    const bottom = visibleHeight - MENU_MARGIN;
+    const below = anchor.y + anchor.height + MENU_MARGIN;
+    const above = Math.min(bottom, anchor.y - MENU_MARGIN);
+    const spaceAbove = above - MENU_MARGIN;
+    const spaceBelow = bottom - below;
+    const rowHeight = layout === 'palette' ? SWATCH_SIZE : MENU_ROW_HEIGHT;
+    if (Math.max(spaceAbove, spaceBelow) < rowHeight + border) {
+        return { width, left, top: MENU_MARGIN, maxHeight: Math.max(0, bottom - MENU_MARGIN) };
+    }
+
+    const openAbove = height > spaceBelow && spaceAbove > spaceBelow;
+    const top = Math.max(MENU_MARGIN, openAbove ? above - height : below);
+    const maxHeight = Math.max(0, (openAbove ? above : bottom) - top);
+
+    return { width, left, top, maxHeight };
 }
 
 export const KEYBOARD_FRAME_REMEASURE_DELAYS_MS = [ 50, 150, 300 ] as const;
@@ -482,7 +514,6 @@ export const styles = StyleSheet.create({
     },
     menuCard: {
         position: 'absolute',
-        width: MENU_WIDTH,
         borderRadius: 14,
         borderWidth: StyleSheet.hairlineWidth,
         shadowColor: MENU_SHADOW,

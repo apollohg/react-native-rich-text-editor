@@ -23,6 +23,7 @@ const projection = JSON.parse(capturedSelection.newerSelectionStateJson) as {
         marks: Record<string, boolean>;
         markAttrs: Record<string, Record<string, unknown>>;
         allowedMarks: string[];
+        commands: Record<string, boolean>;
     };
 };
 
@@ -50,6 +51,7 @@ function activeStateWithColour(color: string | null, textStyleAllowed: boolean) 
 
     return {
         ...projection.activeState,
+        commands: { ...projection.activeState.commands, setTextColor: textStyleAllowed },
         allowedMarks: textStyleAllowed ? [ ...otherAllowedMarks, TEXT_STYLE ] : otherAllowedMarks,
         marks: { ...projection.activeState.marks, [TEXT_STYLE]: color != null },
         markAttrs: {
@@ -224,9 +226,8 @@ describe('NativeRichTextEditor text colour toolbar item', () => {
 
         act(() => context.setColor('#1e88e5'));
         expect(editor.lastCommand()).toEqual({
-            type: 'setMark',
-            markType: TEXT_STYLE,
-            attrs: { color: BLUE },
+            type: 'setTextColor',
+            color: BLUE,
         });
 
         const commandsBeforeInvalid = mockNativeModule.editorV2ApplyCommand.mock.calls.length;
@@ -235,7 +236,7 @@ describe('NativeRichTextEditor text colour toolbar item', () => {
         expect(mockNativeModule.editorV2ApplyCommand.mock.calls.length).toBe(commandsBeforeInvalid);
 
         act(() => context.unsetColor());
-        expect(editor.lastCommand()).toEqual({ type: 'unsetMark', markType: TEXT_STYLE });
+        expect(editor.lastCommand()).toEqual({ type: 'setTextColor', color: null });
         editor.handle.destroy();
     });
 
@@ -269,15 +270,14 @@ describe('NativeRichTextEditor text colour toolbar item', () => {
         fireEvent.press(editor.rendered.getByLabelText('Blue'));
 
         expect(editor.lastCommand()).toEqual({
-            type: 'setMark',
-            markType: TEXT_STYLE,
-            attrs: { color: BLUE },
+            type: 'setTextColor',
+            color: BLUE,
         });
 
         fireEvent.press(editor.rendered.getByLabelText(BUTTON_LABEL));
         fireEvent.press(editor.rendered.getByLabelText('Default'));
 
-        expect(editor.lastCommand()).toEqual({ type: 'unsetMark', markType: TEXT_STYLE });
+        expect(editor.lastCommand()).toEqual({ type: 'setTextColor', color: null });
         measurement.mockRestore();
         editor.handle.destroy();
     });

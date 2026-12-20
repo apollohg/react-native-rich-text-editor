@@ -1,7 +1,12 @@
 package com.apollohg.editor
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
 import com.facebook.react.common.assets.ReactFontManager
 import org.json.JSONObject
 
@@ -202,6 +207,22 @@ internal object MaterialIconRegistry {
 }
 
 internal data class NativeToolbarResolvedIcon(val text: String, val typeface: Typeface? = null)
+
+internal fun NativeToolbarIcon.menuDrawable(context: Context, size: Int): BitmapDrawable {
+    val glyph = resolveForAndroid(context)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = glyph.typeface ?: Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+        textSize = size.toFloat()
+        val extent = maxOf(measureText(glyph.text), descent() - ascent())
+        if (extent > size) textSize *= size / extent
+    }
+    val bitmap = createBitmap(size, size)
+    val center = size / 2f
+    val baseline = center - (paint.ascent() + paint.descent()) / 2f
+    Canvas(bitmap).drawText(glyph.text, center, baseline, paint)
+    return bitmap.toDrawable(context.resources)
+}
 
 internal fun NativeToolbarIcon.resolveForAndroid(context: Context): NativeToolbarResolvedIcon {
     val materialName = resolvedMaterialIconName()

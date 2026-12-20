@@ -16,11 +16,16 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.ScrollView
 import androidx.appcompat.R as AppCompatR
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.appcompat.widget.PopupMenu
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.view.children
 import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
 import kotlin.math.roundToInt
@@ -114,13 +119,112 @@ class NativeToolbarTest {
         assertEquals(1, toolbar.buttonCountForTesting())
     }
 
-    @Test
-    fun `menu styles mark active rows without checkboxes and dispatch their original actions`() {
+    private fun withMenuToolbar(test: (EditorKeyboardToolbarView) -> Unit) {
         org.robolectric.Robolectric.buildActivity(
             android.app.Activity::class.java
         ).setup().use { controller ->
             controller.get().setTheme(AppCompatR.style.Theme_AppCompat_Light_NoActionBar)
             val toolbar = EditorKeyboardToolbarView(controller.get())
+            controller.get().setContentView(toolbar)
+            try {
+                test(toolbar)
+            } finally {
+                ReflectionHelpers.getField<PopupMenu?>(toolbar, "groupPopup")?.dismiss()
+            }
+        }
+    }
+
+    private fun openGroupPopup(toolbar: EditorKeyboardToolbarView): PopupMenu {
+        requireNotNull(toolbar.buttonAtForTesting(0)).performClick()
+        return ReflectionHelpers.getField(toolbar, "groupPopup")
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `each heading level draws distinct artwork on its popup menu row`() {
+        withMenuToolbar { toolbar ->
+            val levels = 1..6
+            val headings = levels.joinToString { level ->
+                """{"type":"heading","level":$level,"label":"Heading $level","icon":{"type":"default","id":"h$level"}}"""
+            }
+            toolbar.setItems(
+                NativeToolbarItem.fromJson(
+                    """[{"type":"group","key":"headings","label":"Headings","presentation":"menu",
+                     "icon":{"type":"glyph","text":"H"},"items":[$headings]}]"""
+                )
+            )
+            toolbar.applyState(
+                NativeToolbarState.empty.copy(
+                    commands = levels.associate { "toggleHeading$it" to true }
+                )
+            )
+            val menu = openGroupPopup(toolbar).menu
+            assertEquals(levels.count(), menu.size())
+            val icons = mutableListOf<Bitmap>()
+            for (level in levels) {
+                val row = menu.getItem(level - levels.first)
+                val bitmap = requireNotNull(row.icon) { "Missing icon for ${row.title}" }.toBitmap()
+                assertFalse(
+                    "${row.title} repeats another heading icon",
+                    icons.any {
+                        it.sameAs(bitmap)
+                    }
+                )
+                icons.add(bitmap)
+            }
+        }
+    }
+
+    @Test
+    fun `custom action and open menu follow selection attributes`() {
+        withMenuToolbar { toolbar ->
+            toolbar.setItems(
+                NativeToolbarItem.fromJson(
+                    """[{"type":"group","key":"size","label":"Size","icon":{"type":"glyph","text":"S"},
+                    "presentation":"menu","iconSource":"activeChild","items":[
+                      {"type":"action","key":"small","label":"Small","icon":{"type":"glyph","text":"1"},
+                       "isActive":true,"activeWhen":{"mark":"textStyle","attribute":"size","value":1}},
+                      {"type":"action","key":"auto","label":"Auto","icon":{"type":"glyph","text":"A"},
+                       "activeWhen":{"mark":"textStyle","attribute":"size","value":true}},
+                      {"type":"action","key":"reset","label":"Reset","icon":{"type":"glyph","text":"R"},
+                       "activeWhen":{"mark":"textStyle","attribute":"size","value":null}}
+                    ]},
+                    {"type":"action","key":"large","label":"Large","icon":{"type":"glyph","text":"L"},
+                     "activeWhen":{"mark":"textStyle","attribute":"size","value":"large"}}]"""
+                )
+            )
+            val group = requireNotNull(toolbar.buttonAtForTesting(0))
+            val large = requireNotNull(toolbar.buttonAtForTesting(1))
+            val menu = openGroupPopup(toolbar).menu
+            fun checkSelection(
+                attrs: String,
+                icon: String,
+                selected: String?,
+                largeActive: Boolean = false
+            ) {
+                val state = org.json.JSONObject("""{"markAttrs":{"textStyle":$attrs}}""")
+                toolbar.applyState(NativeToolbarState.fromState(state, null))
+                assertEquals("Group icon for $attrs", icon, group.text.toString())
+                assertEquals("Group selection for $attrs", selected != null, group.isSelected)
+                assertEquals("Large button for $attrs", largeActive, large.isSelected)
+                val labels = listOf("Small", "Auto", "Reset")
+                assertEquals(
+                    "Visible rows for $attrs",
+                    labels.map { if (it == selected) "$it ✓" else it },
+                    List(menu.size()) { menu.getItem(it).title.toString() }
+                )
+            }
+            checkSelection("""{"size":1.0}""", "1", "Small")
+            checkSelection("""{"size":true}""", "A", "Auto")
+            checkSelection("""{"size":null}""", "R", "Reset")
+            checkSelection("""{"size":"large"}""", "S", null, largeActive = true)
+            checkSelection("{}", "S", null)
+        }
+    }
+
+    @Test
+    fun `menu styles mark active rows without checkboxes and dispatch their original actions`() {
+        withMenuToolbar { toolbar ->
             val activeColor = Color.rgb(12, 34, 56)
             val activeRows = setOf(0, 1)
             toolbar.applyTheme(EditorToolbarTheme(buttonActiveColor = activeColor))
@@ -139,15 +243,9 @@ class NativeToolbarTest {
                     null
                 )
             )
-            controller.get().setContentView(toolbar)
             val selected = mutableListOf<NativeToolbarItem>()
             toolbar.onPressItem = { selected.add(it) }
-            requireNotNull(toolbar.buttonAtForTesting(0)).performClick()
-            val popup = ReflectionHelpers.getField<PopupMenu>(
-                toolbar,
-                "groupPopup"
-            )
-            try {
+            openGroupPopup(toolbar).let { popup ->
                 assertEquals(
                     "The group stays a popup, without inline children",
                     1,
@@ -182,8 +280,6 @@ class NativeToolbarTest {
                 assertTrue(popup.menu.performIdentifierAction(1, 0))
                 assertFalse(popup.menu.performIdentifierAction(2, 0))
                 assertEquals(items.single().items.take(2), selected)
-            } finally {
-                popup.dismiss()
             }
         }
     }
@@ -1457,15 +1553,23 @@ class NativeToolbarTest {
     private fun textColorStateJson(color: String?, allowed: Boolean): String {
         val attrs = color?.let { """{"$TEXT_STYLE_MARK":{"color":"$it"}}""" } ?: "{}"
         val allowedMarks = if (allowed) """["$TEXT_STYLE_MARK"]""" else "[]"
-        return """{"markAttrs":$attrs,"allowedMarks":$allowedMarks}"""
+        val commands = """{"setTextColor":$allowed}"""
+        return """{"markAttrs":$attrs,"allowedMarks":$allowedMarks,"commands":$commands}"""
     }
 
     private fun swatchPopup(toolbar: EditorKeyboardToolbarView): EditorToolbarSwatchPopup? =
         ReflectionHelpers.getField(toolbar, "swatchPopup")
 
+    private val EditorToolbarSwatchPopup.scrollView: ScrollView
+        get() = ReflectionHelpers.getField<PopupWindow>(this, "window").contentView as ScrollView
+
+    private val EditorToolbarSwatchPopup.swatches: List<View>
+        get() = (scrollView.getChildAt(0) as GridLayout).children.toList()
+
     private fun withTextColorPalette(
         color: String?,
         allowed: Boolean = true,
+        palette: NativeToolbarItem = NativeToolbarItem.fromJson(TEXT_COLOR_PALETTE_JSON).single(),
         block: (EditorKeyboardToolbarView, List<NativeToolbarItem>) -> Unit
     ) {
         org.robolectric.Robolectric.buildActivity(
@@ -1473,7 +1577,7 @@ class NativeToolbarTest {
         ).setup().use { controller ->
             controller.get().setTheme(AppCompatR.style.Theme_AppCompat_Light_NoActionBar)
             val toolbar = EditorKeyboardToolbarView(controller.get())
-            toolbar.setItems(NativeToolbarItem.fromJson(TEXT_COLOR_PALETTE_JSON))
+            toolbar.setItems(listOf(palette))
             toolbar.applyState(
                 NativeToolbarState.fromState(
                     org.json.JSONObject(textColorStateJson(color, allowed)),
@@ -1565,7 +1669,7 @@ class NativeToolbarTest {
                 )
                 val popup = requireNotNull(swatchPopup(toolbar)) { "no palette for colour $color" }
                 assertTrue(popup.isShowing)
-                val swatches = popup.swatchViewsForTesting()
+                val swatches = popup.swatches
                 assertEquals(TEXT_COLOR_LABELS, swatches.map { it.contentDescription.toString() })
                 assertEquals(
                     "selected swatches for colour $color",
@@ -1583,7 +1687,7 @@ class NativeToolbarTest {
             requireNotNull(toolbar.buttonAtForTesting(0)).performClick()
             val popup = requireNotNull(swatchPopup(toolbar))
 
-            popup.swatchViewsForTesting().first().performClick()
+            popup.swatches.first().performClick()
 
             assertEquals(listOf(ToolbarItemKind.TEXT_COLOR), pressed.map { it.type })
             assertEquals(listOf<String?>(TEXT_COLOR_RED), pressed.map { it.textColor })
@@ -1591,7 +1695,7 @@ class NativeToolbarTest {
             assertEquals(null, swatchPopup(toolbar))
 
             requireNotNull(toolbar.buttonAtForTesting(0)).performClick()
-            requireNotNull(swatchPopup(toolbar)).swatchViewsForTesting().last().performClick()
+            requireNotNull(swatchPopup(toolbar)).swatches.last().performClick()
 
             assertEquals(listOf(TEXT_COLOR_RED, null), pressed.map { it.textColor })
         }
@@ -1604,10 +1708,7 @@ class NativeToolbarTest {
             button.performClick()
             shadowOf(Looper.getMainLooper()).idle()
 
-            val palette = requireNotNull(swatchPopup(toolbar))
-                .swatchViewsForTesting()
-                .first()
-                .rootView
+            val palette = requireNotNull(swatchPopup(toolbar)).scrollView.rootView
             val position = palette.layoutParams as WindowManager.LayoutParams
             val buttonLocation = IntArray(2).also(button::getLocationInWindow)
             val screenWidth = toolbar.rootView.width
@@ -1632,6 +1733,43 @@ class NativeToolbarTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "w240dp-h320dp")
+    fun `large palette wraps in a narrow window and scrolls to Default above the keyboard`() {
+        val group = NativeToolbarItem.fromJson(TEXT_COLOR_PALETTE_JSON).single()
+        val colors = List(LARGE_PALETTE_SIZE) { group.items.first().copy(label = "Red $it") }
+        val palette = group.copy(items = colors + group.items.last())
+        withTextColorPalette(color = TEXT_COLOR_RED, palette = palette) { toolbar, pressed ->
+            val button = requireNotNull(toolbar.buttonAtForTesting(0))
+            toolbar.translationY = -toolbar.rootView.height * KEYBOARD_HEIGHT_FRACTION
+            val buttonLocation = IntArray(2).also(button::getLocationInWindow)
+            button.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val popup = requireNotNull(swatchPopup(toolbar))
+            val scroll = popup.scrollView
+            val position = scroll.rootView.layoutParams as WindowManager.LayoutParams
+            assertTrue("the palette starts within the window", position.x > 0 && position.y > 0)
+            assertTrue("no column is clipped", position.x + scroll.width < toolbar.rootView.width)
+            assertTrue("the button stays visible", position.y + scroll.height <= buttonLocation[1])
+            val swatches = popup.swatches
+            assertEquals(palette.items.size, swatches.size)
+            assertTrue(
+                "all swatches fit horizontally",
+                swatches.all { it.left >= 0 && it.right <= scroll.width }
+            )
+            val reset = swatches.last()
+            assertFalse("Default starts off screen", reset.getLocalVisibleRect(Rect()))
+            scroll.scrollTo(0, reset.bottom)
+            val visible = Rect()
+            assertTrue("Default scrolls into view", reset.getLocalVisibleRect(visible))
+            assertEquals("Default is fully visible", reset.height, visible.height())
+            reset.performClick()
+            assertEquals(listOf(palette.items.last()), pressed)
+            assertFalse("choosing Default closes the palette", popup.isShowing)
+        }
+    }
+
     private class RenderedPalette(val bitmap: Bitmap, val swatchCenters: List<Pair<Int, Int>>) {
         fun pixel(x: Int, y: Int): String = "#%08x".format(bitmap.getPixel(x, y))
     }
@@ -1639,7 +1777,7 @@ class NativeToolbarTest {
     private fun renderPalette(toolbar: EditorKeyboardToolbarView): RenderedPalette {
         requireNotNull(toolbar.buttonAtForTesting(0)).performClick()
         shadowOf(Looper.getMainLooper()).idle()
-        val swatches = requireNotNull(swatchPopup(toolbar)).swatchViewsForTesting()
+        val swatches = requireNotNull(swatchPopup(toolbar)).swatches
         val root = swatches.first().rootView
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
@@ -1736,7 +1874,7 @@ class NativeToolbarTest {
 
             button.performClick()
 
-            val swatches = requireNotNull(swatchPopup(toolbar)).swatchViewsForTesting()
+            val swatches = requireNotNull(swatchPopup(toolbar)).swatches
             assertEquals(TEXT_COLOR_LABELS.size, swatches.size)
             assertTrue(swatches.none { it.isEnabled })
         }
@@ -1747,6 +1885,8 @@ class NativeToolbarTest {
         const val TEXT_COLOR_RED = "#e53935ff"
         const val TEXT_COLOR_BLUE = "#1e88e5ff"
         const val TEXT_COLOR_OUTSIDE_PALETTE = "#00ff00ff"
+        const val LARGE_PALETTE_SIZE = 64
+        const val KEYBOARD_HEIGHT_FRACTION = 1f / 3f
         const val PALETTE_SURFACE_SAMPLE_X_DP = 4
         const val SELECTED_RING_SAMPLE_RADIUS_DP = 15
         val TEXT_COLOR_LABELS = listOf("Red", "Blue", "Default")

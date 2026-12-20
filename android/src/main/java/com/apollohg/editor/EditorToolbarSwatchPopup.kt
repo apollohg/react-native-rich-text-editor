@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.GridLayout
 import android.widget.PopupWindow
+import android.widget.ScrollView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.ColorUtils
 import kotlin.math.sqrt
@@ -48,11 +49,8 @@ internal class EditorToolbarSwatchPopup(
     }
 
     private val density = context.resources.displayMetrics.density
-    private val swatchViews = mutableListOf<View>()
     private var anchor: View? = null
     private val window = PopupWindow(context).apply {
-        width = ViewGroup.LayoutParams.WRAP_CONTENT
-        height = ViewGroup.LayoutParams.WRAP_CONTENT
         isFocusable = false
         isOutsideTouchable = true
         inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
@@ -80,13 +78,16 @@ internal class EditorToolbarSwatchPopup(
     }
 
     fun show(anchor: View, swatches: List<Swatch>, onSelect: (Int) -> Unit) {
-        val padding = (PALETTE_PADDING_DP * density).toInt()
-        val touchSize = (SWATCH_TOUCH_SIZE_DP * density).toInt()
+        val anchorLocation = IntArray(2).also(anchor::getLocationInWindow)
+        val bounds = visibleBounds(anchor, anchorLocation)
+        val touchSize = minOf((SWATCH_TOUCH_SIZE_DP * density).toInt(), bounds.width())
+        val padding =
+            minOf((PALETTE_PADDING_DP * density).toInt(), (bounds.width() - touchSize) / 2)
+        val availableWidth = bounds.width() - padding * 2
         val grid = GridLayout(context).apply {
-            columnCount = swatches.size.coerceIn(1, MAX_COLUMNS)
+            columnCount = minOf(swatches.size, MAX_COLUMNS, availableWidth / touchSize)
             setPadding(padding, padding, padding, padding)
         }
-        swatchViews.clear()
         swatches.forEachIndexed { index, swatch ->
             val view = SwatchView(context, swatch, foregroundColor, density).apply {
                 contentDescription = swatch.label
@@ -95,29 +96,37 @@ internal class EditorToolbarSwatchPopup(
                 background = borderlessRipple()
                 setOnClickListener { onSelect(index) }
             }
-            swatchViews.add(view)
             grid.addView(view, ViewGroup.LayoutParams(touchSize, touchSize))
         }
         val unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         grid.measure(unspecified, unspecified)
-        val anchorLocation = IntArray(2).also(anchor::getLocationInWindow)
-        val screenMargin = (PALETTE_SCREEN_MARGIN_DP * density).toInt()
         val anchorGap = (PALETTE_ANCHOR_GAP_DP * density).toInt()
-        val maximumX =
-            maxOf(screenMargin, anchor.rootView.width - grid.measuredWidth - screenMargin)
-        val x = (anchorLocation[0] + (anchor.width - grid.measuredWidth) / 2)
-            .coerceIn(screenMargin, maximumX)
-        val y = anchorLocation[1] - grid.measuredHeight - anchorGap
+        val bottom = (anchorLocation[1] - anchorGap)
+            .coerceIn(minOf(bounds.top + touchSize, bounds.bottom), bounds.bottom)
+        window.width = grid.measuredWidth
+        window.height = minOf(grid.measuredHeight, bottom - bounds.top)
+        val x = (anchorLocation[0] + (anchor.width - window.width) / 2)
+            .coerceIn(bounds.left, bounds.right - window.width)
         this.anchor = anchor
-        window.contentView = grid
-        window.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
+        window.contentView = ScrollView(context).apply { addView(grid) }
+        window.showAtLocation(anchor, Gravity.NO_GRAVITY, x, bottom - window.height)
+    }
+
+    private fun visibleBounds(anchor: View, anchorLocation: IntArray): Rect {
+        val screenLocation = IntArray(2).also(anchor::getLocationOnScreen)
+        val visible = Rect().also(anchor::getWindowVisibleDisplayFrame)
+        visible.offset(anchorLocation[0] - screenLocation[0], anchorLocation[1] - screenLocation[1])
+        val root = anchor.rootView
+        val bounds = Rect(0, 0, root.width.coerceAtLeast(1), root.height.coerceAtLeast(1))
+        bounds.intersect(visible)
+        val margin = (PALETTE_SCREEN_MARGIN_DP * density).toInt()
+        if (minOf(bounds.width(), bounds.height()) > margin * 2) bounds.inset(margin, margin)
+        return bounds
     }
 
     fun dismiss() {
         window.dismiss()
     }
-
-    fun swatchViewsForTesting(): List<View> = swatchViews.toList()
 
     private fun isOutsideTouchOnAnchor(event: MotionEvent): Boolean {
         if (event.actionMasked != MotionEvent.ACTION_OUTSIDE) return false

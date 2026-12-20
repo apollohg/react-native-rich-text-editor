@@ -1,4 +1,5 @@
-import { activeTextColor, canonicalTextColor } from '../TextColor';
+import { canonicalEditorColor } from '../EditorStyleSheetNormalization';
+import { activeTextColor } from '../TextColor';
 
 describe('text colour conversion', () => {
     it.each([
@@ -10,11 +11,11 @@ describe('text colour conversion', () => {
         [ 'rgba(0, 0, 0, 0.5)', '#00000080' ],
         [ 'transparent', '#00000000' ],
     ])('converts %s to the engine form %s', (input, expected) => {
-        expect(canonicalTextColor(input)).toBe(expected);
+        expect(canonicalEditorColor(input)).toBe(expected);
     });
 
     it.each([ '', 'not-a-colour', '#12' ])('rejects %p', input => {
-        expect(canonicalTextColor(input)).toBeNull();
+        expect(canonicalEditorColor(input)).toBeNull();
     });
 
     it('reads the active colour from mark attributes', () => {

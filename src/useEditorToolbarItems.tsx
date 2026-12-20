@@ -8,8 +8,7 @@ import {
     type ToolbarGroupButton,
 } from './EditorToolbarTypes';
 import { resolveToolbarItemPlacement } from './EditorToolbarItems';
-import { resolveTextColorSwatches, textColorItemKey } from './TextColor';
-import { TEXT_STYLE_MARK_NAME } from './schemaPresets';
+import { resolveTextColorSwatches, textColorItemKey, SET_TEXT_COLOR_COMMAND } from './TextColor';
 import { textAlignCommandName } from './TextAlignment';
 
 const NO_TOOLBAR_ACTION = () => undefined;
@@ -45,6 +44,7 @@ export function useEditorToolbarItems(
         | 'onRedo'
         | 'onToolbarAction'
         | 'isMarkActive'
+        | 'markAttrs'
         | 'allowedMarks'
         | 'insertableNodes'
         | 'nodes'
@@ -84,6 +84,7 @@ export function useEditorToolbarItems(
         onRedo,
         onToolbarAction,
         isMarkActive,
+        markAttrs,
         allowedMarks,
         insertableNodes,
         textAlign,
@@ -321,17 +322,21 @@ export function useEditorToolbarItems(
                     }
 
                     break;
-                case 'action':
-                    isActive = !!item.isActive;
+                case 'action': {
+                    const { activeWhen } = item;
+                    isActive = activeWhen
+                        ? markAttrs?.[activeWhen.mark]?.[activeWhen.attribute] === activeWhen.value
+                        : !!item.isActive;
                     isDisabled = !!item.isDisabled || !onToolbarAction;
                     break;
+                }
                 case 'node':
                     isActive = !!nodes[item.nodeType];
                     isDisabled = !insertableNodes.includes(item.nodeType);
                     break;
                 case 'textColor':
                     isActive = textColor != null;
-                    isDisabled = !allowedMarks.includes(TEXT_STYLE_MARK_NAME);
+                    isDisabled = commands[SET_TEXT_COLOR_COMMAND] !== true;
                     break;
             }
 
@@ -358,6 +363,7 @@ export function useEditorToolbarItems(
             insertableNodes,
             isMarkActive,
             makeButtonKey,
+            markAttrs,
             textAlign,
             textColor,
             nodes,
@@ -464,7 +470,7 @@ export function useEditorToolbarItems(
                 }
 
                 const paletteKey = makeButtonKey(item, index);
-                const allowed = allowedMarks.includes(TEXT_STYLE_MARK_NAME);
+                const allowed = commands[SET_TEXT_COLOR_COMMAND] === true;
                 const swatches = resolveTextColorSwatches(item.colors, item.defaultLabel);
 
                 if (swatches.length === 0) {
@@ -533,7 +539,7 @@ export function useEditorToolbarItems(
             groupsByKey: nextGroups,
         };
     }, [
-        allowedMarks,
+        commands,
         expandedGroupKey,
         makeButtonKey,
         menuState?.groupKey,

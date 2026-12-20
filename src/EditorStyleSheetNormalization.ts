@@ -113,20 +113,29 @@ function record(value: unknown): value is Record<string, unknown> {
     return prototype === Object.prototype || prototype === null;
 }
 
+const ALPHA_SHIFT = 24;
+const CHANNEL_BITS = 8;
+const HEX_RADIX = 16;
+const RGBA_HEX_DIGITS = 8;
+
+export function canonicalEditorColor(value: string): string | null {
+    const argb = processColor(value);
+
+    if (typeof argb !== 'number') {
+        return null;
+    }
+
+    const rgba = ((argb << CHANNEL_BITS) | (argb >>> ALPHA_SHIFT)) >>> 0;
+
+    return `#${rgba.toString(HEX_RADIX).padStart(RGBA_HEX_DIGITS, '0')}`;
+}
+
 export function normalizeEditorColor(value: unknown, path: string): string {
     if (typeof value !== 'string') {
         return invalid(path, 'expected a color string');
     }
 
-    const argb = processColor(value);
-
-    if (typeof argb !== 'number') {
-        return invalid(path, 'unrecognized color');
-    }
-
-    const rgba = ((argb << 8) | (argb >>> 24)) >>> 0;
-
-    return `#${rgba.toString(16).padStart(8, '0')}`;
+    return canonicalEditorColor(value) ?? invalid(path, 'unrecognized color');
 }
 
 function orderedMarker(value: unknown, path: string): Record<string, unknown> {

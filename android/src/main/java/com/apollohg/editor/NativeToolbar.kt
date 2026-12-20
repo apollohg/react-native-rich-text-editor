@@ -17,9 +17,15 @@ internal data class NativeToolbarState(
     val canUndo: Boolean,
     val canRedo: Boolean,
     val textAlign: String? = null,
-    val textColor: String? = null
+    val markAttrs: JSONObject? = null
 ) {
+    val textColor: String?
+        get() = markAttrs?.optJSONObject(
+            TEXT_STYLE_MARK
+        )?.toolbarNullableString(TEXT_COLOR_ATTRIBUTE)
+
     companion object {
+        private const val MARK_ATTRS_KEY = "markAttrs"
         val empty = NativeToolbarState(
             marks = emptyMap(),
             nodes = emptyMap(),
@@ -57,7 +63,7 @@ internal data class NativeToolbarState(
                 canUndo = historyState.optBoolean("canUndo", false),
                 canRedo = historyState.optBoolean("canRedo", false),
                 textAlign = activeState.toolbarNullableString("textAlign"),
-                textColor = ToolbarTextColor.activeColor(activeState)
+                markAttrs = activeState.optJSONObject(MARK_ATTRS_KEY)
             )
         }
 
@@ -81,15 +87,6 @@ internal data class NativeToolbarState(
             return result
         }
     }
-}
-
-internal object ToolbarTextColor {
-    private const val MARK_ATTRS_KEY = "markAttrs"
-
-    fun activeColor(activeState: JSONObject): String? = activeState
-        .optJSONObject(MARK_ATTRS_KEY)
-        ?.optJSONObject(TEXT_STYLE_MARK)
-        ?.toolbarNullableString(TEXT_COLOR_ATTRIBUTE)
 }
 
 internal enum class ToolbarCommand(val wireValue: String) {

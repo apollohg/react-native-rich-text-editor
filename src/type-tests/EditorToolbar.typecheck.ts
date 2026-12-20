@@ -13,6 +13,13 @@ const textStyleMenu: EditorToolbarItem = {
     buttonStyle: textButtonStyle,
     items: [
         {
+            type: 'action',
+            key: 'large',
+            label: 'Large',
+            icon: { type: 'glyph', text: 'L' },
+            activeWhen: { mark: 'textStyle', attribute: 'size', value: 'large' },
+        },
+        {
             type: 'heading',
             level: 1,
             label: 'Heading 1',
@@ -23,6 +30,13 @@ const textStyleMenu: EditorToolbarItem = {
 };
 
 void textStyleMenu;
+
+const invalidBinding: EditorToolbarItem = {
+    type: 'action', key: 'custom', label: 'Custom', icon: { type: 'glyph', text: 'C' },
+    // @ts-expect-error attribute matching accepts only JSON scalars
+    activeWhen: { mark: 'textStyle', attribute: 'size', value: ['large'] },
+};
+void invalidBinding;
 
 // @ts-expect-error toolbar button dimensions use numeric points
 const percentageWidth: EditorToolbarButtonStyle = { width: '100%' };

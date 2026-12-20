@@ -34,6 +34,10 @@ internal sealed interface EditorV2NativeIntentResult {
  * traffic for paired editors.
  */
 internal interface EditorV2Driver {
+    companion object {
+        const val SET_TEXT_COLOR_COMMAND = "setTextColor"
+    }
+
     fun insertText(text: String, atScalarPos: Int): String?
     fun replaceTextRange(scalarFrom: Int, scalarTo: Int, text: String): String?
     fun deleteScalarRange(scalarFrom: Int, scalarTo: Int): String?
@@ -70,6 +74,7 @@ internal interface EditorV2Driver {
     fun toggleMark(markName: String, anchor: Int, head: Int): String?
     fun setMark(markName: String, attrsJson: String, anchor: Int, head: Int): String?
     fun unsetMark(markName: String, anchor: Int, head: Int): String?
+    fun setTextColor(color: String?, anchor: Int, head: Int): String?
     fun setTextAlign(align: String, anchor: Int, head: Int): String?
     fun unsetTextAlign(anchor: Int, head: Int): String?
     fun toggleHeading(level: Int, anchor: Int, head: Int): String?

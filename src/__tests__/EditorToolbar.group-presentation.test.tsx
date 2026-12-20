@@ -1,6 +1,6 @@
 import { renderToolbar } from './helpers/EditorToolbarFixture';
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { fireEvent, within } from '@testing-library/react-native';
 import { EditorToolbar, type EditorToolbarGroupItem } from '../EditorToolbar';
 
@@ -43,6 +43,61 @@ it('updates the group icon with selection and falls back for zero or multiple ac
         expect(
             within(view.getByLabelText('Format')).getByText(expected)
         ).toBeTruthy();
+    }
+});
+
+it('tracks custom action attributes in a visible menu and its active child icon', () => {
+    const measure = jest.spyOn(View.prototype, 'measureInWindow')
+        .mockImplementation(callback => callback(0, 0, 40, 32));
+    const onToolbarAction = jest.fn();
+    const condition = { mark: 'textStyle', attribute: 'size' };
+    const options = [
+        { label: 'Small', value: 1 },
+        { label: 'Automatic', value: true },
+        { label: 'Large', value: 'large' },
+        { label: 'Reset', value: null },
+    ];
+    const sizeMenu: EditorToolbarGroupItem = {
+        ...group,
+        presentation: 'menu',
+        items: options.map(({ label, value }) => ({
+            type: 'action',
+            key: label,
+            label,
+            icon: { type: 'glyph', text: label },
+            isActive: true,
+            activeWhen: { ...condition, value },
+        })),
+    };
+    const largeAction = {
+        type: 'action',
+        key: 'large',
+        label: 'Apply large',
+        icon: { type: 'glyph', text: 'L' },
+        activeWhen: { ...condition, value: 'large' },
+    } as const;
+    try {
+        const view = renderToolbar({ toolbarItems: [sizeMenu, largeAction], onToolbarAction });
+        const menu = () => view.getByLabelText(sizeMenu.label);
+        expect(menu().props.accessibilityState.selected).toBe(false);
+        fireEvent.press(menu());
+        for (const { label, value } of [...options, { label: 'Fallback', value: undefined }]) {
+            const markAttrs = { textStyle: value === undefined ? {} : { size: value } };
+            view.rerender(
+                <EditorToolbar {...view.props} activeState={{ ...view.props.activeState, markAttrs }} />
+            );
+            expect(view.getByLabelText(largeAction.label).props.accessibilityState.selected)
+                .toBe(value === largeAction.activeWhen.value);
+            expect(within(menu()).getByText(label)).toBeTruthy();
+            for (const option of options) {
+                expect(view.getByLabelText(option.label).props.accessibilityState.selected)
+                    .toBe(option.label === label);
+            }
+        }
+        fireEvent.press(view.getByLabelText('Large'));
+        expect(onToolbarAction).toHaveBeenCalledWith('Large');
+    } finally {
+        measure.mockRestore();
     }
 });
 

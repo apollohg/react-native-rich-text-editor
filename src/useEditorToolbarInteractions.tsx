@@ -1,5 +1,5 @@
-import { useCallback, useEffect } from 'react';
-import { Keyboard } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Keyboard, type KeyboardEvent } from 'react-native';
 import { type useEditorToolbarState } from './useEditorToolbarState';
 import { type useEditorToolbarItems } from './useEditorToolbarItems';
 import {
@@ -76,6 +76,7 @@ export function useEditorToolbarInteractions(
     } = context;
 
     const resolvedShowTopBorder = showTopBorder ?? theme?.showTopBorder ?? true;
+    const [ menuKeyboardTop, setMenuKeyboardTop ] = useState<number>();
 
     const publishToolbarFrame = useCallback(() => {
         const registrationId = registrationIdRef.current;
@@ -271,23 +272,30 @@ export function useEditorToolbarInteractions(
     }, [ cancelScheduledFramePublishes, menuRegistrationIdRef, registrationIdRef, toolbarInteractionActiveRef ]);
 
     useEffect(() => {
-        if (!publishesFocusFrames) {
+        if (!publishesFocusFrames && menuState == null) {
             cancelScheduledFramePublishes();
 
             return;
         }
 
+        const updateKeyboard = (event?: KeyboardEvent) => {
+            if (menuState != null) {
+                setMenuKeyboardTop(event?.endCoordinates.screenY);
+            }
+            scheduleToolbarFramePublish();
+        };
+
         const subscriptions = [
-            Keyboard.addListener('keyboardDidShow', scheduleToolbarFramePublish),
-            Keyboard.addListener('keyboardDidHide', scheduleToolbarFramePublish),
-            Keyboard.addListener('keyboardDidChangeFrame', scheduleToolbarFramePublish),
+            Keyboard.addListener('keyboardDidShow', updateKeyboard),
+            Keyboard.addListener('keyboardDidHide', () => updateKeyboard()),
+            Keyboard.addListener('keyboardDidChangeFrame', updateKeyboard),
         ];
 
         return () => {
             subscriptions.forEach(subscription => subscription.remove());
             cancelScheduledFramePublishes();
         };
-    }, [ cancelScheduledFramePublishes, publishesFocusFrames, scheduleToolbarFramePublish ]);
+    }, [ cancelScheduledFramePublishes, menuState, publishesFocusFrames, scheduleToolbarFramePublish ]);
 
     useEffect(() => {
         if (expandedGroupKey != null && !groupsByKey.has(expandedGroupKey)) {
@@ -352,6 +360,7 @@ export function useEditorToolbarInteractions(
 
         anchor.measureInWindow((x, y, width, height) => {
             setExpandedGroupKey(null);
+            setMenuKeyboardTop(Keyboard.metrics()?.screenY);
 
             setMenuState(current =>
                 current?.groupKey === group.key
@@ -367,6 +376,7 @@ export function useEditorToolbarInteractions(
     }, [ groupButtonRefs, setExpandedGroupKey, setMenuState ]);
 
     return {
+        menuKeyboardTop,
         handleToolbarPressIn,
         handleToolbarPressOut,
         handleGroupPress,

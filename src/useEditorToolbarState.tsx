@@ -147,6 +147,7 @@ export function useEditorToolbarState({
         onRedo,
         onToolbarAction,
         isMarkActive,
+        markAttrs: activeState.markAttrs,
         allowedMarks,
         insertableNodes,
         textAlign: activeState.textAlign ?? null,

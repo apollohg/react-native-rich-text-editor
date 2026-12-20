@@ -2,6 +2,36 @@ package com.apollohg.editor
 
 import org.json.JSONObject
 
+internal data class ToolbarActionCondition(
+    val mark: String,
+    val attribute: String,
+    val value: Any
+) {
+    fun matches(state: NativeToolbarState): Boolean {
+        val actual = state.markAttrs?.optJSONObject(mark)?.opt(attribute) ?: return false
+        return if (actual is Number && value is Number) {
+            actual.toDouble() == value.toDouble()
+        } else {
+            actual == value
+        }
+    }
+
+    companion object {
+        fun fromJson(raw: JSONObject?): ToolbarActionCondition? {
+            raw ?: return null
+            val mark = raw.opt("mark") as? String ?: return null
+            val attribute = raw.opt("attribute") as? String ?: return null
+            val value = raw.opt("value") ?: return null
+            if (value !is String && value !is Number && value !is Boolean &&
+                value !== JSONObject.NULL
+            ) {
+                return null
+            }
+            return ToolbarActionCondition(mark, attribute, value)
+        }
+    }
+}
+
 internal data class NativeToolbarItem(
     val type: ToolbarItemKind,
     val key: String? = null,
@@ -13,6 +43,7 @@ internal data class NativeToolbarItem(
     val command: ToolbarCommand? = null,
     val nodeType: String? = null,
     val isActive: Boolean = false,
+    val activeWhen: ToolbarActionCondition? = null,
     val isDisabled: Boolean = false,
     val placement: ToolbarItemPlacement? = null,
     val presentation: ToolbarGroupPresentation? = null,
@@ -262,6 +293,9 @@ internal data class NativeToolbarItem(
                         icon = icon,
                         placement = placement,
                         isActive = rawItem.optBoolean("isActive", false),
+                        activeWhen = ToolbarActionCondition.fromJson(
+                            rawItem.optJSONObject("activeWhen")
+                        ),
                         isDisabled = rawItem.optBoolean("isDisabled", false)
                     )
                 }

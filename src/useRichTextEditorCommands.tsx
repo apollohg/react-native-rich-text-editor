@@ -29,8 +29,8 @@ import { type useRichTextEditorState } from './useRichTextEditorState';
 import { type useRichTextEditorUpdates } from './useRichTextEditorUpdates';
 import { isRevisionMismatchError, parseCaretRectJson } from './RichTextEditorSerialization';
 import { type RichTextEditorRef, type RichTextEditorCaretRect } from './RichTextEditorTypes';
-import { activeTextColor, canonicalTextColor } from './TextColor';
-import { COLOR_ATTRIBUTE, TEXT_STYLE_MARK_NAME } from './schemaPresets';
+import { activeTextColor, SET_TEXT_COLOR_COMMAND } from './TextColor';
+import { canonicalEditorColor } from './EditorStyleSheetNormalization';
 import { warnUndeclaredNodeTypes } from './schemaNodeTypeWarning';
 
 const MUTATION_REJECTED_MESSAGE = 'NativeRichTextEditor: mutation rejected while editable is false';
@@ -463,15 +463,13 @@ export function useRichTextEditorCommands(
 
     const commandSetTextColor = useCallback(
         (color: string | null) => {
-            if (color == null) {
-                commandUnsetMark(TEXT_STYLE_MARK_NAME);
+            const canonical = color === null ? null : canonicalEditorColor(color);
 
-                return;
+            if (color === null || canonical !== null) {
+                applyEngineCommand({ type: SET_TEXT_COLOR_COMMAND, color: canonical });
             }
-
-            commandSetMark(TEXT_STYLE_MARK_NAME, { [COLOR_ATTRIBUTE]: color });
         },
-        [ commandSetMark, commandUnsetMark ]
+        [ applyEngineCommand ]
     );
 
     const commandToggleBlockquote = useCallback(
@@ -590,13 +588,7 @@ export function useRichTextEditorCommands(
         onRequestTextColorRef.current?.({
             color: activeTextColor(activeStateRef.current) ?? undefined,
             selection: selectionRef.current,
-            setColor: (color: string) => {
-                const canonical = canonicalTextColor(color);
-
-                if (canonical != null) {
-                    commandSetTextColor(canonical);
-                }
-            },
+            setColor: commandSetTextColor,
             unsetColor: () => commandSetTextColor(null),
         });
     }, [ activeStateRef, commandSetTextColor, onRequestTextColorRef, selectionRef ]);
@@ -636,6 +628,7 @@ export function useRichTextEditorCommands(
             toggleMark: commandToggleMark,
             setMark: commandSetMark,
             unsetMark: commandUnsetMark,
+            setTextColor: commandSetTextColor,
             setLink: commandSetLink,
             unsetLink: commandUnsetLink,
             toggleBlockquote: commandToggleBlockquote,
@@ -680,6 +673,7 @@ export function useRichTextEditorCommands(
         [ commandToggleMark,
             commandSetMark,
             commandUnsetMark,
+            commandSetTextColor,
             commandSetLink,
             commandUnsetLink,
             commandToggleBlockquote,

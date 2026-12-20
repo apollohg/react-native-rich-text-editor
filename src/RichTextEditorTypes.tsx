@@ -271,6 +271,8 @@ export interface RichTextEditorRef {
     toggleMark(markType: string): void;
     setMark(markType: string, attrs: Record<string, unknown>): void;
     unsetMark(markType: string): void;
+    /** Pass null to clear only the colour and keep other textStyle attributes. */
+    setTextColor(color: string | null): void;
     /** Apply or update a hyperlink on the current selection. */
     setLink(href: string): void;
     /** Remove a hyperlink from the current selection. */

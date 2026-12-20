@@ -5,8 +5,12 @@ import type {
     EditorToolbarItemPlacement,
     EditorToolbarLeafItem,
 } from './EditorToolbarTypes';
-import { activeTextColor, resolveTextColorSwatches, textColorItemKey } from './TextColor';
-import { TEXT_STYLE_MARK_NAME } from './schemaPresets';
+import {
+    activeTextColor,
+    resolveTextColorSwatches,
+    SET_TEXT_COLOR_COMMAND,
+    textColorItemKey,
+} from './TextColor';
 import { isTextAlignState } from './TextAlignment';
 import { NativeEditorErrorBase, NativeEditorOperationError } from './NativeEditorBoundaryError';
 import { type EditorMentionTheme } from './EditorTheme';
@@ -370,7 +374,7 @@ function mapTextColorItemForNative(
             isDisabled:
                 !onRequestTextColor ||
                 !editable ||
-                !activeState.allowedMarks.includes(TEXT_STYLE_MARK_NAME),
+                activeState.commands[SET_TEXT_COLOR_COMMAND] !== true,
         };
     }
 

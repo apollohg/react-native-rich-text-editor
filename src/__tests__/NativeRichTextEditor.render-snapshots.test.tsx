@@ -444,26 +444,26 @@ describe('NativeRichTextEditor (v2 document mode)', () => {
         handle.destroy();
     });
 
-    it('gives the inline toolbar the full width of the editor', () => {
+    it('stretches the inline toolbar even when the editor container centres its children', () => {
         const handle = createV2LocalHandle(V2_INITIAL_DOC);
-
         const { getByTestId } = render(
-            <NativeRichTextEditor documentHandle={handle} toolbarPlacement={'inline'} />
+            <NativeRichTextEditor
+                documentHandle={handle}
+                toolbarPlacement={'inline'}
+                containerStyle={{ alignItems: 'center' }}
+            />
         );
-
         const wrapper = StyleSheet.flatten(getByTestId('native-editor-js-toolbar').props.style);
         const toolbar = StyleSheet.flatten(getByTestId('editor-toolbar-root').props.style);
-        const wrapperIsRow = wrapper.flexDirection === 'row' || wrapper.flexDirection === 'row-reverse';
-        const toolbarGrowsAlongRow = Number(toolbar.flex ?? toolbar.flexGrow ?? 0) > 0;
-        const columnStretchesChildren = (wrapper.alignItems ?? 'stretch') === 'stretch';
 
-        expect({
-            wrapperStyle: wrapper,
-            toolbarFillsWidth: wrapperIsRow ? toolbarGrowsAlongRow : columnStretchesChildren,
-        }).toEqual({
-            wrapperStyle: wrapper,
-            toolbarFillsWidth: true,
-        });
+        expect(wrapper.alignSelf).toBe('stretch');
+        expect(wrapper.flexDirection ?? 'column').toBe('column');
+        expect(wrapper.alignItems ?? 'stretch').toBe('stretch');
+        expect(toolbar.alignSelf ?? 'auto').toBe('auto');
+        for (const style of [ wrapper, toolbar ]) {
+            expect(style.width).toBeUndefined();
+            expect(style.maxWidth).toBeUndefined();
+        }
         handle.destroy();
     });
 

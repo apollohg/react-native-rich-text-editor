@@ -1,31 +1,9 @@
-import { processColor } from 'react-native';
+import { canonicalEditorColor } from './EditorStyleSheetNormalization';
 import type { EditorToolbarTextColorSwatch } from './EditorToolbarTypes';
 import type { ReadonlyActiveState } from './NativeEditorTypes';
 import { COLOR_ATTRIBUTE, TEXT_STYLE_MARK_NAME } from './schemaPresets';
 
-const ALPHA_SHIFT = 24;
-
-const RGB_MASK = 0xffffff;
-
-const HEX_RADIX = 16;
-
-const RGB_HEX_DIGITS = 6;
-
-const ALPHA_HEX_DIGITS = 2;
-
-export function canonicalTextColor(color: string): string | null {
-    const processed = processColor(color);
-
-    if (typeof processed !== 'number') {
-        return null;
-    }
-
-    const argb = processed >>> 0;
-    const rgb = (argb & RGB_MASK).toString(HEX_RADIX).padStart(RGB_HEX_DIGITS, '0');
-    const alpha = (argb >>> ALPHA_SHIFT).toString(HEX_RADIX).padStart(ALPHA_HEX_DIGITS, '0');
-
-    return `#${rgb}${alpha}`;
-}
+export const SET_TEXT_COLOR_COMMAND = 'setTextColor';
 
 export interface ResolvedTextColorSwatch {
     color: string | null;
@@ -39,7 +17,7 @@ export function resolveTextColorSwatches(
     const swatches: ResolvedTextColorSwatch[] = [];
 
     for (const swatch of colors ?? []) {
-        const color = canonicalTextColor(swatch.color);
+        const color = canonicalEditorColor(swatch.color);
 
         if (color != null) {
             swatches.push({ color, label: swatch.label });
