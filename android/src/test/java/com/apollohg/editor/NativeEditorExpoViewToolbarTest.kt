@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.Window
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ScrollView
 import java.time.Duration
@@ -202,8 +203,12 @@ internal class NativeEditorExpoViewToolbarTest : NativeEditorExpoViewTestFixture
     }
 
     @Test
-    fun `autofocus requested before attach applies when editor becomes focusable`() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    fun `autofocus before attach waits for modal window focus and shows the keyboard once`() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        controller.windowFocusChanged(false)
+        val activity = controller.get()
+        val manager = activity.getSystemService(InputMethodManager::class.java)
+        val keyboard = shadowOf(manager)
         val parent = FrameLayout(activity)
         activity.setContentView(parent)
         val expoContext = testExpoContext(activity)
@@ -221,10 +226,41 @@ internal class NativeEditorExpoViewToolbarTest : NativeEditorExpoViewTestFixture
         assertFalse(editText.hasFocus())
 
         view.applyAutoFocusForTesting()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse("The modal cannot accept IME requests yet", keyboard.isSoftInputVisible)
 
+        controller.windowFocusChanged(true)
+        shadowOf(Looper.getMainLooper()).idle()
         assertTrue(editText.hasFocus())
+        assertTrue("Window focus should open the keyboard without a second focus call", keyboard.isSoftInputVisible)
+
+        manager.hideSoftInputFromWindow(editText.windowToken, 0)
+        assertFalse(keyboard.isSoftInputVisible)
+        controller.windowFocusChanged(false)
+        controller.windowFocusChanged(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse("Returning to the modal must respect keyboard dismissal", keyboard.isSoftInputVisible)
 
         NativeEditorViewRegistry.unregister(editorId, view)
+    }
+
+    @Test
+    fun `blur cancels pending autofocus before modal window focus`() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        controller.windowFocusChanged(false)
+        val activity = controller.get()
+        val view = attachedNativeEditorView(activity)
+        val host = view.parent as FrameLayout
+        host.isFocusableInTouchMode = true
+        assertTrue(host.requestFocus())
+
+        view.setAutoFocus(true)
+        view.blur()
+        controller.windowFocusChanged(true)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue("Cancelled autofocus must not steal focus from the host", host.isFocused)
+        assertFalse(shadowOf(activity.getSystemService(InputMethodManager::class.java)).isSoftInputVisible)
     }
 
     @Test

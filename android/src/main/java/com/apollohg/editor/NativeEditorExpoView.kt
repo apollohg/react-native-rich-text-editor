@@ -552,6 +552,11 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
         tableSelectionGeometryPublisher.observeWindowLayout()
     }
 
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) applyAutoFocusIfNeeded()
+    }
+
     internal fun handleEditorDestroyed(editorId: Long) {
         handleEditorDestroyedImpl(editorId)
         tableSelectionGeometryPublisher.flush()

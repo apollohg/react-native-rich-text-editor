@@ -29,8 +29,9 @@ internal abstract class NativeEditorExpoViewTestFixture : NativeEditorExpoViewTe
     protected companion object {
         const val AUTO_GROW_MIN_HEIGHT_PX = 900
     }
-    protected fun attachedNativeEditorView(): NativeEditorExpoView {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    protected fun attachedNativeEditorView(
+        activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    ): NativeEditorExpoView {
         val host = FrameLayout(activity)
         activity.setContentView(host)
         val expoContext = testExpoContext(activity)

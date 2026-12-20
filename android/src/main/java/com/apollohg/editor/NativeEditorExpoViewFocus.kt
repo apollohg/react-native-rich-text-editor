@@ -27,7 +27,7 @@ internal fun NativeEditorExpoView.focusInternal(cancelPendingOutsideTapBlur: Boo
     val input = richTextView.activeTextInput
     input.requestFocus()
     richTextView.post {
-        if (!canFocusCurrentEditor() || richTextView.activeTextInput !== input) return@post
+        if (!canFocusCurrentEditor() || richTextView.activeTextInput !== input || !input.hasFocus()) return@post
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         // Preserve implicit keyboard requests on older Android versions.
         @Suppress("DEPRECATION")
@@ -36,6 +36,7 @@ internal fun NativeEditorExpoView.focusInternal(cancelPendingOutsideTapBlur: Boo
 }
 
 internal fun NativeEditorExpoView.blurImpl() {
+    autoFocusRequested = false
     cancelPendingOutsideTapBlur()
     cancelPendingKeyboardDismiss()
     cancelPendingToolbarRefocus()
