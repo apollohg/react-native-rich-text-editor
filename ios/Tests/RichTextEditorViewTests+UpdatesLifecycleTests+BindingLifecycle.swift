@@ -2,6 +2,92 @@ import ExpoModulesCore
 import XCTest
 
 extension RichTextEditorViewTests {
+    func testAutoFocusBeforeBindingWaitsForInitialHTMLSelection() {
+        let paragraphCount = 50
+        let html = String(repeating: "<p>Long note</p>", count: paragraphCount) + "<p>Finish 📝</p>"
+        let editorId = makeV2Editor(
+            configJson: #"{"initialization":{"type":"localHtml","html":"\#(html)","selection":"end"}}"#
+        )
+        defer { destroyV2Editor(id: editorId) }
+        let view = NativeEditorExpoView()
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 160)
+        let window = hostNativeEditorExpoView(view)
+        defer {
+            view.removeFromSuperview()
+            window.isHidden = true
+        }
+        let input = view.richTextView.textView
+        var selectionsAtFocus: [NSRange] = []
+        view.onFocusChangeForTesting = { event in
+            if event["isFocused"] as? Bool == true {
+                selectionsAtFocus.append(input.selectedRange)
+            }
+        }
+
+        view.setAutoFocus(true)
+        flushMainQueue()
+        XCTAssertFalse(input.isFirstResponder, "An unbound view must not open the keyboard")
+        view.setEditorId(editorId)
+        flushMainQueue()
+
+        XCTAssertTrue(input.textStorage.string.hasSuffix("Finish 📝"))
+        let end = NSRange(location: input.textStorage.length, length: 0)
+        XCTAssertEqual(selectionsAtFocus, [end])
+        XCTAssertTrue(input.isFirstResponder)
+        XCTAssertEqual(input.selectedRange, end)
+    }
+
+    func testAutoFocusAfterBindingWaitsForWindowAndDoesNotRefocusOnReattachment() throws {
+        let editorId = makeV2Editor(
+            configJson: #"{"initialization":{"type":"localHtml","html":"<p>Draft</p>","selection":"end"}}"#
+        )
+        defer { destroyV2Editor(id: editorId) }
+        let view = NativeEditorExpoView()
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 160)
+        let input = view.richTextView.textView
+        view.setEditorId(editorId)
+        view.setAutoFocus(true)
+        flushMainQueue()
+        XCTAssertFalse(input.isFirstResponder)
+
+        let window = hostNativeEditorExpoView(view)
+        defer {
+            view.removeFromSuperview()
+            window.isHidden = true
+        }
+        flushMainQueue()
+        XCTAssertTrue(input.isFirstResponder)
+        XCTAssertEqual(input.selectedRange, NSRange(location: input.textStorage.length, length: 0))
+
+        view.blur()
+        let parent = try XCTUnwrap(view.superview)
+        view.removeFromSuperview()
+        parent.addSubview(view)
+        flushMainQueue()
+        XCTAssertFalse(input.isFirstResponder, "A completed autofocus must not override an explicit blur")
+    }
+
+    func testAutoFocusCanBeCancelledBeforeWindowAttachment() {
+        let editorId = makeV2Editor()
+        defer { destroyV2Editor(id: editorId) }
+        let view = NativeEditorExpoView()
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 160)
+        view.setEditorId(editorId)
+        view.setAutoFocus(true)
+        view.setAutoFocus(false)
+
+        let window = hostNativeEditorExpoView(view)
+        defer {
+            view.removeFromSuperview()
+            window.isHidden = true
+        }
+        flushMainQueue()
+        XCTAssertFalse(view.richTextView.textView.isFirstResponder)
+        view.setAutoFocus(true)
+        flushMainQueue()
+        XCTAssertTrue(view.richTextView.textView.isFirstResponder, "A cancelled request should not consume autofocus")
+    }
+
     func testApplyEditorUpdateRetriesAfterBlockedCompositionOnSameEditor() {
         let editorId = makeV2Editor()
         defer { destroyV2Editor(id: editorId) }

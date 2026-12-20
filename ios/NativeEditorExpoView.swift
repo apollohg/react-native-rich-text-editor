@@ -59,7 +59,10 @@ class NativeEditorExpoView: ExpoView, EditorTextViewDelegate, UIGestureRecognize
     var toolbarFramesInWindow: [CGRect] = []
     var lastToolbarTouchUptime: TimeInterval = -Double.infinity
     var lastEmittedFocus: (editorId: UInt64, isFocused: Bool)?
-    var didApplyAutoFocus = false
+    enum AutoFocusState {
+        case idle, pending, applied
+    }
+    var autoFocusState = AutoFocusState.idle
     var toolbarState = NativeToolbarState.empty
     let selectionEventActiveState = SelectionEventActiveStateChannel()
     var toolbarItems: [NativeToolbarItem] = NativeToolbarItem.defaults
@@ -367,6 +370,7 @@ class NativeEditorExpoView: ExpoView, EditorTextViewDelegate, UIGestureRecognize
         } else {
             ensureAutonomousErrorBinding()
             applyRemoteCommitRefresh()
+            applyPendingAutoFocus()
         }
         tableSelectionGeometryPublisher.flush()
         if richTextView.activeTextInput.isFirstResponder {

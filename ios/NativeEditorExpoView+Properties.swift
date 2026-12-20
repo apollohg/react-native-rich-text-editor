@@ -106,6 +106,7 @@ extension NativeEditorExpoView {
         pendingEditableRetryScheduled = false
         richTextView.textView.isEditable = editable
         updateAccessoryToolbarVisibility()
+        applyPendingAutoFocus()
     }
 
     func setPasteMode(_ pasteMode: String) {
@@ -146,9 +147,9 @@ extension NativeEditorExpoView {
     }
 
     func setAutoFocus(_ autoFocus: Bool) {
-        guard autoFocus, !didApplyAutoFocus else { return }
-        didApplyAutoFocus = true
-        focus()
+        guard autoFocusState != .applied else { return }
+        autoFocusState = autoFocus ? .pending : .idle
+        applyPendingAutoFocus()
     }
 
     func setAutoCapitalize(_ autoCapitalize: String?) {

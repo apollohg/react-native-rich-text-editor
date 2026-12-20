@@ -2,11 +2,23 @@ import ExpoModulesCore
 import UIKit
 
 extension NativeEditorExpoView {
+    func applyPendingAutoFocus() {
+        guard autoFocusState == .pending, window != nil, richTextView.editorId != 0 else { return }
+        let input = richTextView.activeTextInput
+        guard input.isEditable, input.lastAuthorizedSelectedUtf16Range != nil else { return }
+        if input.isFirstResponder || input.becomeFirstResponder() {
+            autoFocusState = .applied
+        }
+    }
+
     func focus() {
         _ = richTextView.activeTextInput.becomeFirstResponder()
     }
 
     func blur() {
+        if autoFocusState == .pending {
+            autoFocusState = .idle
+        }
         clearRecentToolbarTouch()
         _ = richTextView.activeTextInput.resignFirstResponder()
     }

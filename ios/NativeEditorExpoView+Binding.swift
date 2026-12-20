@@ -110,6 +110,7 @@ extension NativeEditorExpoView {
         refreshSystemAssistantToolbarIfNeeded()
         refreshMentionQuery()
         tableSelectionGeometryPublisher.flush()
+        applyPendingAutoFocus()
     }
 
     func ownsNativeBinding(editorId: UInt64) -> Bool {
