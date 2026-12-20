@@ -167,26 +167,24 @@ export class NativeEditorDocumentBridge {
             return;
         }
 
+        // Native view invalidation can re-enter JS after releasing the engine.
+        this._destroyed = true;
+
         try {
             unwrapNativeEditorV2Result(
                 invokeNativeEditorV2('editorV2Destroy', this._editorId),
                 normalizeNativeEditorV2Unit
             );
         } catch (error) {
-            // An already-destroyed native session still satisfies the
-            // caller's goal; every other failure is reported.
             if (
-                error instanceof NativeEditorNonRetryableError &&
-                (error.code === 'ENGINE_DESTROYED' || error.code === 'ENGINE_DESTROYING')
+                !(error instanceof NativeEditorNonRetryableError) ||
+                (error.code !== 'ENGINE_DESTROYED' && error.code !== 'ENGINE_DESTROYING')
             ) {
-                // An already-destroyed native session still commits the
-                // local teardown below.
-            } else {
+                this._destroyed = false;
                 throw error;
             }
         }
 
-        this._destroyed = true;
         this._collaborationProtocolAdapter = null;
         this._collaborationProtocolAdapterSubscription?.remove();
         this._collaborationProtocolAdapterSubscription = null;

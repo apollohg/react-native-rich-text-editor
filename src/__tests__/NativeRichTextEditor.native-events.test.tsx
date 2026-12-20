@@ -7,7 +7,7 @@ import {
     createV2LocalHandle,
     renderUpdateValue,
 } from './helpers/NativeRichTextEditorFixture';
-import { createRef, Profiler } from 'react';
+import { createRef, Profiler, useEffect } from 'react';
 
 import { render, act } from '@testing-library/react-native';
 import { NativeRichTextEditor, type NativeRichTextEditorRef } from '../NativeRichTextEditor';
@@ -310,6 +310,55 @@ describe('NativeRichTextEditor (v2 document mode)', () => {
             activeState: { marks: Record<string, boolean> };
         };
         const boldState = { ...projection.activeState, marks: { ...projection.activeState.marks, bold: true } };
+
+        it('drops a queued caret event while parent cleanup destroys the native session', () => {
+            const handle = createV2LocalHandle(V2_INITIAL_DOC);
+            const onSelectionChange = jest.fn();
+
+            function Owner() {
+                useEffect(() => () => handle.destroy(), []);
+
+                return (
+                    <NativeRichTextEditor
+                        documentHandle={handle}
+                        onSelectionChange={onSelectionChange}
+                    />
+                );
+            }
+
+            const view = render(<Owner />);
+            const { onSelectionChange: deliverSelection } = view.getByTestId('native-editor-view').props;
+            const selection = {
+                nativeEvent: {
+                    ...capturedSelection.newerSelectionPayload,
+                    editorId: handle.editorId,
+                    stateJson: JSON.stringify({
+                        ...projection,
+                        activeState: undefined,
+                        activeStateRevision: capturedSelection.selectionStateRevision,
+                    }),
+                },
+            };
+            const destroy = mockNativeModule.editorV2Destroy.getMockImplementation()!;
+            mockNativeModule.editorV2Destroy.mockImplementationOnce((editorId: string) => {
+                const result = destroy(editorId);
+                // Native view invalidation can deliver a final event before destroy returns.
+                deliverSelection(selection);
+
+                return result;
+            });
+            mockNativeModule.editorV2RenderState.mockClear();
+
+            view.unmount();
+            deliverSelection(selection);
+
+            expect(handle.isDestroyed).toBe(true);
+            expect(mockNativeModule.editorV2Destroy).toHaveBeenCalledTimes(1);
+            expect(mockNativeModule.editorV2Destroy).toHaveReturnedTimes(1);
+            expect(v2Runtime.liveEditorIds()).not.toContain(handle.editorId);
+            expect(mockNativeModule.editorV2RenderState).not.toHaveBeenCalled();
+            expect(onSelectionChange).not.toHaveBeenCalled();
+        });
 
         const renderEditor = () => {
             const handle = createV2LocalHandle(V2_INITIAL_DOC);

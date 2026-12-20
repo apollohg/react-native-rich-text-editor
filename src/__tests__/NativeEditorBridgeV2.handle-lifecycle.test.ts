@@ -283,8 +283,13 @@ describe('NativeEditorBridge v2', () => {
             );
         });
 
-        it('destroys exactly once and keeps repeated destroy safe', () => {
+        it('destroys exactly once even when native cleanup re-enters destroy', () => {
             const handle = createHandle();
+            mockNativeModule.editorV2Destroy.mockImplementationOnce(() => {
+                handle.destroy();
+
+                return okRecord(true);
+            });
             handle.destroy();
             expect(handle.isDestroyed).toBe(true);
             expect(mockNativeModule.editorV2Destroy).toHaveBeenCalledTimes(1);
