@@ -17,12 +17,11 @@ internal data class NativeToolbarState(
     val canUndo: Boolean,
     val canRedo: Boolean,
     val textAlign: String? = null,
-    val markAttrs: JSONObject? = null
+    val markAttrs: Map<String, Map<String, Any?>> = emptyMap()
 ) {
     val textColor: String?
-        get() = markAttrs?.optJSONObject(
-            TEXT_STYLE_MARK
-        )?.toolbarNullableString(TEXT_COLOR_ATTRIBUTE)
+        get() = (markAttrs[TEXT_STYLE_MARK]?.get(TEXT_COLOR_ATTRIBUTE) as? String)
+            ?.takeUnless { it == "null" }
 
     companion object {
         private const val MARK_ATTRS_KEY = "markAttrs"
@@ -54,6 +53,7 @@ internal data class NativeToolbarState(
         ): NativeToolbarState {
             val activeState = activeStateObject ?: JSONObject()
             val historyState = historyStateObject ?: JSONObject()
+            val attrs = activeState.optJSONObject(MARK_ATTRS_KEY)
             return NativeToolbarState(
                 marks = boolMap(activeState.optJSONObject("marks")),
                 nodes = boolMap(activeState.optJSONObject("nodes")),
@@ -63,7 +63,9 @@ internal data class NativeToolbarState(
                 canUndo = historyState.optBoolean("canUndo", false),
                 canRedo = historyState.optBoolean("canRedo", false),
                 textAlign = activeState.toolbarNullableString("textAlign"),
-                markAttrs = activeState.optJSONObject(MARK_ATTRS_KEY)
+                markAttrs = attrs?.keys()?.asSequence()?.associateWith { mark ->
+                    attrs.optJSONObject(mark)?.toJsMap().orEmpty()
+                }.orEmpty()
             )
         }
 

@@ -1632,6 +1632,36 @@ class NativeToolbarTest {
     }
 
     @Test
+    fun `toolbar snapshots compare mark attributes by value and preserve explicit nulls`() {
+        val active = org.json.JSONObject(
+            """{"markAttrs":{"textStyle":{"color":"$TEXT_COLOR_RED","size":null}}}"""
+        )
+        val original = NativeToolbarState.fromState(active, null)
+        val reordered = org.json.JSONObject(
+            """{"markAttrs":{"textStyle":{"size":null,"color":"$TEXT_COLOR_RED"}}}"""
+        )
+        assertEquals(
+            "A fresh parse must preserve toolbar state",
+            original,
+            NativeToolbarState.fromState(reordered, null)
+        )
+
+        val style = active.getJSONObject("markAttrs").getJSONObject(TEXT_STYLE_MARK)
+        style.remove("size")
+        assertNotEquals(
+            "A missing attribute must differ from explicit null",
+            original,
+            NativeToolbarState.fromState(active, null)
+        )
+        style.put(TEXT_COLOR_ATTRIBUTE, TEXT_COLOR_BLUE)
+        assertEquals(
+            "A later update must not mutate an earlier snapshot",
+            TEXT_COLOR_RED,
+            original.textColor
+        )
+    }
+
+    @Test
     fun `toolbar state reads the active text colour`() {
         val cases = listOf(
             textColorStateJson(TEXT_COLOR_RED, allowed = true) to TEXT_COLOR_RED,

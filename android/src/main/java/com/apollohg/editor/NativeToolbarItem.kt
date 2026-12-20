@@ -8,7 +8,8 @@ internal data class ToolbarActionCondition(
     val value: Any
 ) {
     fun matches(state: NativeToolbarState): Boolean {
-        val actual = state.markAttrs?.optJSONObject(mark)?.opt(attribute) ?: return false
+        val attrs = state.markAttrs[mark] ?: return false
+        val actual = attrs[attribute] ?: return attribute in attrs && value === JSONObject.NULL
         return if (actual is Number && value is Number) {
             actual.toDouble() == value.toDouble()
         } else {

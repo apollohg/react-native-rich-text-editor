@@ -481,7 +481,7 @@ internal object NativeCollaborationTransportRegistry {
         EditorV2Error("boundary", "FFI_RESULT_INVALID", message)
 }
 
-private fun JSONObject.toJsMap(): Map<String, Any?> =
+internal fun JSONObject.toJsMap(): Map<String, Any?> =
     keys().asSequence().associateWith { key -> jsonValueToJs(get(key)) }
 
 internal fun jsonValueToJs(value: Any?): Any? = when (value) {
