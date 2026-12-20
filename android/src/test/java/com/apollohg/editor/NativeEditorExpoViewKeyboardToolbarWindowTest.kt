@@ -5,9 +5,11 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ScrollView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -110,17 +112,84 @@ internal class NativeEditorExpoViewKeyboardToolbarWindowTest :
         }
     }
 
+    @Test
+    @Config(qualifiers = "w420dp-h900dp")
+    fun `auto grow reserves the remaining toolbar overlap after a modal resizes`() {
+        withDialogEditor(scrollable = true) { _, host, view, _ ->
+            val scroll = view.parent as ScrollView
+            val editor = view.richTextView.editorEditText
+            val toolbar = view.keyboardToolbarView
+            val looper = shadowOf(Looper.getMainLooper())
+            val resizedHeight = host.height - DIALOG_IME_BOTTOM_PX
+            val originalHeight = view.height
+            assertTrue("the document must scroll", originalHeight > host.height)
+            editor.setSelection(editor.length())
+            looper.idleFor(SCROLL_SETTLE_TIME)
+            scroll.scrollTo(0, originalHeight)
+            ViewCompat.dispatchApplyWindowInsets(toolbar, imeInsets(DIALOG_IME_BOTTOM_PX))
+            looper.idle()
+            scroll.layoutParams = scroll.layoutParams.apply { height = resizedHeight }
+            looper.idleFor(SCROLL_SETTLE_TIME)
+            scroll.computeScroll()
+
+            assertTrue("toolbar should be visible", toolbar.isShown && toolbar.height > 0)
+            assertEquals("the modal resized above the IME", resizedHeight, scroll.height)
+            val overlap = resizedHeight - toolbar.top
+            assertTrue("the toolbar still covers the bottom of the scroll view", overlap > 0)
+            assertEquals(
+                "reserve only the remaining overlap",
+                originalHeight + overlap,
+                view.height
+            )
+            assertEquals(
+                "publish the same height to React",
+                view.height,
+                view.lastEmittedContentHeight
+            )
+            assertEquals("caret stays on the last line", editor.length(), editor.selectionEnd)
+            val textOrigin = IntArray(2).also(editor::getLocationOnScreen)
+            val toolbarOrigin = IntArray(2).also(toolbar::getLocationOnScreen)
+            val viewportOrigin = IntArray(2).also(scroll::getLocationOnScreen)
+            val caretLine = editor.layout.getLineForOffset(editor.selectionEnd)
+            val textTop = textOrigin[1] + editor.totalPaddingTop
+            val lastLineTop = textTop + editor.layout.editorTextLineTop(caretLine)
+            val lastLineBottom = textTop + editor.layout.editorTextLineBottom(caretLine)
+            assertTrue(
+                "last line $lastLineTop..$lastLineBottom must fit between the viewport top " +
+                    "${viewportOrigin[1]} and toolbar ${toolbarOrigin[1]}, scroll=${scroll.scrollY}",
+                lastLineTop >= viewportOrigin[1] && lastLineBottom <= toolbarOrigin[1]
+            )
+
+            ViewCompat.dispatchApplyWindowInsets(toolbar, imeInsets(ACTIVITY_IME_BOTTOM_PX))
+            looper.idleFor(SCROLL_SETTLE_TIME)
+            assertEquals("closing the keyboard removes the spacer", originalHeight, view.height)
+        }
+    }
+
     private fun withDialogEditor(
+        scrollable: Boolean = false,
         block: (FrameLayout, FrameLayout, NativeEditorExpoView, Dialog) -> Unit
     ) {
-        withFocusedViewForNativeInput { activity, view, _, _ ->
+        val html = if (scrollable) "<p>Long note</p>".repeat(NOTE_LINES) else null
+        withFocusedViewForNativeInput(html) { activity, view, _, _ ->
             val activityHost = activity.findViewById<FrameLayout>(android.R.id.content)
             val dialog = Dialog(activity)
             val modalContent = FrameLayout(activity)
             val toolbar = view.keyboardToolbarView
             try {
                 (view.parent as ViewGroup).removeView(view)
-                modalContent.addView(view)
+                if (scrollable) {
+                    view.setHeightBehavior("autoGrow")
+                    val scroll = ScrollView(activity)
+                    scroll.addView(
+                        view,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                    modalContent.addView(scroll)
+                } else {
+                    modalContent.addView(view)
+                }
                 dialog.setContentView(modalContent)
                 dialog.show()
                 shadowOf(Looper.getMainLooper()).idle()
@@ -154,6 +223,8 @@ internal class NativeEditorExpoViewKeyboardToolbarWindowTest :
         .build()
 
     private companion object {
+        val SCROLL_SETTLE_TIME: Duration = Duration.ofSeconds(1)
+        const val NOTE_LINES = 100
         const val ACTIVITY_WIDTH_PX = 1080
         const val ACTIVITY_HEIGHT_PX = 1800
         const val DIALOG_WIDTH_PX = 320

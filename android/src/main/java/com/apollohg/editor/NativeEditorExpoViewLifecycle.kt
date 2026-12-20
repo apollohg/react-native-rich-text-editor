@@ -40,6 +40,7 @@ internal fun NativeEditorExpoView.handleEditorDestroyedImpl(editorId: Long) {
     clearRecentToolbarTouch()
     uninstallOutsideTapBlurHandler()
     detachKeyboardToolbarIfNeeded()
+    richTextView.setViewportBottomOcclusionTopOnScreenPx(null)
     richTextView.setViewportBottomInsetPx(0)
     val editText = richTextView.activeTextInput
     if (editText.hasFocus()) {
@@ -220,6 +221,7 @@ internal fun NativeEditorExpoView.handleDetachedFromWindow() {
     keyboardToolbarImeAnimationController.reset()
     keyboardToolbarView.visibility = View.GONE
     detachKeyboardToolbarIfNeeded()
+    richTextView.setViewportBottomOcclusionTopOnScreenPx(null)
     richTextView.setViewportBottomInsetPx(0)
 }
 

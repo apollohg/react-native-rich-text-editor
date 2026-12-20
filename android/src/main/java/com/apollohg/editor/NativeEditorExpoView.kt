@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowInsets
 import androidx.core.view.ViewCompat
@@ -146,6 +147,10 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
     val richTextView: RichTextEditorView = RichTextEditorView(context)
     internal val keyboardToolbarView = EditorKeyboardToolbarView(context)
     internal val mainHandler = Handler(Looper.getMainLooper())
+    private val toolbarLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+        // A keyboard-aware parent can resize after the IME insets have arrived.
+        if (currentImeBottom > 0 && keyboardToolbarView.isShown) updateEditorViewportInset()
+    }
     internal val keyboardToolbarImeAnimationController = KeyboardToolbarImeAnimationController(
         toolbarView = keyboardToolbarView,
         onTargetImeBottomChanged = { bottom ->
@@ -543,6 +548,7 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         handleAttachedToWindow()
+        viewTreeObserver.addOnGlobalLayoutListener(toolbarLayoutListener)
         tableSelectionGeometryPublisher.observeWindowLayout()
     }
 
@@ -554,6 +560,7 @@ class NativeEditorExpoView(context: Context, appContext: AppContext) :
     override fun onDetachedFromWindow() {
         prepareForDetachFromWindow()
         richTextView.activeTextInput.retireInputConnectionForHostDetach()
+        viewTreeObserver.removeOnGlobalLayoutListener(toolbarLayoutListener)
         super.onDetachedFromWindow()
         handleDetachedFromWindow()
         tableSelectionGeometryPublisher.stopObservingWindowLayout()

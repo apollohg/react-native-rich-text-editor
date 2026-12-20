@@ -461,6 +461,7 @@ class RichTextEditorView @JvmOverloads constructor(
     val appliedFontScale: Float
         get() = editorEditText.theme?.fontScale ?: EditorTheme.UNSCALED_FONT_SCALE
     private var viewportBottomInsetPx: Int = 0
+    private var autoGrowBottomInsetPx = 0
     private var lastAtomViewportHeight = -1
     internal var onAtomLayoutChange: ((Float, List<AtomLayoutPosition>) -> Unit)? = null
     private var atomRenderConfiguration: AtomRenderConfiguration? = null
@@ -1259,7 +1260,15 @@ class RichTextEditorView @JvmOverloads constructor(
     }
 
     private fun updateScrollContainerInsets() {
-        if (heightBehavior != EditorHeightBehavior.FIXED) {
+        // An outer scroller can only reveal space included in the auto-grow measurement.
+        val autoGrow = heightBehavior == EditorHeightBehavior.AUTO_GROW
+        val inset = if (autoGrow) viewportBottomInsetPx else 0
+        if (inset != autoGrowBottomInsetPx) {
+            val bottom = paddingBottom - autoGrowBottomInsetPx + inset
+            autoGrowBottomInsetPx = inset
+            setPadding(paddingLeft, paddingTop, paddingRight, bottom)
+        }
+        if (autoGrow) {
             editorScrollView.setPadding(0, 0, 0, 0)
             return
         }
