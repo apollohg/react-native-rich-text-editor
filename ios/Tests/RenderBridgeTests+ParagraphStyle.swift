@@ -593,6 +593,17 @@ extension RenderBridgeTests {
         )
     }
 
+    func testParagraphStyleAppliesEverySavedAlignment() {
+        for (saved, expected) in [
+            ("left", NSTextAlignment.left), ("center", .center),
+            ("right", .right), ("justify", .justified)
+        ] {
+            let ctx = BlockContext(nodeType: "paragraph", depth: 0, listContext: nil, textAlign: saved)
+            let style = RenderBridge.paragraphStyleForBlock(ctx, blockStack: [ctx])
+            XCTAssertEqual(style.alignment, expected, "Saved alignment \(saved)")
+        }
+    }
+
     func testParagraphStyle_depth0() {
         let ctx = BlockContext(nodeType: "paragraph", depth: 0, listContext: nil)
         let style = RenderBridge.paragraphStyleForBlock(ctx, blockStack: [ctx])

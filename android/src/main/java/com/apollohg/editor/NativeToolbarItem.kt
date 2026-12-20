@@ -70,6 +70,12 @@ internal data class NativeToolbarItem(
                 align = EditorTextAlignment.RIGHT.wireValue
             ),
             NativeToolbarItem(
+                ToolbarItemKind.TEXT_ALIGN,
+                label = "Justify",
+                icon = NativeToolbarIcon(defaultId = ToolbarDefaultIconId.ALIGN_JUSTIFY),
+                align = EditorTextAlignment.JUSTIFY.wireValue
+            ),
+            NativeToolbarItem(
                 ToolbarItemKind.BLOCKQUOTE,
                 label = "Blockquote",
                 icon = NativeToolbarIcon(defaultId = ToolbarDefaultIconId.BLOCKQUOTE)

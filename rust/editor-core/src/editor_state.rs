@@ -15,7 +15,7 @@ use crate::tables::commands::{
 use crate::tables::interchange::CellStep;
 use crate::transform::{Step, Transaction};
 
-const FIXED_COMMAND_ENTRIES: usize = 11;
+const FIXED_COMMAND_ENTRIES: usize = 12;
 const HEADING_COMMAND_LEVELS: u8 = 6;
 const TABLE_COMMAND_ENTRIES: usize = 18;
 pub(crate) const ACTIVE_COMMAND_ENTRIES: usize =
@@ -212,6 +212,14 @@ fn command_applicability_with_known_node_count_impl(
             .map(|surface| surface.projection_index()),
     );
     commands.insert("setTextAlign".into(), !alignment_targets.is_empty());
+    commands.insert(
+        crate::alignment::JUSTIFY_COMMAND.into(),
+        alignment_targets.iter().any(|(_, node)| {
+            schema.node(node.node_type()).is_some_and(|spec| {
+                crate::alignment::accepts(spec, crate::alignment::TextAlign::Justify)
+            })
+        }),
+    );
     commands.insert(
         "unsetTextAlign".into(),
         alignment_targets

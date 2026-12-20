@@ -370,6 +370,7 @@ fn extract_node_attrs(
                     if name.trim().eq_ignore_ascii_case("text-align") {
                         if let Some(align) =
                             crate::alignment::TextAlign::parse(&raw.trim().to_ascii_lowercase())
+                                .filter(|align| crate::alignment::accepts(spec, *align))
                         {
                             attrs.insert(
                                 crate::alignment::TEXT_ALIGN_ATTR.to_owned(),

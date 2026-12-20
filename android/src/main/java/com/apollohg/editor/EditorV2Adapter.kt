@@ -978,7 +978,7 @@ internal class EditorV2Adapter private constructor(
 
     override fun setTextAlign(align: String, anchor: Int, head: Int): String? {
         if (EditorTextAlignment.fromWireValue(align) == null) {
-            emit(contractError("setTextAlign requires left, center, or right"))
+            emit(contractError("Unsupported text alignment"))
             return null
         }
         return textAlignCommandAtSelection(

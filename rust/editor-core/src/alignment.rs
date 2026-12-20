@@ -4,7 +4,8 @@ use crate::schema::{AttrSpec, NodeRole, NodeSpec, Schema};
 use crate::selection::Selection;
 
 pub const TEXT_ALIGN_ATTR: &str = "textAlign";
-static SUPPORTED_ATTR_VALUES: std::sync::LazyLock<[serde_json::Value; 4]> =
+pub(crate) const JUSTIFY_COMMAND: &str = "setTextAlignJustify";
+static REQUIRED_ATTR_VALUES: std::sync::LazyLock<[serde_json::Value; 4]> =
     std::sync::LazyLock::new(|| {
         [
             serde_json::Value::Null,
@@ -19,6 +20,7 @@ pub enum TextAlign {
     Left,
     Center,
     Right,
+    Justify,
 }
 impl TextAlign {
     pub fn as_str(self) -> &'static str {
@@ -26,6 +28,7 @@ impl TextAlign {
             Self::Left => "left",
             Self::Center => "center",
             Self::Right => "right",
+            Self::Justify => "justify",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -33,6 +36,7 @@ impl TextAlign {
             "left" => Some(Self::Left),
             "center" => Some(Self::Center),
             "right" => Some(Self::Right),
+            "justify" => Some(Self::Justify),
             _ => None,
         }
     }
@@ -43,7 +47,7 @@ pub(crate) fn attr_spec() -> AttrSpec {
         has_default: true,
         constraints: [(
             "enum".to_owned(),
-            serde_json::json!([null, "left", "center", "right"]),
+            serde_json::json!([null, "left", "center", "right", "justify"]),
         )]
         .into(),
         ..AttrSpec::default()
@@ -52,7 +56,7 @@ pub(crate) fn attr_spec() -> AttrSpec {
 pub(crate) fn eligible(spec: &NodeSpec) -> bool {
     matches!(spec.role, NodeRole::TextBlock)
         && spec.attrs.get(TEXT_ALIGN_ATTR).is_some_and(|attr| {
-            SUPPORTED_ATTR_VALUES
+            REQUIRED_ATTR_VALUES
                 .iter()
                 .all(|value| attr.validate_value(value).is_ok())
         })
@@ -65,6 +69,11 @@ pub(crate) fn eligible(spec: &NodeSpec) -> bool {
                     .or(spec.html_tag.as_deref()),
                 Some("p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
             ))
+}
+pub(crate) fn accepts(spec: &NodeSpec, align: TextAlign) -> bool {
+    spec.attrs
+        .get(TEXT_ALIGN_ATTR)
+        .is_some_and(|attr| attr.validate_value(&serde_json::json!(align)).is_ok())
 }
 pub(crate) fn value(node: &Node) -> Option<TextAlign> {
     node.attrs()
@@ -252,8 +261,43 @@ mod tests {
         engine_with_mode(InitializationMode::LocalEmpty)
     }
     fn engine_with_mode(initialization_mode: InitializationMode) -> YrsDocumentEngine {
+        engine_with_schema(crate::tiptap_schema(), initialization_mode)
+    }
+    fn schema_with_alignments(paragraph: serde_json::Value, heading: serde_json::Value) -> Schema {
+        Schema::from_json(&serde_json::json!({
+            "nodes": [
+                { "name": "doc", "content": "block+", "role": "doc" },
+                {
+                    "name": "paragraph",
+                    "content": "inline*",
+                    "group": "block",
+                    "role": "textBlock",
+                    "htmlTag": "p",
+                    "attrs": { "textAlign": { "default": null, "enum": paragraph } }
+                },
+                {
+                    "name": "h1",
+                    "content": "inline*",
+                    "group": "block",
+                    "role": "textBlock",
+                    "htmlTag": "h1",
+                    "attrs": { "textAlign": { "default": null, "enum": heading } }
+                },
+                { "name": "text", "group": "inline", "role": "text" }
+            ],
+            "marks": []
+        }))
+        .unwrap()
+    }
+    fn base_alignments() -> serde_json::Value {
+        serde_json::json!([null, "left", "center", "right"])
+    }
+    fn engine_with_schema(
+        schema: Schema,
+        initialization_mode: InitializationMode,
+    ) -> YrsDocumentEngine {
         YrsDocumentEngine::new(YrsEngineConfig {
-            schema: crate::tiptap_schema(),
+            schema,
             fragment_name: "prosemirror".into(),
             initialization_mode,
             resource_limits: ResourceLimits::default(),
@@ -344,6 +388,194 @@ mod tests {
         assert!(!engine.document_html().unwrap().contains("text-align"));
     }
     #[test]
+    fn alignment_justify_is_a_built_in_value() {
+        let mut engine = engine();
+        engine
+            .apply_command(
+                1,
+                TypedCommand::SetTextAlign {
+                    align: TextAlign::Justify,
+                },
+            )
+            .unwrap();
+        let json = engine.document_json().unwrap();
+        assert_eq!(
+            json["content"][0]["attrs"][TEXT_ALIGN_ATTR], "justify",
+            "document after justify: {json}"
+        );
+        let state = engine.active_state().unwrap();
+        assert_eq!(state.text_align.as_deref(), Some("justify"));
+        assert_eq!(
+            state.commands.get(JUSTIFY_COMMAND),
+            Some(&true),
+            "commands after justify: {:?}",
+            state.commands
+        );
+        let schema = crate::tiptap_schema();
+        let html = "<h3 style=\"text-align:justify\">def</h3>";
+        let doc = crate::serialize::from_html(html, &schema, &Default::default()).unwrap();
+        assert_eq!(crate::serialize::to_html(&doc, &schema), html);
+    }
+    #[test]
+    fn alignment_three_value_schema_keeps_base_values_and_refuses_justify() {
+        let schema = schema_with_alignments(base_alignments(), base_alignments());
+        let doc = crate::serialize::from_html(
+            "<p style=\"text-align:justify\">a</p><p style=\"text-align:center\">b</p>",
+            &schema,
+            &Default::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            crate::serialize::to_html(&doc, &schema),
+            "<p>a</p><p style=\"text-align:center\">b</p>",
+            "HTML import must drop an alignment the schema refuses"
+        );
+
+        let mut engine = engine_with_schema(schema, InitializationMode::LocalEmpty);
+        let before = engine.document_json().unwrap();
+        let state = engine.active_state().unwrap();
+        assert_eq!(state.commands.get("setTextAlign"), Some(&true));
+        assert_eq!(state.commands.get(JUSTIFY_COMMAND), Some(&false));
+        assert!(
+            engine
+                .apply_command(
+                    1,
+                    TypedCommand::SetTextAlign {
+                        align: TextAlign::Justify,
+                    },
+                )
+                .unwrap()
+                .is_none(),
+            "a refused alignment is not applicable"
+        );
+        assert_eq!(engine.document_json().unwrap(), before);
+        engine
+            .apply_command(
+                2,
+                TypedCommand::SetTextAlign {
+                    align: TextAlign::Center,
+                },
+            )
+            .unwrap();
+        let centered = engine.document_json().unwrap();
+        assert_eq!(centered["content"][0]["attrs"][TEXT_ALIGN_ATTR], "center");
+        let invalid = serde_json::json!({"type":"doc","content":[{"type":"paragraph","attrs":{"textAlign":"justify"}}]});
+        assert!(engine
+            .import_json(&invalid.to_string(), TransactionOrigin::LocalApi)
+            .is_err());
+        assert_eq!(engine.document_json().unwrap(), centered);
+    }
+    #[test]
+    fn alignment_justify_changes_only_nodes_that_accept_it() {
+        let schema = schema_with_alignments(
+            serde_json::json!([null, "left", "center", "right", "justify"]),
+            base_alignments(),
+        );
+        let mut engine = engine_with_schema(schema, InitializationMode::LocalEmpty);
+        engine.import_json(r#"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]},{"type":"h1","content":[{"type":"text","text":"b"}]}]}"#,TransactionOrigin::LocalApi).unwrap();
+        select(&mut engine, 1, crate::yrs_engine::SelectionInput::All);
+        assert_eq!(
+            engine.active_state().unwrap().commands.get(JUSTIFY_COMMAND),
+            Some(&true)
+        );
+        engine
+            .apply_command(
+                2,
+                TypedCommand::SetTextAlign {
+                    align: TextAlign::Justify,
+                },
+            )
+            .unwrap();
+        let json = engine.document_json().unwrap();
+        assert_eq!(json["content"][0]["attrs"][TEXT_ALIGN_ATTR], "justify");
+        assert!(
+            json["content"][1]["attrs"][TEXT_ALIGN_ATTR].is_null(),
+            "a node that refuses justify must stay unchanged: {json}"
+        );
+        assert_eq!(
+            engine.active_state().unwrap().text_align.as_deref(),
+            Some("mixed")
+        );
+    }
+    #[test]
+    fn alignment_block_conversion_drops_justify_the_target_refuses() {
+        let five = serde_json::json!([null, "left", "center", "right", "justify"]);
+        for (paragraph, heading, source, command, target) in [
+            (
+                five.clone(),
+                base_alignments(),
+                "paragraph",
+                TypedCommand::ToggleHeading { level: 1 },
+                "h1",
+            ),
+            (
+                base_alignments(),
+                five.clone(),
+                "h1",
+                TypedCommand::SetParagraph,
+                "paragraph",
+            ),
+        ] {
+            let mut engine = engine_with_schema(
+                schema_with_alignments(paragraph, heading),
+                InitializationMode::LocalEmpty,
+            );
+            let document = serde_json::json!({"type":"doc","content":[
+                {"type":source,"attrs":{"textAlign":"justify"},"content":[{"type":"text","text":"a"}]}
+            ]});
+            engine
+                .import_json(&document.to_string(), TransactionOrigin::LocalApi)
+                .unwrap();
+            engine.apply_command(1, command).unwrap();
+            let json = engine.document_json().unwrap();
+            assert_eq!(json["content"][0]["type"], target, "{source}: {json}");
+            assert!(
+                json["content"][0]["attrs"][TEXT_ALIGN_ATTR].is_null(),
+                "{source}: {json}"
+            );
+        }
+    }
+    #[test]
+    fn alignment_enter_after_justified_heading_creates_unaligned_paragraph() {
+        let schema = schema_with_alignments(
+            base_alignments(),
+            serde_json::json!([null, "left", "center", "right", "justify"]),
+        );
+        for (align, expected) in [
+            ("justify", serde_json::Value::Null),
+            ("center", serde_json::json!("center")),
+        ] {
+            let mut engine = engine_with_schema(schema.clone(), InitializationMode::LocalEmpty);
+            let document = serde_json::json!({"type":"doc","content":[
+                {"type":"h1","attrs":{"textAlign":align},"content":[{"type":"text","text":"ab"}]}
+            ]});
+            engine
+                .import_json(&document.to_string(), TransactionOrigin::LocalApi)
+                .unwrap();
+            let end = crate::yrs_engine::RevisionedPosition {
+                offset: 2,
+                kind: crate::yrs_engine::EditorOffsetKind::Scalar,
+                affinity: crate::yrs_engine::Affinity::Before,
+            };
+            select(
+                &mut engine,
+                1,
+                crate::yrs_engine::SelectionInput::Text {
+                    anchor: end,
+                    head: end,
+                },
+            );
+            engine.apply_command(2, TypedCommand::SplitBlock).unwrap();
+            let json = engine.document_json().unwrap();
+            assert_eq!(json["content"][0]["attrs"][TEXT_ALIGN_ATTR], align);
+            assert_eq!(json["content"][1]["type"], "paragraph", "{align}: {json}");
+            assert_eq!(
+                json["content"][1]["attrs"][TEXT_ALIGN_ATTR], expected,
+                "{align}: {json}"
+            );
+        }
+    }
+    #[test]
     fn alignment_ranges_exclude_next_block_start_and_preserve_direction() {
         let schema = crate::tiptap_schema();
         let document = crate::serialize::from_html(
@@ -395,7 +627,10 @@ mod tests {
         let html="<p style=\"color:red;text-align:center\">abc</p><h3 style=\"text-align:justify\">def</h3>";
         let doc = crate::serialize::from_html(html, &schema, &Default::default()).unwrap();
         let out = crate::serialize::to_html(&doc, &schema);
-        assert_eq!(out, "<p style=\"text-align:center\">abc</p><h3>def</h3>");
+        assert_eq!(
+            out,
+            "<p style=\"text-align:center\">abc</p><h3 style=\"text-align:justify\">def</h3>"
+        );
     }
     #[test]
     fn alignment_nested_mixed_and_schema_opt_in() {
@@ -516,7 +751,7 @@ mod tests {
     #[test]
     fn alignment_runtime_values_and_document_attrs_reject_invalid_inputs() {
         for raw in [
-            r#"{"type":"setTextAlign","align":"justify"}"#,
+            r#"{"type":"setTextAlign","align":"start"}"#,
             r#"{"type":"setTextAlign","align":null}"#,
             r#"{"type":"setTextAlign","align":1}"#,
         ] {
@@ -534,9 +769,18 @@ mod tests {
                 align: TextAlign::Left
             }
         ));
+        assert!(matches!(
+            crate::native_transaction_bridge::table_command_envelope_for_test(
+                r#"{"type":"setTextAlign","align":"justify"}"#
+            )
+            .unwrap(),
+            TypedCommand::SetTextAlign {
+                align: TextAlign::Justify
+            }
+        ));
         let mut engine = engine();
         let before = engine.document_json();
-        let invalid = serde_json::json!({"type":"doc","content":[{"type":"paragraph","attrs":{"textAlign":"justify"}}]});
+        let invalid = serde_json::json!({"type":"doc","content":[{"type":"paragraph","attrs":{"textAlign":"start"}}]});
         assert!(engine
             .import_json(&invalid.to_string(), TransactionOrigin::LocalApi)
             .is_err());
@@ -568,6 +812,17 @@ mod tests {
         );
         assert!(
             matches!(center.elements().first(),Some(crate::viewer::FfiViewerElement::BlockStart{text_align:Some(align),..}) if align == "center")
+        );
+        let justify = compile("<p style=\"text-align:justify\">a</p>");
+        assert_ne!(
+            inherited.semantic_key(),
+            justify.semantic_key(),
+            "prepared viewer caches must invalidate for justification"
+        );
+        assert!(
+            matches!(justify.elements().first(),Some(crate::viewer::FfiViewerElement::BlockStart{text_align:Some(align),..}) if align == "justify"),
+            "viewer block start must carry justify: {:?}",
+            justify.elements().first()
         );
     }
     #[test]

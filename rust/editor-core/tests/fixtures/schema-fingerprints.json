@@ -10,7 +10,7 @@
                         "content": "inline*",
                         "group": "block",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "p"
                     },
                     {
@@ -18,7 +18,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h1",
                         "json": { "type": "heading", "attrs": { "level": 1 } }
                     },
@@ -27,7 +27,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h2",
                         "json": { "type": "heading", "attrs": { "level": 2 } }
                     },
@@ -36,7 +36,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h3",
                         "json": { "type": "heading", "attrs": { "level": 3 } }
                     },
@@ -45,7 +45,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h4",
                         "json": { "type": "heading", "attrs": { "level": 4 } }
                     },
@@ -54,7 +54,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h5",
                         "json": { "type": "heading", "attrs": { "level": 5 } }
                     },
@@ -63,7 +63,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h6",
                         "json": { "type": "heading", "attrs": { "level": 6 } }
                     },
@@ -181,7 +181,7 @@
                     { "name": "textStyle", "attrs": { "color": { "default": null } }, "htmlTag": "span", "inclusive": true }
                 ]
             },
-            "expectedFingerprint": "db9ad5f70a9ceae64d0e4ec06bc3e26489ac8cc40d458329f40c611fcb5a73bb"
+            "expectedFingerprint": "9947a377d4779de80cb6431961f0afc410c02dcc087b42c5748fac3bd919d10c"
         },
         {
             "name": "default ProseMirror schema",
@@ -193,7 +193,7 @@
                         "content": "inline*",
                         "group": "block",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "p"
                     },
                     {
@@ -201,7 +201,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h1",
                         "json": { "type": "heading", "attrs": { "level": 1 } }
                     },
@@ -210,7 +210,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h2",
                         "json": { "type": "heading", "attrs": { "level": 2 } }
                     },
@@ -219,7 +219,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h3",
                         "json": { "type": "heading", "attrs": { "level": 3 } }
                     },
@@ -228,7 +228,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h4",
                         "json": { "type": "heading", "attrs": { "level": 4 } }
                     },
@@ -237,7 +237,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h5",
                         "json": { "type": "heading", "attrs": { "level": 5 } }
                     },
@@ -246,7 +246,7 @@
                         "content": "inline*",
                         "group": "block heading",
                         "role": "textBlock",
-                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right"] } },
+                        "attrs": { "textAlign": { "default": null, "enum": [null, "left", "center", "right", "justify"] } },
                         "htmlTag": "h6",
                         "json": { "type": "heading", "attrs": { "level": 6 } }
                     },
@@ -330,7 +330,7 @@
                     { "name": "textStyle", "attrs": { "color": { "default": null } }, "htmlTag": "span", "inclusive": true }
                 ]
             },
-            "expectedFingerprint": "536bce3586dc25db63ab5448afdf1939fa2982ba8dbf23054c321dbd2ece35df"
+            "expectedFingerprint": "268f0ea5a5b764bb366071af2207f11145b5bc58c8d6f018bd0d404a84ee2dbf"
         },
         {
             "name": "custom root schema",

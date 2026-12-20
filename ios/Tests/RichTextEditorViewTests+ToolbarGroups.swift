@@ -455,12 +455,41 @@ extension RichTextEditorViewTests {
 }
 
 extension RichTextEditorViewTests {
+    func testJustifyItemFollowsItsOwnAvailability() throws {
+        XCTAssertEqual(
+            NativeToolbarItem.defaults.compactMap(\.textAlign),
+            ["left", "center", "right", "justify"]
+        )
+        let items = NativeToolbarItem.from(json: """
+        [
+            {"type":"textAlign","align":"left","label":"Left","icon":{"type":"default","id":"alignLeft"}},
+            {"type":"textAlign","align":"justify","label":"Justify","icon":{"type":"default","id":"alignJustify"}}
+        ]
+        """)
+        XCTAssertEqual(items.map(\.textAlign), ["left", "justify"])
+        let justify = try XCTUnwrap(items.last)
+        XCTAssertEqual(justify.icon?.resolvedSFSymbolName(), "text.justify")
+        XCTAssertNotNil(UIImage(systemName: "text.justify"))
+
+        let toolbar = EditorAccessoryToolbarView(frame: .zero)
+        for accepted in [false, true] {
+            let state = NativeToolbarState(update: ["activeState": [
+                "textAlign": accepted ? "justify" : "left",
+                "commands": ["setTextAlign": true, "unsetTextAlign": true, "setTextAlignJustify": accepted]
+            ]])
+            let result = toolbar.buttonState(for: justify, state: state)
+            XCTAssertEqual(result.enabled, accepted, "Justify enabled when accepted=\(accepted)")
+            XCTAssertEqual(result.active, accepted, "Justify active when accepted=\(accepted)")
+            XCTAssertTrue(toolbar.buttonState(for: items[0], state: state).enabled)
+        }
+    }
+
     func testAlignmentToolbarParsesResetAndRejectsUnsupportedItems() {
         let parsed = NativeToolbarItem.from(json: """
         [
             {"type":"textAlign","align":"left","label":"Left","icon":{"type":"default","id":"alignLeft"}},
             {"type":"textAlign","align":null,"label":"Reset","icon":{"type":"default","id":"alignReset"}},
-            {"type":"textAlign","align":"justify","label":"Invalid","icon":{"type":"default","id":"alignRight"}},
+            {"type":"textAlign","align":"start","label":"Invalid","icon":{"type":"default","id":"alignRight"}},
             {"type":"textAlign","label":"Missing","icon":{"type":"default","id":"alignCenter"}}
         ]
         """)

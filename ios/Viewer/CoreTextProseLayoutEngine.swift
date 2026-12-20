@@ -9,6 +9,9 @@ let preparedStrikeAttribute = NSAttributedString.Key("PREPPreparedStrike")
 final class CoreTextProseLayoutEngine {
     private static let paragraphSeparators: Set<unichar> = [0x000A, 0x000D, 0x2029]
     private static let lineSeparator: unichar = 0x2028
+    private static let firstStrongRightToLeft = try? NSRegularExpression(
+        pattern: #"^[^\p{bc=L}\p{bc=R}\p{bc=AL}]*[\p{bc=R}\p{bc=AL}]"#
+    )
     private static let firstPrintableASCII: UInt8 = 0x20
     private static let lastPrintableASCII: UInt8 = 0x7E
     static let maxTablePreparationWorkers = 4
@@ -1458,6 +1461,17 @@ final class CoreTextProseLayoutEngine {
         } ?? 0
         var textTop = cursorY + codeTopInset + (cursorY == theme.contentInsets.top ? markerTopProtection : 0)
         var firstLineBounds: CGRect?
+        let alignment = (paint.textValues["textAlign"] as? String).flatMap(EditorTextAlignment.init(rawValue:))
+        let isJustified = alignment == .justify
+        let leadingSlackShare: CGFloat = switch alignment {
+        case .left, nil: 0
+        case .center: 0.5
+        case .right: 1
+        case .justify: Self.startsRightToLeft(attributed.string) ? 1 : 0
+        }
+        func alignmentOffset(lineWidth: CGFloat) -> CGFloat {
+            max(0, availableWidth - lineWidth) * leadingSlackShare
+        }
         while location < attributed.string.length {
             let suggested = CTTypesetterSuggestLineBreak(typesetter, location, availableWidth)
             let count = holdsInlineNodes
@@ -1468,7 +1482,7 @@ final class CoreTextProseLayoutEngine {
                 )
                 : max(1, suggested)
             let shapedLine = CTTypesetterCreateLine(typesetter, CFRange(location: location, length: count))
-            let shouldJustify = paint.textValues["textAlign"] as? String == "justify" && location + count < attributed.string.length && (attributed.string.string as NSString).character(at: location + count - 1) != 10
+            let shouldJustify = isJustified && location + count < attributed.string.length && (attributed.string.string as NSString).character(at: location + count - 1) != 10
             let line = shouldJustify ? CTLineCreateJustifiedLine(shapedLine, 1, availableWidth) ?? shapedLine : shapedLine
             var ascent: CGFloat = 0
             var descent: CGFloat = 0
@@ -1485,8 +1499,7 @@ final class CoreTextProseLayoutEngine {
             let unpaddedLineHeight = max(naturalHeight, requestedHeight)
             let lineHeight = unpaddedLineHeight + growth.above + growth.below
             let baseline = textTop + growth.above + (unpaddedLineHeight - naturalHeight) / 2 + ascent
-            let alignment = paint.textValues["textAlign"] as? String
-            let lineTextX = textX + (alignment == "center" ? max(0, availableWidth - lineWidth) / 2 : alignment == "right" ? max(0, availableWidth - lineWidth) : 0)
+            let lineTextX = textX + alignmentOffset(lineWidth: lineWidth)
             let lineBounds = CGRect(x: lineTextX, y: textTop, width: min(availableWidth, max(0, lineWidth)), height: lineHeight)
             fragments.append(contentsOf: inlineBackgroundFragments(for: line, bounds: lineBounds))
             let lineRange = NSRange(location: location, length: count)
@@ -1591,8 +1604,7 @@ final class CoreTextProseLayoutEngine {
         if fragments.isEmpty || endsWithLineBreak {
             let fallbackHeight = paint.lineHeight ?? paint.font.lineHeight
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{200B}", attributes: baseAttributes(paint)))
-            let alignment = paint.textValues["textAlign"] as? String
-            let lineTextX = textX + (alignment == "center" ? max(0, availableWidth) / 2 : alignment == "right" ? max(0, availableWidth) : 0)
+            let lineTextX = textX + alignmentOffset(lineWidth: 0)
             let lineBounds = CGRect(x: lineTextX, y: textTop, width: 0, height: fallbackHeight)
             fragments.append(.init(kind: .text, line: line, origin: CGPoint(x: lineTextX, y: textTop + paint.font.ascender), bounds: lineBounds))
             if firstLineBounds == nil { firstLineBounds = lineBounds }
@@ -1770,6 +1782,10 @@ final class CoreTextProseLayoutEngine {
                 directions[index]
             ))
         }
+    }
+
+    private static func startsRightToLeft(_ text: NSAttributedString) -> Bool {
+        firstStrongRightToLeft?.firstMatch(in: text.string, range: NSRange(location: 0, length: text.length)) != nil
     }
 
     private static func glyphExtent(of characters: NSRange, in line: CTLine) -> ClosedRange<CGFloat>? {

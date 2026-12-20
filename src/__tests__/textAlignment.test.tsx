@@ -40,6 +40,12 @@ const alignmentItems = [
     },
     {
         type: 'textAlign',
+        align: 'justify',
+        label: 'Justify',
+        icon: { type: 'default', id: 'alignJustify' },
+    },
+    {
+        type: 'textAlign',
         align: null,
         label: 'Reset Alignment',
         icon: { type: 'default', id: 'alignReset' },
@@ -74,14 +80,14 @@ describe('paragraph text alignment', () => {
                 expect(resolved.nodes.find((node) => node.name === name)?.attrs?.textAlign).toEqual(
                     {
                         default: null,
-                        enum: [null, 'left', 'center', 'right'],
+                        enum: [null, 'left', 'center', 'right', 'justify'],
                     }
                 );
             }
         }
     );
 
-    it.each(['left', 'center', 'right', 'mixed', null])(
+    it.each(['left', 'center', 'right', 'justify', 'mixed', null])(
         'preserves active alignment %s from snapshots and updates',
         (textAlign) => {
             const state = { ...emptyState, textAlign };
@@ -92,13 +98,13 @@ describe('paragraph text alignment', () => {
 
     it('defaults older active state payloads to inherited alignment and rejects invalid new values', () => {
         expect(normalizeRenderActiveState(emptyState)?.textAlign).toBeNull();
-        expect(normalizeRenderActiveState({ ...emptyState, textAlign: 'justify' })).toBeNull();
+        expect(normalizeRenderActiveState({ ...emptyState, textAlign: 'start' })).toBeNull();
     });
 
-    it('accepts per-block render alignment and rejects unsupported values', () => {
+    it.each(['center', 'justify'])('accepts per-block render alignment %s and rejects unsupported values', (textAlign) => {
         const blocks = [
             [
-                { type: 'blockStart', nodeType: 'paragraph', depth: 0, textAlign: 'center' },
+                { type: 'blockStart', nodeType: 'paragraph', depth: 0, textAlign },
                 { type: 'textRun', text: 'Centered', marks: [] },
                 { type: 'blockEnd' },
             ],
@@ -106,7 +112,7 @@ describe('paragraph text alignment', () => {
         expect(normalizeRenderBlocks(blocks)).toEqual(blocks);
         expect(
             normalizeRenderBlocks([
-                [{ ...blocks[0][0], textAlign: 'justify' }, ...blocks[0].slice(1)],
+                [{ ...blocks[0][0], textAlign: 'start' }, ...blocks[0].slice(1)],
             ])
         ).toBeNull();
     });
@@ -127,6 +133,40 @@ describe('paragraph text alignment', () => {
         fireEvent.press(view.getByLabelText('Align Right'));
         fireEvent.press(view.getByLabelText('Reset Alignment'));
         expect(onSetTextAlign.mock.calls).toEqual([['right'], [null]]);
+    });
+
+    it('enables justify only when the engine reports that the selection accepts it', () => {
+        const onSetTextAlign = jest.fn();
+        const refused = renderToolbar({
+            toolbarItems: alignmentItems,
+            onSetTextAlign,
+            activeState: {
+                ...emptyState,
+                textAlign: 'left',
+                commands: { setTextAlign: true, unsetTextAlign: true, setTextAlignJustify: false },
+            },
+        });
+        expect(refused.getByLabelText('Align Left').props.accessibilityState.disabled).toBe(false);
+        expect(refused.getByLabelText('Justify').props.accessibilityState.disabled).toBe(true);
+        fireEvent.press(refused.getByLabelText('Justify'));
+        expect(onSetTextAlign).not.toHaveBeenCalled();
+        refused.unmount();
+
+        const accepted = renderToolbar({
+            toolbarItems: alignmentItems,
+            onSetTextAlign,
+            activeState: {
+                ...emptyState,
+                textAlign: 'justify',
+                commands: { setTextAlign: true, unsetTextAlign: true, setTextAlignJustify: true },
+            },
+        });
+        expect(accepted.getByLabelText('Justify').props.accessibilityState).toMatchObject({
+            disabled: false,
+            selected: true,
+        });
+        fireEvent.press(accepted.getByLabelText('Justify'));
+        expect(onSetTextAlign.mock.calls).toEqual([['justify']]);
     });
 
     it.each(['mixed', null] as const)(

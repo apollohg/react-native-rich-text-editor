@@ -28,11 +28,12 @@ extension RenderBridge {
     ) -> NSMutableParagraphStyle {
         let style = NSMutableParagraphStyle()
         defer {
-            switch context.textAlign {
-            case "left": style.alignment = .left
-            case "center": style.alignment = .center
-            case "right": style.alignment = .right
-            default: break
+            switch context.textAlign.flatMap(EditorTextAlignment.init(rawValue:)) {
+            case .left: style.alignment = .left
+            case .center: style.alignment = .center
+            case .right: style.alignment = .right
+            case .justify: style.alignment = .justified
+            case nil: break
             }
         }
         if let sheet = theme?.styleSheet {

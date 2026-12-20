@@ -52,6 +52,7 @@ pub(crate) fn compatible_declared_attrs(
             name.clone(),
             current
                 .get(name)
+                .filter(|value| attr_spec.validate_value(value).is_ok())
                 .cloned()
                 .or_else(|| attr_spec.default.clone())?,
         );

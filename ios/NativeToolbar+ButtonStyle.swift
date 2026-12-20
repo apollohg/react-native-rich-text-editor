@@ -14,8 +14,8 @@ extension EditorAccessoryToolbarView {
             )
         case .textAlign:
             return (
-                enabled: state.commands[item.textAlign == nil ? "unsetTextAlign" : "setTextAlign"] == true,
-                active: state.commands["setTextAlign"] == true && state.textAlign == item.textAlign
+                enabled: state.commands[EditorTextAlignment.availabilityCommand(for: item.textAlign)] == true,
+                active: state.commands[EditorTextAlignment.setCommand] == true && state.textAlign == item.textAlign
             )
         case .heading:
             let level = item.headingLevel ?? 0

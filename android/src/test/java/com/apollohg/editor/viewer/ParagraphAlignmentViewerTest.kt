@@ -2,10 +2,12 @@ package com.apollohg.editor.viewer
 
 import android.text.Layout.Alignment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -74,6 +76,46 @@ internal class ParagraphAlignmentViewerTest {
                 align ?: "center",
                 theme.paintFor(detached.materialize().blocks.single()).textAlign
             )
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `saved justify stretches wrapped viewer lines and keeps the last at its start side`() {
+        val width = 300
+        for ((word, rtl) in listOf("seven" to false, "العربية" to true)) {
+            val text = List(19) { word }.joinToString(" ")
+            val block = ViewerBlock(
+                "paragraph",
+                0,
+                false,
+                null,
+                null,
+                listOf(ViewerInline.Text(text, emptyList())),
+                textAlign = "justify"
+            )
+            val document = ViewerDocument("justify-$rtl", listOf(block), false, 0)
+            val prepared = StaticLayoutAndroidProseLayoutEngine().prepare(
+                document,
+                ProseLayoutKey(document.semanticKey, width, "theme", 0, 0, 0, 0, "test"),
+                PreparedProseTheme.resolve(null, 1f),
+                width,
+                1f,
+                false
+            )
+            val layout = requireNotNull(
+                prepared.blocks.single().fragments.firstNotNullOfOrNull { it.layout }
+            )
+            val last = layout.lineCount - 1
+            assertTrue("rtl=$rtl must wrap: ${layout.lineCount} lines", last > 0)
+            assertEquals("rtl=$rtl first left", 0f, layout.getLineLeft(0), 0.5f)
+            assertEquals("rtl=$rtl first right", width.toFloat(), layout.getLineRight(0), 0.5f)
+            assertTrue("rtl=$rtl last line must not stretch", layout.getLineWidth(last) < width - 1)
+            if (rtl) {
+                assertEquals("rtl last right", width.toFloat(), layout.getLineRight(last), 0.5f)
+            } else {
+                assertEquals("ltr last left", 0f, layout.getLineLeft(last), 0.5f)
+            }
         }
     }
 

@@ -148,6 +148,7 @@ internal enum class ToolbarDefaultIconId(val wireValue: String) {
     ALIGN_LEFT("alignLeft"),
     ALIGN_CENTER("alignCenter"),
     ALIGN_RIGHT("alignRight"),
+    ALIGN_JUSTIFY("alignJustify"),
     ALIGN_RESET("alignReset"),
     BOLD("bold"),
     ITALIC("italic"),

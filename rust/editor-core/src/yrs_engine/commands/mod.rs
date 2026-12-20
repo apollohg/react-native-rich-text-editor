@@ -369,12 +369,20 @@ fn plan_alignment(
     align: Option<crate::alignment::TextAlign>,
 ) -> OperationResult<CommandPlan> {
     let selection = structure::selection(&context);
-    let targets = crate::alignment::targets(
+    let mut targets = crate::alignment::targets(
         context.document,
         context.schema,
         &selection,
         context.resource_limits,
     );
+    if let Some(align) = align {
+        targets.retain(|(_, node)| {
+            context
+                .schema
+                .node(node.node_type())
+                .is_some_and(|spec| crate::alignment::accepts(spec, align))
+        });
+    }
     if targets.is_empty() {
         return Ok(CommandPlan::NotApplicable);
     }

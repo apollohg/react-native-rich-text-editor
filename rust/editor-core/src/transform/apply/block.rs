@@ -40,10 +40,14 @@ fn apply_split_block(
     let left_block = rebuild_element(text_block, left_children);
     let mut right_attrs = crate::command_planner::default_attrs(schema, new_node_type).unwrap_or_default();
     right_attrs.extend(new_attrs.clone());
-    if schema.node(new_node_type).is_some_and(crate::alignment::eligible) {
+    if let Some(spec) = schema
+        .node(new_node_type)
+        .filter(|spec| crate::alignment::eligible(spec))
+    {
         right_attrs.insert(
             crate::alignment::TEXT_ALIGN_ATTR.to_owned(),
             crate::alignment::value(text_block)
+                .filter(|align| crate::alignment::accepts(spec, *align))
                 .map_or(serde_json::Value::Null, |align| serde_json::json!(align)),
         );
     }

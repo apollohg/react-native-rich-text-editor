@@ -14,7 +14,8 @@ fn class_mapped_tiptap_schema_json() -> serde_json::Value {
     let alignment_classes = serde_json::json!({
         "textAlign": {
             "center": "ql-align-center",
-            "right": "ql-align-right"
+            "right": "ql-align-right",
+            "justify": "ql-align-justify"
         }
     });
     for node in schema["nodes"].as_array_mut().unwrap() {
@@ -41,7 +42,7 @@ fn html_class_map_imports_mapped_classes_and_lets_inline_alignment_win() {
     let html = concat!(
         "<p class=\"ql-align-center\">centered</p>",
         "<h2 class=\"title ql-align-right\">heading</h2>",
-        "<p class=\"ql-align-justify\">unsupported</p>",
+        "<p class=\"ql-align-justify\">justified</p>",
         "<p class=\"ql-align-center\" style=\"text-align:right\">style wins</p>",
         "<p style=\"text-align:center\">style only</p>",
         "<h3 class=\"ql-align-center\">unmapped node</h3>",
@@ -66,7 +67,7 @@ fn html_class_map_imports_mapped_classes_and_lets_inline_alignment_win() {
     let expected = [
         ("paragraph", Some("center")),
         ("heading", Some("right")),
-        ("paragraph", None),
+        ("paragraph", Some("justify")),
         ("paragraph", Some("right")),
         ("paragraph", Some("center")),
         ("heading", None),
@@ -82,6 +83,7 @@ fn html_class_map_exports_mapped_values_as_classes_and_others_unchanged() {
     let html = concat!(
         "<p class=\"ql-align-center\">centered</p>",
         "<h2 style=\"text-align:right\">heading</h2>",
+        "<p style=\"text-align:justify\">justified</p>",
         "<p style=\"text-align:left\">unmapped value</p>",
         "<h3 style=\"text-align:center\">unmapped node</h3>",
         "<p>plain</p>",
@@ -94,6 +96,7 @@ fn html_class_map_exports_mapped_values_as_classes_and_others_unchanged() {
         concat!(
             "<p class=\"ql-align-center\">centered</p>",
             "<h2 class=\"ql-align-right\">heading</h2>",
+            "<p class=\"ql-align-justify\">justified</p>",
             "<p style=\"text-align:left\">unmapped value</p>",
             "<h3 style=\"text-align:center\">unmapped node</h3>",
             "<p>plain</p>",
@@ -127,8 +130,8 @@ fn html_class_map_rejects_mappings_the_schema_cannot_honour() {
         ),
         (
             "paragraph",
-            serde_json::json!({ "textAlign": { "justify": "ql-align-justify" } }),
-            "htmlClassMap maps unsupported value \"justify\" of attribute 'textAlign'",
+            serde_json::json!({ "textAlign": { "start": "ql-align-start" } }),
+            "htmlClassMap maps unsupported value \"start\" of attribute 'textAlign'",
         ),
         (
             "paragraph",

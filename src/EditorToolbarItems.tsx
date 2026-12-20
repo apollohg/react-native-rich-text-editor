@@ -28,6 +28,7 @@ export const DEFAULT_EDITOR_TOOLBAR_ITEMS: readonly EditorToolbarItem[] = [
     { type: 'textAlign', align: 'left', label: 'Align Left', icon: defaultIcon('alignLeft') },
     { type: 'textAlign', align: 'center', label: 'Align Center', icon: defaultIcon('alignCenter') },
     { type: 'textAlign', align: 'right', label: 'Align Right', icon: defaultIcon('alignRight') },
+    { type: 'textAlign', align: 'justify', label: 'Justify', icon: defaultIcon('alignJustify') },
     { type: 'blockquote', label: 'Blockquote', icon: defaultIcon('blockquote') },
     { type: 'separator' },
     {

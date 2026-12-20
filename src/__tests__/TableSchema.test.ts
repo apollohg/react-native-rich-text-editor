@@ -14,8 +14,8 @@ import { defaultSchema, prosemirrorSchema, tiptapCompatibleSchema } from '../sch
 import { resolveDocumentSchema } from '../schemaResolution';
 
 const TABLES_FREE_CANONICAL_SHA256: Readonly<Record<string, string>> = {
-    prosemirror: '8f25018bd7fc12ae1122ae0443cce23e0d8cf91414e7d6ee58abfe0ecc8ad0c1',
-    tiptap: '6b65fa34758d85df2bebb24eadfeca6852f34bf570b2d4e0c19ad665138701a8',
+    prosemirror: '207d7fce7b15e63d6b4efa6a452c44133eef012ea749f94fdc33b163fb9ead42',
+    tiptap: 'a405314a0227f4e5fbbccf9d07652bf3f2698eafbb1fcb3fac7d685666225a35',
 };
 
 const TABLES_FREE_PRESETS: ReadonlyArray<[string, SchemaDefinition]> = [

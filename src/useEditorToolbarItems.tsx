@@ -10,6 +10,7 @@ import {
 import { resolveToolbarItemPlacement } from './EditorToolbarItems';
 import { resolveTextColorSwatches, textColorItemKey } from './TextColor';
 import { TEXT_STYLE_MARK_NAME } from './schemaPresets';
+import { textAlignCommandName } from './TextAlignment';
 
 const NO_TOOLBAR_ACTION = () => undefined;
 
@@ -274,7 +275,7 @@ export function useEditorToolbarItems(
 
                 case 'textAlign':
                     isActive = !!commands.setTextAlign && textAlign === item.align;
-                    isDisabled = !commands[item.align === null ? 'unsetTextAlign' : 'setTextAlign'];
+                    isDisabled = !commands[textAlignCommandName(item.align)];
                     break;
                 case 'heading': {
                     const headingNodeType = `h${item.level}`;

@@ -713,6 +713,41 @@ extension PreparedProseLayoutTests {
 }
 
 extension PreparedProseLayoutTests {
+    func testSavedJustifyStretchesWrappedLinesAndKeepsLastLineAtItsStartSide() throws {
+        let width: CGFloat = 300
+        let registry = PreparedProseLayoutRegistry(compile: { request in
+            let block = ViewerBlock(nodeType: "paragraph", depth: 0, inBlockquote: false, listContext: nil,
+                listItemBoundary: nil, inlines: [.text(text: request.source.value, marks: [])], textAlign: "justify")
+            return ViewerDocument(semanticKey: request.compiledCacheKey, blocks: [block], isEmpty: false,
+                retainedBytes: 0, trailingEmptyTextBlockCount: 0)
+        })
+        for (label, word, startsAtRight) in [
+            ("left to right", "seven", false), ("right to left", "שלום", true), ("digits before right to left", "שלום", true)
+        ] {
+            let words = Array(repeating: word, count: 19).joined(separator: " ")
+            for (text, wraps) in [(words, true), (word, false)] {
+                let source = label.hasPrefix("digits") ? "12 \(text)" : text
+                let layout = registry.measure(request: ProseViewerRequest(source: .json(source),
+                    configuration: ProseViewerConfiguration(configJSON: "{}", themeJSON: "{}", collapsesWhenEmpty: false)),
+                    widthPoints: width, scale: 2)
+                XCTAssertNil(layout.error)
+                let lines = try XCTUnwrap(layout.blocks.first).fragments.filter { $0.kind == .text }
+                XCTAssertEqual(lines.count > 1, wraps, "\(label): \(lines.count) lines")
+                let last = try XCTUnwrap(lines.last)
+                XCTAssertLessThan(last.bounds.width, width - 1, "\(label) last line must not stretch")
+                XCTAssertEqual(
+                    startsAtRight ? last.bounds.maxX : last.bounds.minX, startsAtRight ? width : 0,
+                    accuracy: 0.5, "\(label) last line start side, wraps=\(wraps)"
+                )
+                XCTAssertEqual(last.origin.x, last.bounds.minX)
+                for line in lines.dropLast() {
+                    XCTAssertEqual(line.bounds.minX, 0, accuracy: 0.5, "\(label) stretched line left")
+                    XCTAssertEqual(line.bounds.maxX, width, accuracy: 0.5, "\(label) stretched line right")
+                }
+            }
+        }
+    }
+
     func testDocumentAlignmentOverridesViewerThemeAndSeparatesCachedLayouts() throws {
         let theme = """
         {"version":1,"styles":{"paragraph":{"textAlign":"center","paddingLeft":9,"paddingRight":11}}}

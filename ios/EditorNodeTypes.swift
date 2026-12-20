@@ -48,6 +48,16 @@ enum EditorTextAlignment: String {
     case left
     case center
     case right
+    case justify
+
+    static let setCommand = "setTextAlign"
+    private static let setJustifyCommand = "setTextAlignJustify"
+    private static let unsetCommand = "unsetTextAlign"
+
+    static func availabilityCommand(for alignment: String?) -> String {
+        guard let alignment else { return unsetCommand }
+        return alignment == justify.rawValue ? setJustifyCommand : setCommand
+    }
 
     static func isValid(_ value: Any?) -> Bool {
         guard let value = value as? String else { return false }

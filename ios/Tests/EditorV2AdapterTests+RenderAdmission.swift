@@ -491,12 +491,12 @@ extension EditorV2AdapterTests {
             ("block alignment unsupported value", { object in
                 var blocks = try XCTUnwrap(object["renderBlocks"] as? [[[String: Any]]])
                 let index = blocks[0].firstIndex { $0["type"] as? String == "blockStart" }!
-                blocks[0][index]["textAlign"] = "justify"
+                blocks[0][index]["textAlign"] = "start"
                 object["renderBlocks"] = blocks
             }),
             ("active-state invalid alignment", { object in
                 var active = try XCTUnwrap(object["activeState"] as? [String: Any])
-                active["textAlign"] = "justify"
+                active["textAlign"] = "start"
                 object["activeState"] = active
             }),
             ("active-state extra field", { object in

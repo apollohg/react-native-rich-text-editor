@@ -5,8 +5,9 @@ declare const editor: RichTextEditorRef;
 declare const alignment: TextAlign;
 editor.setTextAlign(alignment);
 editor.unsetTextAlign();
-// @ts-expect-error Justified alignment is not supported.
 editor.setTextAlign('justify');
+// @ts-expect-error Logical alignments are not supported.
+editor.setTextAlign('start');
 // @ts-expect-error Reset uses unsetTextAlign.
 editor.setTextAlign(null);
 
@@ -17,6 +18,14 @@ const resetItem: EditorToolbarItem = {
     icon: { type: 'default', id: 'alignReset' },
 };
 void resetItem;
+
+const justifyItem: EditorToolbarItem = {
+    type: 'textAlign',
+    align: 'justify',
+    label: 'Justify',
+    icon: { type: 'default', id: 'alignJustify' },
+};
+void justifyItem;
 
 const paragraphSelection: NativeEditorSelectionEnvelope = {
     type: 'node',

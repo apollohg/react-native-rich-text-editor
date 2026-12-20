@@ -230,6 +230,41 @@ class NativeToolbarTest {
     }
 
     @Test
+    fun `justify item follows its own availability`() {
+        assertEquals(
+            listOf("left", "center", "right", "justify"),
+            NativeToolbarItem.defaults.mapNotNull { it.align }
+        )
+        val toolbar = EditorKeyboardToolbarView(RuntimeEnvironment.getApplication())
+        val items = NativeToolbarItem.fromJson(
+            """[{"type":"textAlign","align":"left","label":"Left","icon":{"type":"default","id":"alignLeft"}},
+                {"type":"textAlign","align":"justify","label":"Justify","icon":{"type":"default","id":"alignJustify"}}]"""
+        )
+        assertEquals(listOf("left", "justify"), items.map { it.align })
+        assertEquals("format-align-justify", items.last().icon?.resolvedMaterialIconName())
+        toolbar.setItems(items)
+        for (accepted in listOf(false, true)) {
+            toolbar.applyState(
+                NativeToolbarState.fromState(
+                    org.json.JSONObject().put("textAlign", if (accepted) "justify" else "left")
+                        .put(
+                            "commands",
+                            org.json.JSONObject().put("setTextAlign", true)
+                                .put("unsetTextAlign", true)
+                                .put("setTextAlignJustify", accepted)
+                        ),
+                    null
+                )
+            )
+            val left = requireNotNull(toolbar.buttonAtForTesting(0))
+            val justify = requireNotNull(toolbar.buttonAtForTesting(1))
+            assertTrue("left enabled when justify accepted=$accepted", left.isEnabled)
+            assertEquals("justify enabled", accepted, justify.isEnabled)
+            assertEquals("justify active", accepted, justify.isSelected)
+        }
+    }
+
+    @Test
     fun `text button widths survive theme changes and respect minimum width`() {
         val context = RuntimeEnvironment.getApplication()
         val density = context.resources.displayMetrics.density
@@ -288,9 +323,13 @@ class NativeToolbarTest {
             )
         )
 
-        assertTrue(requireNotNull(toolbar.buttonAtForTesting(8)).isSelected)
-        assertTrue(requireNotNull(toolbar.buttonAtForTesting(12)).isEnabled)
-        assertTrue(requireNotNull(toolbar.buttonAtForTesting(13)).isEnabled)
+        val buttonItems =
+            NativeToolbarItem.defaults.filter { it.type != ToolbarItemKind.SEPARATOR }
+        fun defaultButton(matches: (NativeToolbarItem) -> Boolean) =
+            requireNotNull(toolbar.buttonAtForTesting(buttonItems.indexOfFirst(matches)))
+        assertTrue(defaultButton { it.listType?.wireValue == "bullet_list" }.isSelected)
+        assertTrue(defaultButton { it.nodeType == "hard_break" }.isEnabled)
+        assertTrue(defaultButton { it.nodeType == "horizontal_rule" }.isEnabled)
     }
 
     @Test

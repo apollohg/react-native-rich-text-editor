@@ -101,6 +101,7 @@ enum ToolbarDefaultIconId: String {
     case alignLeft
     case alignCenter
     case alignRight
+    case alignJustify
     case alignReset
     case bold
     case italic
@@ -191,6 +192,7 @@ struct NativeToolbarIcon {
         .alignLeft: "text.alignleft",
         .alignCenter: "text.aligncenter",
         .alignRight: "text.alignright",
+        .alignJustify: "text.justify",
         .alignReset: "arrow.uturn.backward",
         .bold: "bold",
         .italic: "italic",
@@ -215,6 +217,7 @@ struct NativeToolbarIcon {
         .alignLeft: "L",
         .alignCenter: "C",
         .alignRight: "R",
+        .alignJustify: "J",
         .alignReset: "↩",
         .bold: "B",
         .italic: "I",
@@ -355,6 +358,7 @@ struct NativeToolbarItem {
         NativeToolbarItem(type: .textAlign, label: "Align Left", icon: .defaultIcon(.alignLeft), textAlign: "left"),
         NativeToolbarItem(type: .textAlign, label: "Align Center", icon: .defaultIcon(.alignCenter), textAlign: "center"),
         NativeToolbarItem(type: .textAlign, label: "Align Right", icon: .defaultIcon(.alignRight), textAlign: "right"),
+        NativeToolbarItem(type: .textAlign, label: "Justify", icon: .defaultIcon(.alignJustify), textAlign: "justify"),
         NativeToolbarItem(type: .blockquote, label: "Blockquote", icon: .defaultIcon(.blockquote)),
         NativeToolbarItem(type: .separator),
         NativeToolbarItem(type: .list, label: "Bullet List", icon: .defaultIcon(.bulletList), listType: .legacyBulletList),

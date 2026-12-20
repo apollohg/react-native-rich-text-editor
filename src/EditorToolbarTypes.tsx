@@ -35,6 +35,7 @@ export type EditorToolbarDefaultIconId =
     | 'alignLeft'
     | 'alignCenter'
     | 'alignRight'
+    | 'alignJustify'
     | 'alignReset'
     | 'bold'
     | 'italic'

@@ -4,6 +4,7 @@ import { renderToolbar } from './helpers/EditorToolbarFixture';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { fireEvent } from '@testing-library/react-native';
 import { DEFAULT_EDITOR_TOOLBAR_ITEMS } from '../EditorToolbar';
+import { TEXT_ALIGN_VALUES } from '../TextAlignment';
 
 describe('EditorToolbar', () => {
     describe('rendering', () => {
@@ -16,6 +17,13 @@ describe('EditorToolbar', () => {
                     expect.objectContaining({ type: 'node', nodeType: 'horizontal_rule' }),
                 ])
             );
+        });
+
+        it('offers every saved alignment in the default toolbar items', () => {
+            expect(
+                DEFAULT_EDITOR_TOOLBAR_ITEMS.flatMap(item =>
+                    item.type === 'textAlign' ? [ item.align ] : [])
+            ).toEqual([ ...TEXT_ALIGN_VALUES ]);
         });
 
         it('renders all 13 buttons including blockquote and list depth controls', () => {

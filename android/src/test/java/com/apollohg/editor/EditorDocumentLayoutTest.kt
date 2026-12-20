@@ -472,6 +472,32 @@ class EditorDocumentLayoutTest {
     }
 
     @Test
+    fun `saved justify stretches wrapped lines and keeps the last line at its start side`() {
+        for ((word, rtl) in listOf("seven" to false, "שלום" to true)) {
+            val content = List(9) { word }.joinToString(" ")
+            val rendered = RenderBridge.buildSpannable(
+                """[{"type":"blockStart","nodeType":"paragraph","depth":0,""" +
+                    """"textAlign":"justify"},""" +
+                    """{"type":"textRun","text":"$content","marks":[]},{"type":"blockEnd"}]""",
+                20f,
+                android.graphics.Color.BLACK
+            )
+            val layout = EditorDocumentLayout(rendered, paint(), 240)
+            val last = layout.lineCount - 1
+            assertTrue("rtl=$rtl must wrap: ${layout.lineCount} lines", last > 0)
+            assertEquals("rtl=$rtl first line left", 0f, layout.getLineLeft(0), 0.1f)
+            assertEquals("rtl=$rtl first line right", 240f, layout.getLineRight(0), 0.1f)
+            if (rtl) {
+                assertEquals("last line right", 240f, layout.getLineRight(last), 0.1f)
+                assertTrue("last line must not stretch", layout.getLineLeft(last) > 0f)
+            } else {
+                assertEquals("last line left", 0f, layout.getLineLeft(last), 0.1f)
+                assertTrue("last line must not stretch", layout.getLineRight(last) < 240f)
+            }
+        }
+    }
+
+    @Test
     fun `unmounted measurement uses the same physical wrapping as document layout`() {
         val themeJson =
             """{"version":1,"styles":{"text":{"fontSize":20}""" +

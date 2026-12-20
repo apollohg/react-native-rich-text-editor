@@ -107,10 +107,13 @@ extension RichTextEditorViewTests {
         }
         """)
 
-        XCTAssertEqual(toolbar.buttonLabelForTesting(8), "Bullet List")
+        let buttonItems = NativeToolbarItem.defaults.filter { $0.type != .separator }
+        let buttonIndexes = ["Bullet List", "Line Break", "Horizontal Rule"].map { label in
+            buttonItems.firstIndex { $0.label == label } ?? -1
+        }
+        XCTAssertEqual(buttonIndexes.map(toolbar.buttonLabelForTesting), ["Bullet List", "Line Break", "Horizontal Rule"])
         XCTAssertEqual(toolbar.selectedButtonCountForTesting, 1)
-        XCTAssertEqual(toolbar.buttonIsEnabledForTesting(12), true)
-        XCTAssertEqual(toolbar.buttonIsEnabledForTesting(13), true)
+        XCTAssertEqual(buttonIndexes.map(toolbar.buttonIsEnabledForTesting), [true, true, true])
     }
 
     func testNativeToolbarCascadesGlobalAndPerButtonStyles() {

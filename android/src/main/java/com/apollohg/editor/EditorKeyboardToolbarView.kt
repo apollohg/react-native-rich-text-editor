@@ -817,16 +817,9 @@ internal class EditorKeyboardToolbarView(context: Context) : FrameLayout(context
             }
 
             ToolbarItemKind.TEXT_ALIGN -> Pair(
-                state.commands[
-                    if (item.align ==
-                        null
-                    ) {
-                        "unsetTextAlign"
-                    } else {
-                        "setTextAlign"
-                    }
-                ] == true,
-                state.commands["setTextAlign"] == true && state.textAlign == item.align
+                state.commands[EditorTextAlignment.availabilityCommand(item.align)] == true,
+                state.commands[EditorTextAlignment.SET_COMMAND] == true &&
+                    state.textAlign == item.align
             )
 
             ToolbarItemKind.HEADING -> {

@@ -20,7 +20,7 @@ internal class ParagraphAlignmentContractTest : EditorV2AdapterTestFixture() {
         val adapter = makeAdapter()
         assertNotNull(adapter.setContentHtml("<p>content</p>"))
         val original = requireNotNull(adapter.cachedAtomicRenderJson)
-        for (alignment in listOf("left", "center", "right", "mixed", null)) {
+        for (alignment in listOf("left", "center", "right", "justify", "mixed", null)) {
             val snapshot = JSONObject(original)
             snapshot.getJSONObject("activeState").put("textAlign", alignment ?: JSONObject.NULL)
             assertNotNull(
@@ -28,7 +28,7 @@ internal class ParagraphAlignmentContractTest : EditorV2AdapterTestFixture() {
                 parseAtomicRenderSnapshot(snapshot.toString())
             )
         }
-        for (invalid in listOf("justify", "LEFT", 1, true)) {
+        for (invalid in listOf("start", "LEFT", 1, true)) {
             val snapshot = JSONObject(original)
             snapshot.getJSONObject("activeState").put("textAlign", invalid)
             assertNull(
@@ -36,11 +36,11 @@ internal class ParagraphAlignmentContractTest : EditorV2AdapterTestFixture() {
                 parseAtomicRenderSnapshot(snapshot.toString())
             )
         }
-        for (alignment in listOf("left", "center", "right", null)) {
+        for (alignment in listOf("left", "center", "right", "justify", null)) {
             val element = JSONObject().put("type", "blockStart").put("nodeType", "paragraph")
                 .put("depth", 0).put("textAlign", alignment ?: JSONObject.NULL)
             assertTrue("block alignment=$alignment", validSemanticRenderElements(listOf(element)))
-            element.put("textAlign", "justify")
+            element.put("textAlign", "start")
             org.junit.Assert.assertFalse(validSemanticRenderElements(listOf(element)))
         }
     }
@@ -64,8 +64,11 @@ internal class ParagraphAlignmentContractTest : EditorV2AdapterTestFixture() {
         )
         assertNotNull(adapter.unsetTextAlign(1, 3))
         assertEquals("unsetTextAlign", session.commands.last().getString("type"))
+        assertNotNull(adapter.setTextAlign("justify", 1, 3))
+        assertEquals("setTextAlign", session.commands.last().getString("type"))
+        assertEquals("justify", session.commands.last().getString("align"))
         val count = session.commands.size
-        assertNull(adapter.setTextAlign("justify", 0, 0))
+        assertNull(adapter.setTextAlign("start", 0, 0))
         assertEquals(count, session.commands.size)
     }
 
@@ -85,6 +88,13 @@ internal class ParagraphAlignmentContractTest : EditorV2AdapterTestFixture() {
             assertEquals("right", aligned.getJSONObject("activeState").getString("textAlign"))
             val rendered = aligned.getJSONArray("renderBlocks").getJSONArray(0)
             assertEquals("right", rendered.getJSONObject(0).getString("textAlign"))
+            val justified = JSONObject(requireNotNull(adapter.setTextAlign("justify", 1, 1)))
+            assertEquals("justify", justified.getJSONObject("activeState").getString("textAlign"))
+            val justifiedBlocks = justified.getJSONArray("renderBlocks")
+            assertEquals(
+                "justify",
+                justifiedBlocks.getJSONArray(0).getJSONObject(0).getString("textAlign")
+            )
             val reset = JSONObject(requireNotNull(adapter.unsetTextAlign(1, 1)))
             assertTrue(reset.getJSONObject("activeState").isNull("textAlign"))
             val resetElements = reset.getJSONArray("renderBlocks").getJSONArray(0)

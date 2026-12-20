@@ -283,6 +283,7 @@ export function buildToolbarItems({
                 { type: 'textAlign', align: 'left', label: 'Align Left', icon: { type: 'default', id: 'alignLeft' } },
                 { type: 'textAlign', align: 'center', label: 'Align Center', icon: { type: 'default', id: 'alignCenter' } },
                 { type: 'textAlign', align: 'right', label: 'Align Right', icon: { type: 'default', id: 'alignRight' } },
+                { type: 'textAlign', align: 'justify', label: 'Justify', icon: { type: 'default', id: 'alignJustify' } },
                 { type: 'textAlign', align: null, label: 'Reset Alignment', icon: { type: 'default', id: 'alignReset' } },
             ],
         },
