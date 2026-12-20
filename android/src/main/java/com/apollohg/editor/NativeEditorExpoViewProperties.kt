@@ -124,7 +124,11 @@ internal fun NativeEditorExpoView.setAutoFocusImpl(autoFocus: Boolean) {
 
 internal fun NativeEditorExpoView.applyAutoFocusIfNeeded() {
     // A modal can attach before Android accepts IME requests for its window.
-    if (!autoFocusRequested || didApplyAutoFocus || !hasWindowFocus() || !canFocusCurrentEditor()) return
+    if (!autoFocusRequested || didApplyAutoFocus || !hasWindowFocus() ||
+        !canFocusCurrentEditor()
+    ) {
+        return
+    }
     didApplyAutoFocus = true
     focus()
 }

@@ -232,14 +232,20 @@ internal class NativeEditorExpoViewToolbarTest : NativeEditorExpoViewTestFixture
         controller.windowFocusChanged(true)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(editText.hasFocus())
-        assertTrue("Window focus should open the keyboard without a second focus call", keyboard.isSoftInputVisible)
+        assertTrue(
+            "Window focus should open the keyboard without a second focus call",
+            keyboard.isSoftInputVisible
+        )
 
         manager.hideSoftInputFromWindow(editText.windowToken, 0)
         assertFalse(keyboard.isSoftInputVisible)
         controller.windowFocusChanged(false)
         controller.windowFocusChanged(true)
         shadowOf(Looper.getMainLooper()).idle()
-        assertFalse("Returning to the modal must respect keyboard dismissal", keyboard.isSoftInputVisible)
+        assertFalse(
+            "Returning to the modal must respect keyboard dismissal",
+            keyboard.isSoftInputVisible
+        )
 
         NativeEditorViewRegistry.unregister(editorId, view)
     }
@@ -260,7 +266,9 @@ internal class NativeEditorExpoViewToolbarTest : NativeEditorExpoViewTestFixture
         shadowOf(Looper.getMainLooper()).idle()
 
         assertTrue("Cancelled autofocus must not steal focus from the host", host.isFocused)
-        assertFalse(shadowOf(activity.getSystemService(InputMethodManager::class.java)).isSoftInputVisible)
+        assertFalse(
+            shadowOf(activity.getSystemService(InputMethodManager::class.java)).isSoftInputVisible
+        )
     }
 
     @Test
