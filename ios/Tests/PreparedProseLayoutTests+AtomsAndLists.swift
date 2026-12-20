@@ -721,6 +721,16 @@ extension PreparedProseLayoutTests {
             return ViewerDocument(semanticKey: request.compiledCacheKey, blocks: [block], isEmpty: false,
                 retainedBytes: 0, trailingEmptyTextBlockCount: 0)
         })
+        for separator in ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"] {
+            let source = "one two\(separator)three"
+            let layout = registry.measure(request: ProseViewerRequest(source: .json(source),
+                configuration: ProseViewerConfiguration(configJSON: "{}", themeJSON: "{}", collapsesWhenEmpty: false)),
+                widthPoints: width, scale: 2)
+            let lines = try XCTUnwrap(layout.blocks.first).fragments.filter { $0.kind == .text }
+            XCTAssertEqual(lines.count, 2, source.debugDescription)
+            let first = try XCTUnwrap(lines.first)
+            XCTAssertLessThan(first.bounds.width, width / 2, "Explicit break stretched \(source.debugDescription)")
+        }
         for (label, word, startsAtRight) in [
             ("left to right", "seven", false), ("right to left", "שלום", true), ("digits before right to left", "שלום", true)
         ] {

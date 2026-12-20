@@ -8,7 +8,7 @@ let preparedStrikeAttribute = NSAttributedString.Key("PREPPreparedStrike")
 
 final class CoreTextProseLayoutEngine {
     private static let paragraphSeparators: Set<unichar> = [0x000A, 0x000D, 0x2029]
-    private static let lineSeparator: unichar = 0x2028
+    private static let lineBreaks = paragraphSeparators.union([0x2028])
     private static let firstStrongRightToLeft = try? NSRegularExpression(
         pattern: #"^[^\p{bc=L}\p{bc=R}\p{bc=AL}]*[\p{bc=R}\p{bc=AL}]"#
     )
@@ -1482,7 +1482,8 @@ final class CoreTextProseLayoutEngine {
                 )
                 : max(1, suggested)
             let shapedLine = CTTypesetterCreateLine(typesetter, CFRange(location: location, length: count))
-            let shouldJustify = isJustified && location + count < attributed.string.length && (attributed.string.string as NSString).character(at: location + count - 1) != 10
+            let lastCharacter = text.character(at: location + count - 1)
+            let shouldJustify = isJustified && location + count < text.length && !Self.lineBreaks.contains(lastCharacter)
             let line = shouldJustify ? CTLineCreateJustifiedLine(shapedLine, 1, availableWidth) ?? shapedLine : shapedLine
             var ascent: CGFloat = 0
             var descent: CGFloat = 0
@@ -1587,7 +1588,7 @@ final class CoreTextProseLayoutEngine {
             }
             location += count
             textTop += lineHeight
-            if Self.paragraphSeparators.contains(text.character(at: location - 1)) {
+            if Self.paragraphSeparators.contains(lastCharacter) {
                 let style = attributed.string.attribute(.paragraphStyle, at: location - 1, effectiveRange: nil) as? NSParagraphStyle
                 textTop += style?.paragraphSpacing ?? 0
             }
@@ -1599,8 +1600,7 @@ final class CoreTextProseLayoutEngine {
             })
             interactionRects[inlineNode.semanticIndex] = pieces.map(\.rect)
         }
-        let endsWithLineBreak = text.length > 0 && (Self.paragraphSeparators.contains(text.character(at: text.length - 1))
-            || text.character(at: text.length - 1) == Self.lineSeparator)
+        let endsWithLineBreak = text.length > 0 && Self.lineBreaks.contains(text.character(at: text.length - 1))
         if fragments.isEmpty || endsWithLineBreak {
             let fallbackHeight = paint.lineHeight ?? paint.font.lineHeight
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{200B}", attributes: baseAttributes(paint)))
