@@ -1,5 +1,7 @@
 //! Input rules run on filtered, committed native text before the Yrs write.
+#[path = "input_rules/block.rs"]
 mod block;
+#[path = "input_rules/config.rs"]
 mod config;
 
 use config::Rule;

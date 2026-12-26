@@ -29,6 +29,8 @@ mod editor_state;
 #[path = "../src/ffi_v2/mod.rs"]
 pub(crate) mod ffi_v2;
 uniffi::setup_scaffolding!();
+#[path = "../src/input_rules.rs"]
+mod input_rules;
 #[path = "../src/model/mod.rs"]
 mod model;
 #[path = "../src/native_transaction_bridge.rs"]
