@@ -163,6 +163,28 @@ fn preset_lists_resolve_schema_and_undo_the_literal_marker() {
 }
 
 #[test]
+fn return_after_a_checked_markdown_task_starts_an_unchecked_task() {
+    let mut session = markdown(doc(json!([empty_paragraph()])));
+    convert(&mut session, 0, "[x] ");
+    for (index, intent) in [insert("Done"), json!({"type":"splitBlock"}), insert("Next")]
+        .into_iter()
+        .enumerate()
+    {
+        let offset = caret(&session);
+        applied(
+            &mut session,
+            FIRST_PLANNING_REQUEST + 1 + index as u64,
+            (offset, offset),
+            intent,
+        );
+    }
+    assert_eq!(
+        crate::render::rendered_text(session.engine.document().unwrap(), session.engine.schema()),
+        "☑ Done\n☐ Next"
+    );
+}
+
+#[test]
 fn inline_commit_replaces_selected_text_in_scalars_and_ends_bold_after_redo() {
     let mut session = markdown(doc(json!([paragraph(json!([text("Hi world today")]))])));
     let outcome = submit(

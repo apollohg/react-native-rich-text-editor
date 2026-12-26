@@ -628,6 +628,47 @@ fn dragging_text_after_itself_into_a_quote_of_blocks_wraps_it_in_a_paragraph() {
 }
 
 #[test]
+fn splitting_a_shared_item_resets_only_the_task_lists_checkbox() {
+    let mut schema = tabled_schema_json(PROSEMIRROR_TABLE_NAMES);
+    let nodes = schema["nodes"].as_array_mut().unwrap();
+    for list in [TASK_LIST_NODE, BULLET_LIST_NODE] {
+        nodes.push(json!({
+            "name": list, "content": format!("{LIST_ITEM_NODE}+"), "group": "block", "role": "list"
+        }));
+    }
+    nodes.push(json!({
+        "name": LIST_ITEM_NODE, "content": "paragraph block*", "role": "listItem",
+        "attrs": {"checked": {"default": false}, "project": {"default": null}}
+    }));
+    for (list, checked) in [(TASK_LIST_NODE, false), (BULLET_LIST_NODE, true)] {
+        let mut block = list_block(list, LIST_ITEM_NODE, &["Review"]);
+        let attrs = json!({"checked": true, "project": "Release"});
+        block["content"][0]["attrs"] = attrs.clone();
+        let mut session = table_session_with_schema(
+            &doc(json!([block])).to_string(),
+            crate::schema::Schema::from_json(&schema).unwrap(),
+        );
+        let end = session.engine.position_map().unwrap().total_scalars();
+        applied(
+            &mut session,
+            FIRST_PLANNING_REQUEST,
+            (end, end),
+            json!({"type": "splitBlock"}),
+        );
+        let result = session.engine.document_json().unwrap();
+        let items = &result["content"][0]["content"];
+        assert_eq!(items[0]["attrs"], attrs, "{list}: {result}");
+        let new_attrs = &items[1]["attrs"];
+        assert_eq!(new_attrs["project"], attrs["project"], "{list}: {result}");
+        assert_eq!(
+            new_attrs["checked"].as_bool().unwrap_or(false),
+            checked,
+            "{list}: {result}"
+        );
+    }
+}
+
+#[test]
 fn a_split_over_list_items_keeps_the_first_items_leading_paragraph() {
     let document: Value = serde_json::from_str(r#"{"content": [{"content": [{"content": [{"content": [{"content": [], "type": "paragraph"}], "type": "listItem"}, {"content": [{"content": [], "type": "paragraph"}], "type": "listItem"}], "type": "orderedList"}], "type": "blockquote"}, {"content": [{"content": [{"content": [{"text": "bc", "type": "text"}, {"attrs": {"id": "user-1", "label": "Ann"}, "type": "mention"}, {"text": "bc", "type": "text"}], "type": "paragraph"}, {"content": [{"type": "hardBreak"}, {"type": "hardBreak"}], "type": "paragraph"}], "type": "listItem"}, {"content": [{"content": [{"marks": [{"type": "bold"}], "text": "\ud83e\udd80x", "type": "text"}], "type": "paragraph"}], "type": "listItem"}], "type": "orderedList"}], "type": "doc"}"#).unwrap();
     let mut session = table_session_with_schema(&document.to_string(), mention_table_schema());

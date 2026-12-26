@@ -20,7 +20,8 @@ pub(crate) use json_in::{
 pub(crate) use json_out::node_to_json as node_to_prosemirror_json;
 pub use json_out::to_prosemirror_json;
 
-const TASK_CHECKED_ATTR: &str = "checked";
+use crate::schema::TASK_CHECKED_ATTR;
+
 const TASK_CONTENT_HTML_TAG: &str = "div";
 
 fn is_tiptap_task_item(spec: &crate::schema::NodeSpec) -> bool {

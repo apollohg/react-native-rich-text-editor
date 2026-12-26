@@ -38,7 +38,8 @@ fn apply_split_block(
     // Build the two new blocks.
     // First block: same type as the original text block.
     let left_block = rebuild_element(text_block, left_children);
-    let mut right_attrs = crate::command_planner::default_attrs(schema, new_node_type).unwrap_or_default();
+    let mut right_attrs =
+        crate::command_planner::default_attrs(schema, new_node_type).unwrap_or_default();
     right_attrs.extend(new_attrs.clone());
     if let Some(spec) = schema
         .node(new_node_type)
@@ -103,12 +104,29 @@ fn apply_split_block(
                     }
                 }
 
-                let li1 = rebuild_element(grandparent, li1_children);
-                let li2 = Node::element(
-                    grandparent.node_type().to_string(),
-                    grandparent.attrs().clone(),
-                    Fragment::from(li2_children),
-                );
+                let list_path = &grandparent_path[..grandparent_path.len() - 1];
+                let is_checked_task = grandparent.attrs().get(crate::schema::TASK_CHECKED_ATTR)
+                    == Some(&serde_json::Value::Bool(true))
+                    && doc
+                        .node_at(list_path)
+                        .is_some_and(|list| crate::schema::is_task_list_type(list.node_type()));
+                let build_item = |children, is_new: bool| {
+                    if !is_new || !is_checked_task {
+                        return rebuild_element(grandparent, children);
+                    }
+                    let mut attrs =
+                        crate::boundary::clone_json_object_stack_safe(grandparent.attrs());
+                    attrs.insert(crate::schema::TASK_CHECKED_ATTR.into(), false.into());
+                    Node::element(
+                        grandparent.node_type().to_owned(),
+                        attrs,
+                        Fragment::from(children),
+                    )
+                };
+                // At the very start, the original item stays on the right.
+                let insert_before = text_block_idx == 0 && parent_offset == 0;
+                let li1 = build_item(li1_children, insert_before);
+                let li2 = build_item(li2_children, !insert_before);
 
                 // Replace the grandparent (list item) with the two new list items
                 // in the great-grandparent.

@@ -1,3 +1,5 @@
+pub(crate) const TASK_CHECKED_ATTR: &str = "checked";
+
 pub(crate) fn is_task_list_type(list_type: &str) -> bool {
     list_type.to_ascii_lowercase().contains("task")
 }
@@ -155,7 +157,8 @@ impl Schema {
 
         let is_task_list = is_task_list_type(list_type);
         let is_task_item = |spec: &NodeSpec| {
-            spec.name.to_ascii_lowercase().contains("task") || spec.attrs.contains_key("checked")
+            spec.name.to_ascii_lowercase().contains("task")
+                || spec.attrs.contains_key(TASK_CHECKED_ATTR)
         };
 
         Ok(candidates

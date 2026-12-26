@@ -4,7 +4,7 @@ use crate::boundary::{
 };
 use crate::boundary::{BoundaryError, BoundaryResult};
 use crate::command_planner::validate_mark_request;
-use crate::schema::Schema;
+use crate::schema::{Schema, TASK_CHECKED_ATTR};
 use regex::{Captures, Regex, RegexBuilder};
 use serde::Deserialize;
 
@@ -14,7 +14,6 @@ const MAX_DELIMITER_BYTES: usize = 64;
 const MAX_REGEX_BYTES: usize = 256 * 1024;
 const HEADING_LEVELS: std::ops::RangeInclusive<u32> = 1..=6;
 pub(super) const START: &str = "start";
-pub(super) const CHECKED: &str = "checked";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -210,7 +209,7 @@ impl BlockAction {
                     None
                 };
                 if attributes(schema, list_type, START, initial_start).is_none()
-                    || attributes(schema, &item_type, CHECKED, initial_checked).is_none()
+                    || attributes(schema, &item_type, TASK_CHECKED_ATTR, initial_checked).is_none()
                 {
                     return Err(format!("unsupported or missing attributes for {list_type}"));
                 }

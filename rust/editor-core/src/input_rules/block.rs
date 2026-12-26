@@ -1,4 +1,4 @@
-use super::config::{BlockTarget, CHECKED, START};
+use super::config::{BlockTarget, START};
 use super::{edit, Input, InputRuleMatch};
 use crate::command_planner::{
     apply_operations, compatible_declared_attrs, plan_toggle_heading, SemanticOperation,
@@ -6,7 +6,7 @@ use crate::command_planner::{
 };
 use crate::editor_state::{parent_accepts_replacement, selected_text_block_range};
 use crate::model::{Fragment, Node};
-use crate::schema::Schema;
+use crate::schema::{Schema, TASK_CHECKED_ATTR};
 use crate::selection::Selection;
 use std::collections::HashMap;
 
@@ -43,8 +43,12 @@ impl Input<'_> {
                 let index = range.first_child_index;
                 let parent = trimmed.node_at(&range.parent_path)?;
                 let paragraph = parent.child(index)?;
-                let item_attrs =
-                    attributes(self.schema, item_type, CHECKED, checked.map(Into::into))?;
+                let item_attrs = attributes(
+                    self.schema,
+                    item_type,
+                    TASK_CHECKED_ATTR,
+                    checked.map(Into::into),
+                )?;
                 let list_attrs = attributes(self.schema, list_type, START, start.map(Into::into))?;
                 let item = element(self.schema, item_type, item_attrs, vec![paragraph.clone()])?;
                 let mut items = Vec::new();

@@ -33,6 +33,42 @@ fn apply_at(engine: &mut YrsDocumentEngine, offset: u32, command: TypedCommand) 
 }
 
 #[test]
+fn return_in_a_checked_task_keeps_only_the_original_item_checked() {
+    let task = |text: &str, checked: bool| {
+        let mut paragraph = json!({"type": "paragraph"});
+        if !text.is_empty() {
+            paragraph["content"] = json!([{"type": "text", "text": text}]);
+        }
+        let mut item = json!({"type": "taskItem", "content": [paragraph]});
+        if checked {
+            item["attrs"] = json!({"checked": true});
+        }
+        item
+    };
+    let source = json!({
+        "type": "doc",
+        "content": [{"type": "taskList", "content": [task("Done", true)]}]
+    });
+    for (prefix, suffix, left_checked) in
+        [("Done", "", true), ("Do", "ne", true), ("", "Done", false)]
+    {
+        let mut engine = imported_table_engine(&source);
+        let offset = scalar_offset_of(&engine, "Done") + prefix.chars().count() as u32;
+        apply_at(&mut engine, offset, TypedCommand::SplitBlock);
+        let split = engine.document_json().unwrap();
+        assert_eq!(
+            split["content"][0]["content"],
+            json!([task(prefix, left_checked), task(suffix, !left_checked)]),
+            "split after {prefix:?}: {split}"
+        );
+        engine.undo(REGRESSION_REQUEST + 2).unwrap().unwrap();
+        assert_eq!(engine.document_json().unwrap(), source);
+        engine.redo(REGRESSION_REQUEST + 3).unwrap().unwrap();
+        assert_eq!(engine.document_json().unwrap(), split);
+    }
+}
+
+#[test]
 fn return_at_the_start_of_a_later_paragraph_in_a_list_item_splits_the_item() {
     let mut engine = imported_table_engine(&json!({
         "type": "doc",
