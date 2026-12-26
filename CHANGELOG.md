@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.5.0] - 2026-12-26
+
+### Added
+
+- Enable Markdown shortcuts on iOS and Android by setting `policy.inputRules` to `{ preset: 'markdown' }` when creating a document handle (#74). The editor formats headings, bulleted and numbered lists, task lists and `**bold**` as you type. Press Backspace immediately after a conversion to restore the text you typed.
+- Define custom shortcuts in `policy.inputRules.rules` using block patterns for headings and lists or inline delimiters for marks. Custom rules can run on their own or before the Markdown preset.
+
+### Fixed
+
+- Pressing Return in a checked task now creates an unchecked task and keeps the original task checked.
+- Fixed the Rust benchmark build by including the input rules module in `perf_suite` and `perf_release`.
+
 ## [2.4.1] - 2026-12-20
 
 ### Added
@@ -914,6 +926,7 @@ This is a hard cutover to shared native document, collaboration, and viewer boun
 - Controlled and uncontrolled content modes (HTML and JSON).
 - Undo/redo history.
 
+[2.5.0]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.4.1...2.5.0
 [2.4.1]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.4.0...2.4.1
 [2.4.0]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.3.1...2.4.0
 [2.3.1]: https://github.com/apollohg/react-native-rich-text-editor/compare/2.3.0...2.3.1
