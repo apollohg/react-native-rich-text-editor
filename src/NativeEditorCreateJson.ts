@@ -17,6 +17,36 @@ export function invalidV2JsonValue(label: string): never {
     throw invalidV2CreateRequestError(`NativeEditorBridge: invalid ${label} for v2 create`);
 }
 
+export function v2JsonArrayLength(value: readonly unknown[], label: string): number {
+    const prototype = Object.getPrototypeOf(value);
+
+    if (prototype !== Array.prototype && prototype !== null) {
+        invalidV2JsonValue(label);
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(value, 'length');
+
+    if (
+        descriptor === undefined ||
+        !('value' in descriptor) ||
+        typeof descriptor.value !== 'number'
+    ) {
+        invalidV2JsonValue(label);
+    }
+
+    return descriptor.value;
+}
+
+export function ownV2JsonDataValue(value: object, key: PropertyKey, label: string): unknown {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+    if (descriptor === undefined || !('value' in descriptor) || descriptor.enumerable !== true) {
+        invalidV2JsonValue(label);
+    }
+
+    return descriptor.value;
+}
+
 export interface V2JsonNormalizationTraversal {
     readonly seen: WeakSet<object>;
     work: number;
@@ -299,15 +329,7 @@ export function normalizeV2JsonValue(
                 invalidV2JsonValue(label);
             }
 
-            const descriptor = Object.getOwnPropertyDescriptor(frame.value, key);
-
-            if (
-                descriptor === undefined ||
-                !('value' in descriptor) ||
-                descriptor.enumerable !== true
-            ) {
-                invalidV2JsonValue(label);
-            }
+            const element = ownV2JsonDataValue(frame.value, key, label);
 
             if (frame.elementCount > 0) {
                 chargeV2JsonBytes(budget, 1, label);
@@ -321,7 +343,7 @@ export function normalizeV2JsonValue(
 
             frames.push({
                 type: 'value',
-                value: descriptor.value,
+                value: element,
                 depth: frame.depth,
                 target: frame.normalized,
                 key: frame.elementCount,
@@ -341,17 +363,9 @@ export function normalizeV2JsonValue(
                 invalidV2JsonValue(label);
             }
 
-            const descriptor = Object.getOwnPropertyDescriptor(frame.value, key);
+            const field = ownV2JsonDataValue(frame.value, key, label);
 
-            if (
-                descriptor === undefined ||
-                !('value' in descriptor) ||
-                descriptor.enumerable !== true
-            ) {
-                invalidV2JsonValue(label);
-            }
-
-            if (descriptor.value === undefined) {
+            if (field === undefined) {
                 frames.push({
                     ...frame,
                     nextKeyIndex: frame.nextKeyIndex + 1,
@@ -375,7 +389,7 @@ export function normalizeV2JsonValue(
 
             frames.push({
                 type: 'value',
-                value: descriptor.value,
+                value: field,
                 depth: frame.depth,
                 target: frame.normalized,
                 key,
@@ -428,22 +442,7 @@ export function normalizeV2JsonValue(
         const childDepth = frame.depth + 1;
 
         if (Array.isArray(frame.value)) {
-            const prototype = Object.getPrototypeOf(frame.value);
-
-            if (prototype !== Array.prototype && prototype !== null) {
-                invalidV2JsonValue(label);
-            }
-
-            const lengthDescriptor = Object.getOwnPropertyDescriptor(frame.value, 'length');
-
-            if (
-                lengthDescriptor === undefined ||
-                !('value' in lengthDescriptor) ||
-                typeof lengthDescriptor.value !== 'number'
-            ) {
-                invalidV2JsonValue(label);
-            }
-
+            const length = v2JsonArrayLength(frame.value, label);
             const normalized: unknown[] = [];
             installNormalizedValue(frame.target, frame.key, normalized);
 
@@ -452,7 +451,7 @@ export function normalizeV2JsonValue(
                 value: frame.value,
                 normalized,
                 keys: Reflect.ownKeys(frame.value),
-                length: lengthDescriptor.value,
+                length,
                 depth: childDepth,
                 nextKeyIndex: 0,
                 elementCount: 0,
@@ -610,18 +609,9 @@ export function serializeV2CreateEnvelope(value: Record<string, unknown>): strin
                 writer.append(',', state, label);
             }
 
-            const descriptor = Object.getOwnPropertyDescriptor(frame.value, String(frame.index));
-
-            if (
-                descriptor === undefined ||
-                !('value' in descriptor) ||
-                descriptor.enumerable !== true
-            ) {
-                invalidV2JsonValue(label);
-            }
-
+            const element = ownV2JsonDataValue(frame.value, frame.index, label);
             frames.push({ ...frame, index: frame.index + 1 });
-            frames.push({ type: 'value', value: descriptor.value, depth: frame.depth + 1 });
+            frames.push({ type: 'value', value: element, depth: frame.depth + 1 });
             continue;
         }
 
@@ -636,20 +626,12 @@ export function serializeV2CreateEnvelope(value: Record<string, unknown>): strin
             }
 
             const key = frame.keys[frame.index];
-            const descriptor = Object.getOwnPropertyDescriptor(frame.value, key);
-
-            if (
-                descriptor === undefined ||
-                !('value' in descriptor) ||
-                descriptor.enumerable !== true
-            ) {
-                invalidV2JsonValue(label);
-            }
+            const field = ownV2JsonDataValue(frame.value, key, label);
 
             appendV2JsonString(writer, key, state, label);
             writer.append(':', state, label);
             frames.push({ ...frame, index: frame.index + 1 });
-            frames.push({ type: 'value', value: descriptor.value, depth: frame.depth + 1 });
+            frames.push({ type: 'value', value: field, depth: frame.depth + 1 });
             continue;
         }
 

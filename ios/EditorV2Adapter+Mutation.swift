@@ -3,6 +3,9 @@ import Foundation
 extension EditorV2Adapter {
     static let stalePositionEpochCodes: Set<String> = ["POSITION_EPOCH_INVALID", "POSITION_EPOCH_CELL_REMOVED"]
     static let commandIntentType = "command"
+    static let setSelectionIntentType = "setSelection"
+    private static let undoInputRuleIntentType = "undoInputRule"
+    private static let inputRuleAppliedKey = "inputRuleApplied"
 
     enum MutationKind {
         case transaction(changed: Bool, revision: UInt64)
@@ -12,6 +15,7 @@ extension EditorV2Adapter {
 
     struct MutationOutcome {
         let kind: MutationKind
+        let fields: [String: Any]
     }
 
     func parseMutationOutcome(_ json: String) -> MutationOutcome? {
@@ -19,22 +23,24 @@ extension EditorV2Adapter {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = object["type"] as? String
         else { return nil }
+        let kind: MutationKind
         switch type {
         case "transaction":
             guard let changed = object["changed"] as? Bool,
                   let revision = Self.uint64Field(object, "documentRevision")
             else { return nil }
-            return MutationOutcome(kind: .transaction(changed: changed, revision: revision))
+            kind = .transaction(changed: changed, revision: revision)
         case "notApplicable":
-            return MutationOutcome(kind: .notApplicable)
+            kind = .notApplicable
         case "replacement":
             guard let changed = object["changed"] as? Bool,
                   let revision = Self.uint64Field(object, "documentRevision")
             else { return nil }
-            return MutationOutcome(kind: .replacement(changed: changed, revision: revision))
+            kind = .replacement(changed: changed, revision: revision)
         default:
             return nil
         }
+        return MutationOutcome(kind: kind, fields: object)
     }
 
     private func handleMutationError(_ error: FfiError) -> String? {
@@ -61,6 +67,8 @@ extension EditorV2Adapter {
         let documentChanged: Bool
         let selectionState: [String: Any]?
         let unappliedSelection: (anchor: UInt32, head: UInt32)?
+        var inputRuleApplied = false
+        var notApplicable = false
     }
 
     enum NativeIntentSubmission {
@@ -74,15 +82,6 @@ extension EditorV2Adapter {
             "anchor": Int(clampScalar(anchor)),
             "head": Int(clampScalar(head))
         ]
-    }
-
-    private static func retainsSubmittedSelection(_ intent: [String: Any], outcome: MutationKind, changed: Bool) -> Bool {
-        switch outcome {
-        case .notApplicable:
-            return true
-        case .transaction, .replacement:
-            return !changed && intent["type"] as? String != commandIntentType
-        }
     }
 
     private static func intentSelection(_ intent: [String: Any]) -> (anchor: UInt32, head: UInt32)? {
@@ -131,6 +130,7 @@ extension EditorV2Adapter {
         switch Self.normalizeJsonResult(result) {
         case .failure(let error):
             if Self.stalePositionEpochCodes.contains(error.code) {
+                pendingInputRule = nil
                 debugNotes.append(
                     refreshPositionEpochInvalid
                         ? "position-epoch-refresh"
@@ -151,42 +151,37 @@ extension EditorV2Adapter {
                 emit(contractError("v2 native intent outcome violates the frozen shape"))
                 return nil
             }
-            let changed: Bool
-            switch outcome.kind {
-            case .transaction(let didChange, let revision):
-                changed = didChange
-                baseDocumentRevision = revision
-            case .notApplicable:
-                changed = false
-            case .replacement(let didChange, let revision):
-                changed = didChange
-                baseDocumentRevision = revision
-            }
-            let documentChanged: Bool
-            let selectionState: [String: Any]?
+            let intentType = intent["type"] as? String
             switch outcome.kind {
             case .notApplicable:
-                documentChanged = false
-                selectionState = nil
-            case .transaction, .replacement:
-                guard let data = value.data(using: .utf8),
-                      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let didChangeDocument = object["documentChanged"] as? Bool
+                return .applied(NativeIntentOutcome(
+                    changed: false,
+                    documentChanged: false,
+                    selectionState: nil,
+                    unappliedSelection: Self.intentSelection(intent),
+                    notApplicable: true
+                ))
+            case .transaction(let changed, let revision), .replacement(let changed, let revision):
+                guard let documentChanged = Self.exactBool(outcome.fields["documentChanged"]),
+                      let inputRuleApplied = Self.exactBool(outcome.fields[Self.inputRuleAppliedKey] ?? false)
                 else {
                     emit(contractError("v2 native intent outcome violates the frozen shape"))
                     return nil
                 }
-                documentChanged = didChangeDocument
-                selectionState = object["selectionState"] as? [String: Any]
+                if changed && intentType != Self.setSelectionIntentType {
+                    pendingInputRule = nil
+                }
+                baseDocumentRevision = revision
+                return .applied(NativeIntentOutcome(
+                    changed: changed,
+                    documentChanged: documentChanged,
+                    selectionState: outcome.fields["selectionState"] as? [String: Any],
+                    unappliedSelection: !changed && !inputRuleApplied && intentType != Self.commandIntentType
+                        ? Self.intentSelection(intent)
+                        : nil,
+                    inputRuleApplied: inputRuleApplied
+                ))
             }
-            return .applied(NativeIntentOutcome(
-                changed: changed,
-                documentChanged: documentChanged,
-                selectionState: selectionState,
-                unappliedSelection: Self.retainsSubmittedSelection(intent, outcome: outcome.kind, changed: changed)
-                    ? Self.intentSelection(intent)
-                    : nil
-            ))
         }
     }
 
@@ -194,6 +189,7 @@ extension EditorV2Adapter {
         _ outcome: NativeIntentOutcome,
         publishMutation: Bool = true
     ) -> NativeMutationRender? {
+        let committedRevision = baseDocumentRevision
         guard let update = (outcome.selectionState.flatMap { adoptSelectionState($0) } ?? refreshInternal(
             mirrorSelection: outcome.unappliedSelection,
             strippingViewSelection: false
@@ -201,6 +197,11 @@ extension EditorV2Adapter {
             return nil
         }
         lastSyncedScalarSelection = cachedAuthoritativeScalarSelection
+        if outcome.inputRuleApplied, committedRevision == baseDocumentRevision,
+           let selection = cachedAuthoritativeScalarSelection,
+           selection.anchor == selection.head {
+            pendingInputRule = (revision: baseDocumentRevision, caret: selection.head)
+        }
         if publishMutation, outcome.changed {
             publishCachedCollaborationSelection()
             notifyCollaborationMutation()
@@ -261,6 +262,42 @@ extension EditorV2Adapter {
             return updateJSON
         case nil:
             return nil
+        }
+    }
+
+    enum InputRuleUndoResult {
+        case notApplicable
+        case rendered(NativeMutationRender)
+        case failed
+    }
+
+    var hasPendingInputRule: Bool {
+        runtimeLock.lock()
+        defer { runtimeLock.unlock() }
+        return pendingInputRule != nil
+    }
+
+    func undoInputRuleIfApplicable(atScalar caret: UInt32) -> InputRuleUndoResult {
+        guard beginRuntimeOperation() else { return .failed }
+        defer { endRuntimeOperation() }
+        guard let rule = pendingInputRule else { return .notApplicable }
+        pendingInputRule = nil
+        guard rule.revision == baseDocumentRevision, rule.caret == caret else {
+            return .notApplicable
+        }
+        switch submitNativeIntentRecoveringStaleEpoch(
+            nativeIntent(Self.undoInputRuleIntentType, anchor: caret, head: caret),
+            reportPositionEpochInvalid: true,
+            refreshPositionEpochInvalid: true
+        ) {
+        case .applied(let outcome)?:
+            if outcome.notApplicable { return .notApplicable }
+            guard let render = renderNativeIntentOutcome(outcome) else { return .failed }
+            return .rendered(render)
+        case .recovered(let updateJSON)?:
+            return .rendered(NativeMutationRender(updateJSON: updateJSON, changed: false, documentChanged: false))
+        case nil:
+            return .failed
         }
     }
 
@@ -345,6 +382,7 @@ extension EditorV2Adapter {
                 // the cached sync point is no longer valid.
                 lastSyncedScalarSelection = nil
             }
+            if changed { pendingInputRule = nil }
             guard let update = refreshInternal(
                 mirrorSelection: adoptEngineSelection
                     ? nil
@@ -437,6 +475,7 @@ extension EditorV2Adapter {
                 emit(contractError("v2 history outcome violates the frozen shape"))
                 return nil
             }
+            pendingInputRule = nil
             guard let update = refreshInternal(mirrorSelection: nil)?.updateJSON else { return nil }
             if changed {
                 publishCachedCollaborationSelection()

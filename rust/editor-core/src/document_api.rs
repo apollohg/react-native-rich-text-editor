@@ -95,7 +95,10 @@ impl DocumentApiFacade {
         schema: Schema,
     ) -> Result<EditorSession, SessionError> {
         config.collaboration_limits.validate()?;
-        let policy = SessionPolicy::from_config(&config);
+        let mut policy = SessionPolicy::from_config(&config);
+        if let Some(rules) = &config.input_rules {
+            policy.input_rules = rules.compile(&schema)?;
+        }
         let local_scope = match &config.initialization {
             EditorInitialization::LocalScoped { scope, .. } => Some(scope.clone()),
             _ => None,

@@ -521,6 +521,7 @@ impl RustPeer {
             max_length: None,
             read_only: false,
             input_filter: None,
+            input_rules: Default::default(),
             allow_base64_images: false,
         };
         let mut session = DocumentApiFacade::admit(config, schema)?;
@@ -592,6 +593,7 @@ impl RustPeer {
             &outcome,
             false,
             document_changed,
+            false,
             None,
         ));
         self.capture_outbound(EventOrigin::Local, request_id)?;

@@ -382,8 +382,7 @@ pub fn task_list_marker_metadata(
     // Marker semantics belong to the containing list, not to the presence of a
     // child attribute, so ordinary bullet and ordered lists never become task
     // lists merely because their item schema shares that attribute.
-    let is_task = list_node_type.to_ascii_lowercase().contains("task");
-    if !is_task {
+    if !crate::schema::is_task_list_type(list_node_type) {
         return (None, None);
     }
 

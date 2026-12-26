@@ -464,6 +464,10 @@ enum NativeIntentEnvelope {
         head: u32,
         text: String,
     },
+    UndoInputRule {
+        anchor: u32,
+        head: u32,
+    },
     DeleteBackward {
         anchor: u32,
         head: u32,

@@ -25,6 +25,7 @@ const TABLE_ACTION_ORIGIN_FIELD: &str = "origin";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypedCommand {
+    InputRule(std::sync::Arc<crate::command_planner::MarkCommandPlan>),
     InsertText {
         text: String,
     },
@@ -220,7 +221,8 @@ pub(crate) fn plan(
         TypedCommand::DeleteBackward if tables::selection_is_a_cell_rectangle(&context) => {
             tables::plan_clear_cell_rectangle(context)
         }
-        command @ (TypedCommand::InsertText { .. }
+        command @ (TypedCommand::InputRule(_)
+        | TypedCommand::InsertText { .. }
         | TypedCommand::DeleteRange { .. }
         | TypedCommand::DeleteBackward
         | TypedCommand::ReplaceSelectionText { .. }

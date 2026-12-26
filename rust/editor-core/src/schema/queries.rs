@@ -1,3 +1,7 @@
+pub(crate) fn is_task_list_type(list_type: &str) -> bool {
+    list_type.to_ascii_lowercase().contains("task")
+}
+
 impl Schema {
     fn candidate_names_for_symbol<'a>(&'a self, symbol: &'a str) -> impl Iterator<Item = &'a str> {
         self.nodes
@@ -149,7 +153,7 @@ impl Schema {
         candidates.sort_by(|a, b| a.name.cmp(&b.name));
         candidates.dedup_by(|a, b| a.name == b.name);
 
-        let is_task_list = list_type.to_ascii_lowercase().contains("task");
+        let is_task_list = is_task_list_type(list_type);
         let is_task_item = |spec: &NodeSpec| {
             spec.name.to_ascii_lowercase().contains("task") || spec.attrs.contains_key("checked")
         };

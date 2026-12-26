@@ -308,7 +308,7 @@ extension EditorV2Adapter {
         if nativeOwnerId != nil {
             let previousDocumentRevision = baseDocumentRevision
             guard let update = performNativeIntent(
-                nativeIntent("setSelection", anchor: anchor, head: head)
+                nativeIntent(Self.setSelectionIntentType, anchor: anchor, head: head)
             )?.updateJSON,
                 let mapping = Self.textDocumentSelection(from: update)
             else {
@@ -396,7 +396,7 @@ extension EditorV2Adapter {
         if nativeOwnerId != nil {
             let previousDocumentRevision = baseDocumentRevision
             guard let update = performNativeIntent(
-                nativeIntent("setSelection", anchor: anchor, head: head)
+                nativeIntent(Self.setSelectionIntentType, anchor: anchor, head: head)
             )?.updateJSON else {
                 return nil
             }

@@ -536,6 +536,7 @@ impl EditorSession {
             SessionPolicy {
                 read_only: false,
                 input_filter: None,
+                input_rules: Default::default(),
                 input_filter_regex: std::sync::OnceLock::new(),
                 allow_base64_images: false,
             },

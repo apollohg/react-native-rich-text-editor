@@ -992,6 +992,18 @@ pub(super) fn plan(
     command: TypedCommand,
 ) -> OperationResult<CommandPlan> {
     let command = match command {
+        TypedCommand::InputRule(edit) => {
+            let selection = crate::yrs_engine::derived_state::resolved_to_legacy(context.selection);
+            let context = PlanningContext {
+                preparation: None,
+                ..context
+            };
+            return textblock_local_or_semantic_transaction(
+                &context,
+                &selection,
+                edit.semantic.clone(),
+            );
+        }
         TypedCommand::Paste {
             fragment,
             html,

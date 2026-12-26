@@ -430,6 +430,7 @@ describe('NativeEditorBridge v2', () => {
                 { initialization: { type: 'localEmpty' }, maxLength: 1 },
                 { initialization: { type: 'localEmpty' }, readOnly: true },
                 { initialization: { type: 'localEmpty' }, inputFilter: 'x' },
+                { initialization: { type: 'localEmpty' }, inputRules: { preset: 'markdown' } },
                 { initialization: { type: 'localEmpty' }, allowBase64Images: true },
                 { initialization: { type: 'localEmpty' }, policy: { unknown: true } },
                 { initialization: { type: 'localEmpty' }, limits: { unknown: {} } },

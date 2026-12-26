@@ -100,6 +100,7 @@ function EditorScreen() {
             createNativeEditorDocumentHandle({
                 schema: documentSchema,
                 initialization: { type: 'localJson', json: INITIAL_DOCUMENT },
+                policy: { inputRules: { preset: 'markdown' } },
             }),
         []
     );

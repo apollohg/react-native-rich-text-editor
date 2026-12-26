@@ -146,6 +146,12 @@ extension EditorV2Adapter {
         atomicRenderJSON: String,
         tablePresentation: EditorTablePresentationSnapshot
     ) {
+        if let pendingInputRule,
+           snapshot.documentRevision != pendingInputRule.revision
+            || snapshot.selection?.anchor != pendingInputRule.caret
+            || snapshot.selection?.head != pendingInputRule.caret {
+            self.pendingInputRule = nil
+        }
         stateRevision = snapshot.stateRevision
         cachedScalarLength = snapshot.scalarLength
         cachedActiveState = snapshot.activeState
@@ -229,6 +235,11 @@ extension EditorV2Adapter {
         parseExternalReset(resetJSON) != nil
     }
 
+    func didResetDocument() {
+        pendingInputRule = nil
+        tableResetGeneration &+= 1
+    }
+
     func adoptExternalReset(resetJSON: String) -> String? {
         guard beginRuntimeOperation() else { return nil }
         defer { endRuntimeOperation() }
@@ -241,7 +252,7 @@ extension EditorV2Adapter {
         }
         guard let current = refreshInternal(mirrorSelection: nil) else { return nil }
         if baseDocumentRevision == resetRevision {
-            tableResetGeneration &+= 1
+            didResetDocument()
             return current.updateJSON
         }
         if latestJSDrivenDocumentRevision > resetRevision { return current.updateJSON }
@@ -258,7 +269,7 @@ extension EditorV2Adapter {
                 return nil
             }
             if origin != "nativeView" {
-                tableResetGeneration &+= 1
+                didResetDocument()
                 return current.updateJSON
             }
         }
@@ -282,7 +293,7 @@ extension EditorV2Adapter {
             guard let update = refreshInternal(mirrorSelection: nil, strippingViewSelection: false) else {
                 return nil
             }
-            tableResetGeneration &+= 1
+            didResetDocument()
             if changed {
                 publishCachedCollaborationSelection()
                 notifyCollaborationMutation()
@@ -371,9 +382,7 @@ extension EditorV2Adapter {
         guard let frame = fetchNativeFrame(mirrorScalarSelection: mirrorSelection) else { return nil }
         if let derived = adopt(frame, strippingViewSelection: strippingViewSelection) { return derived }
         if frame.tables.kind == .delta {
-            if let ownerId = nativeOwnerId {
-                _ = editorV2ReleaseNativeBinding(editorId: editorId, ownerId: String(ownerId))
-            }
+            releaseNativeBindingInRust()
             guard let full = fetchNativeFrame(mirrorScalarSelection: mirrorSelection) else { return nil }
             guard full.tables.kind == .full,
                   let derived = adopt(full, strippingViewSelection: strippingViewSelection) else {
@@ -396,9 +405,7 @@ extension EditorV2Adapter {
     func recoverNativeRender() -> String? {
         guard beginRuntimeOperation() else { return nil }
         defer { endRuntimeOperation() }
-        if let ownerId = nativeOwnerId {
-            _ = editorV2ReleaseNativeBinding(editorId: editorId, ownerId: String(ownerId))
-        }
+        releaseNativeBindingInRust()
         return refreshFromRustState(mirrorSelection: nil)
     }
 

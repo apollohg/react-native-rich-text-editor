@@ -6,6 +6,9 @@ import org.json.JSONException
 import org.json.JSONObject
 
 private const val SELECTION_STATE_KEY = "selectionState"
+private const val INPUT_RULE_APPLIED_KEY = "inputRuleApplied"
+internal const val SET_SELECTION_INTENT = "setSelection"
+internal const val UNDO_INPUT_RULE_INTENT = "undoInputRule"
 
 internal val STALE_POSITION_EPOCH_CODES =
     setOf("POSITION_EPOCH_INVALID", "POSITION_EPOCH_CELL_REMOVED")
@@ -81,6 +84,7 @@ internal fun EditorV2Adapter.performNativeIntent(
     return when (result) {
         is EditorV2CallResult.Err -> {
             if (result.error.code in STALE_POSITION_EPOCH_CODES) {
+                pendingInputRuleCaret = null
                 debugNotes.add("position-epoch-refresh")
                 val recovery = refreshInternal(null, stripViewSelection = false)
                 if (reportPositionEpochInvalid) emit(result.error)
@@ -102,7 +106,15 @@ internal fun EditorV2Adapter.performNativeIntent(
                 null
             }
             val outcome = resultObject?.let { parseMutationOutcome(it) }
-            if (resultObject == null || outcome == null) {
+            if (pendingInputRuleCaret != null &&
+                intent.optString("type") != SET_SELECTION_INTENT
+            ) {
+                pendingInputRuleCaret = null
+            }
+            val inputRuleApplied = exactBool(resultObject?.opt(INPUT_RULE_APPLIED_KEY) ?: false)
+            if (resultObject == null || outcome == null || inputRuleApplied == null ||
+                (inputRuleApplied && outcome !is MutationOutcome.Transaction)
+            ) {
                 emit(
                     EditorV2Adapter.contractError(
                         "v2 native intent outcome violates the frozen shape"
@@ -129,28 +141,22 @@ internal fun EditorV2Adapter.performNativeIntent(
                 is MutationOutcome.NotApplicable -> false
                 is MutationOutcome.Replacement -> outcome.changed
             }
-            val update = resultObject.optJSONObject(SELECTION_STATE_KEY)?.let(::adoptSelectionState)
-                ?: run {
-                    invalidateCachedAtomicState(null)
-                    refreshInternal(null, stripViewSelection = false)
-                }
-            if (update == null) {
-                val recovery = recoverNativeRender()
-                if (recovery != null) {
-                    if (changed) {
-                        publishCachedCollaborationSelection()
-                        notifyCollaborationMutation()
+            val update = if (outcome is MutationOutcome.NotApplicable &&
+                intent.optString("type") == UNDO_INPUT_RULE_INTENT
+            ) {
+                // The fallback delete still uses the visible text and its pinned epoch.
+                cachedViewUpdateJson
+            } else {
+                resultObject.optJSONObject(SELECTION_STATE_KEY)?.let(::adoptSelectionState)
+                    ?: run {
+                        invalidateCachedAtomicState(null)
+                        refreshInternal(null, stripViewSelection = false)
                     }
-                    return EditorV2NativeIntentResult.Applied(
-                        EditorV2NativeMutationRender(
-                            recovery,
-                            changed,
-                            documentChanged,
-                            outcome is MutationOutcome.NotApplicable
-                        )
-                    )
-                }
-                return EditorV2NativeIntentResult.Rejected
+                    ?: recoverNativeRender()
+            } ?: return EditorV2NativeIntentResult.Rejected
+            if (inputRuleApplied && nativeOwnerId == ownerId) {
+                pendingInputRuleCaret = cachedAuthoritativeScalarSelection
+                    ?.takeIf { it[0] == it[1] }?.first()
             }
             if (changed) {
                 publishCachedCollaborationSelection()
@@ -187,6 +193,7 @@ internal fun EditorV2Adapter.performMutation(
     adoptEngineSelection: Boolean = false,
     call: () -> EditorV2CallResult<String>
 ): String? {
+    pendingInputRuleCaret = null
     if (destroyed) {
         emit(EditorV2Adapter.destroyedError())
         return null
@@ -335,6 +342,7 @@ internal fun EditorV2Adapter.performSplitMutation(
 internal fun EditorV2Adapter.performHistoryMutation(
     call: (String) -> EditorV2CallResult<String>
 ): String? {
+    pendingInputRuleCaret = null
     if (destroyed) {
         emit(EditorV2Adapter.destroyedError())
         return null

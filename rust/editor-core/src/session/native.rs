@@ -13,6 +13,7 @@ impl EditorSession {
         Ok(Self {
             engine,
             policy,
+            input_rule_undo: None,
             native_bridge: NativeBridgeLifecycle {
                 active: true,
                 lifecycle_test_calls: 0,
@@ -311,5 +312,12 @@ impl EditorSession {
     pub(crate) fn release_native_binding(&mut self, owner_id: u64) {
         self.release_position_epoch_owner(owner_id);
         self.native_request_ledgers.remove(&owner_id);
+        if self
+            .input_rule_undo
+            .as_ref()
+            .is_some_and(|undo| undo.owner_id == owner_id)
+        {
+            self.input_rule_undo = None;
+        }
     }
 }

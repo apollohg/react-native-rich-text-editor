@@ -84,7 +84,14 @@ internal class EditorTextSurfaceDragDrop(private val surface: EditorTextSurface)
         if (editor.isCollapsedAtomBoundarySelection(offset, offset)) return false
         val scalar =
             editor.inputPositionScalarAtLocalUtf16(offset, editor.text.toString()) ?: return false
-        val update = active.driver.replaceTextRange(scalar, scalar, value)
+        val update = active.driver.pasteAtSelection(
+            fragment = null,
+            html = null,
+            text = value,
+            plainText = true,
+            anchor = scalar,
+            head = scalar
+        )
         if (session !== active || !isCurrent(editor, active)) return false
         editor.applyNonOptimisticRustUpdate(active.driver, update)
         return update != null

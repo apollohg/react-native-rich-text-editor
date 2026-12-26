@@ -313,6 +313,7 @@ pub(crate) struct EditorSessionConfig {
     pub(crate) max_length: Option<u32>,
     pub(crate) read_only: bool,
     pub(crate) input_filter: Option<String>,
+    pub(crate) input_rules: Option<crate::input_rules::InputRulesConfig>,
     pub(crate) allow_base64_images: bool,
 }
 
@@ -347,6 +348,7 @@ impl EditorSessionConfig {
             max_length: None,
             read_only: false,
             input_filter: None,
+            input_rules: Default::default(),
             allow_base64_images: false,
         })
     }
@@ -368,6 +370,7 @@ impl EditorSessionConfig {
             max_length: None,
             read_only: false,
             input_filter: None,
+            input_rules: Default::default(),
             allow_base64_images: false,
         }
     }

@@ -157,12 +157,17 @@ extension EditorV2Adapter {
         return result.error == nil && result.value == true
     }
 
-    func releaseNativeOwner() {
+    func releaseNativeBindingInRust() {
         guard let ownerId = nativeOwnerId else { return }
+        pendingInputRule = nil
+        _ = editorV2ReleaseNativeBinding(editorId: editorId, ownerId: String(ownerId))
+    }
+
+    func releaseNativeOwner() {
+        releaseNativeBindingInRust()
         nativeOwnerId = nil
         nativeOwnerToken = nil
         positionEpoch = nil
-        _ = editorV2ReleaseNativeBinding(editorId: editorId, ownerId: String(ownerId))
     }
 
     func isAutonomousErrorOwner(token: UUID) -> Bool {

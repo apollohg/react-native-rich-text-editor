@@ -15,7 +15,7 @@ extension EditorV2Adapter {
                 guard !text.isEmpty else {
                     guard let postSelection else { return currentStateJSON() }
                     intent = [
-                        "type": "setSelection",
+                        "type": Self.setSelectionIntentType,
                         "anchor": Int(postSelection.anchor),
                         "head": Int(postSelection.head)
                     ]
@@ -35,7 +35,8 @@ extension EditorV2Adapter {
             ) else {
                 return nil
             }
-            guard let postSelection else {
+            // UIKit measured this selection against the literal pre-conversion text.
+            guard let postSelection, !mutationOutcome.inputRuleApplied else {
                 return renderNativeIntentOutcome(mutationOutcome)?.updateJSON
             }
             guard let mutationRender = renderNativeIntentOutcome(
@@ -45,7 +46,7 @@ extension EditorV2Adapter {
                 return nil
             }
             let selectionIntent: [String: Any] = [
-                "type": "setSelection",
+                "type": Self.setSelectionIntentType,
                 "anchor": Int(postSelection.anchor),
                 "head": Int(postSelection.head)
             ]
@@ -164,7 +165,7 @@ extension EditorV2Adapter {
             guard from < to else {
                 return refreshUnchangedNativeOutcome(
                     performNativeIntent(
-                        nativeIntent("setSelection", anchor: from, head: from),
+                        nativeIntent(Self.setSelectionIntentType, anchor: from, head: from),
                         reportPositionEpochInvalid: true
                     )
                 )
@@ -193,7 +194,7 @@ extension EditorV2Adapter {
         guard !text.isEmpty else {
             return refreshUnchangedNativeOutcome(
                 performNativeIntent(
-                    nativeIntent("setSelection", anchor: scalarPos, head: scalarPos),
+                    nativeIntent(Self.setSelectionIntentType, anchor: scalarPos, head: scalarPos),
                     reportPositionEpochInvalid: true
                 )
             )

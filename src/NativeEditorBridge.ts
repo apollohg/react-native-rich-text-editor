@@ -27,6 +27,8 @@ export {
     type NativeEditorRoomSnapshot,
     type NativeEditorInitialization,
     type NativeEditorInitialSelection,
+    type InputRule,
+    type InputRules,
     type NativeEditorCreateConfig,
     type NativeEditorInputRequest,
     type NativeEditorCommandRequest,

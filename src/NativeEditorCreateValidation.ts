@@ -17,6 +17,7 @@ export const V2_CREATE_POLICY_KEYS = new Set([
     'maxLength',
     'readOnly',
     'inputFilter',
+    'inputRules',
     'allowBase64Images',
 ]);
 
@@ -143,11 +144,11 @@ export function isV2CreateRecord(value: unknown): value is Record<string, unknow
     return prototype === Object.prototype || prototype === null;
 }
 
-export function hasOwnV2CreateKey(value: Record<string, unknown>, key: string): boolean {
-    return Object.prototype.hasOwnProperty.call(value, key);
-}
-
-export function ownV2CreateValue(value: Record<string, unknown>, key: string): unknown {
+export function ownV2CreateValue(
+    value: Record<string, unknown>,
+    key: string,
+    label = key
+): unknown {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
 
     if (descriptor === undefined) {
@@ -156,7 +157,7 @@ export function ownV2CreateValue(value: Record<string, unknown>, key: string): u
 
     if (!('value' in descriptor)) {
         throw invalidV2CreateRequestError(
-            `NativeEditorBridge: accessor ${key} is not allowed for v2 create`
+            `NativeEditorBridge: accessor ${label} is not allowed for v2 create`
         );
     }
 
@@ -177,7 +178,7 @@ export function requireKnownV2CreateKeys(
 }
 
 export function normalizeV2CreateRecord(
-    value: Record<string, unknown>,
+    value: unknown,
     allowed: ReadonlySet<string>,
     label: string
 ): Record<string, unknown> {
@@ -185,14 +186,11 @@ export function normalizeV2CreateRecord(
     const normalized = emptyV2CreateRecord();
 
     for (const key of allowed) {
-        if (!hasOwnV2CreateKey(value, key)) {
-            continue;
-        }
-
-        const fieldValue = ownV2CreateValue(value, key);
+        const field = `${label}.${key}`;
+        const fieldValue = ownV2CreateValue(value, key, field);
 
         if (fieldValue === null) {
-            throw invalidV2CreateRequestError(`NativeEditorBridge: invalid ${label} for v2 create`);
+            throw invalidV2CreateRequestError(`NativeEditorBridge: invalid ${field} for v2 create`);
         }
 
         if (fieldValue !== undefined) {

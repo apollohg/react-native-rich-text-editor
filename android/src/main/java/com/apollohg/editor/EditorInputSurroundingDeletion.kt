@@ -86,6 +86,9 @@ internal fun EditorInputConnection.performPlainSurroundingDelete(
     afterLength: Int,
     deleteInCodePoints: Boolean
 ): Boolean {
+    if (editorView.undoInputRuleOnBackspace(beforeLength, afterLength, deleteInCodePoints)) {
+        return true
+    }
     val beforeText = editorView.text?.toString() ?: return true
     val mapper = currentMapper() ?: return true
     val rawSelectionStart = editorView.selectionStart

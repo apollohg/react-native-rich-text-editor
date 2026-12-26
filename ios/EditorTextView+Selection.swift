@@ -252,10 +252,18 @@ extension EditorTextView: UITextInteractionDelegate {
             logicalSelectionScalarRange = nil
             logicalSelectionUtf16Range = nil
         }
+        let movedAfterInputRule = selectedRange != lastAuthorizedSelectedUtf16Range
+            && EditorV2Registry.adapter(forLegacyId: editorId)?.hasPendingInputRule == true
+            && hasAuthorizedNativeInputOwner()
         recordAuthorizedSelectionIfPossible()
         refreshNativeSelectionChromeVisibility()
         onSelectionOrContentMayChange?()
-        scheduleSelectionSync()
+        if movedAfterInputRule {
+            // Coalescing a move away and back would keep the rule reversible.
+            syncSelectionImmediately()
+        } else {
+            scheduleSelectionSync()
+        }
     }
 
     func textView(

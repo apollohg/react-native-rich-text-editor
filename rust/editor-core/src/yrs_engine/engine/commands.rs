@@ -3,6 +3,7 @@ use super::history_state::{
     history_snapshot_template_from_identity,
 };
 use super::outbound::OutboundUpdateSink;
+use super::transactions::AnchoredCommand;
 use super::YrsDocumentEngine;
 use crate::model::Document;
 use crate::selection::Selection;
@@ -151,12 +152,19 @@ impl YrsDocumentEngine {
         outbox: Option<&mut crate::collaboration_runtime::CollaborationOutbox>,
     ) -> yrs_engine::OperationResult<Option<yrs_engine::TypedTransactionResult>> {
         let resolved = self.resolve_selection_input_for_planning(request_id, &selection)?;
+        let anchored = AnchoredCommand {
+            selection: &selection,
+            resolved: &resolved,
+            typing_marks_after: match &command {
+                yrs_engine::TypedCommand::InputRule(edit) => edit.stored_marks_after.as_deref(),
+                _ => None,
+            },
+        };
         let preparation = std::cell::RefCell::new(None);
         let mut outbound = OutboundUpdateSink::from_optional_outbox(outbox);
-        let structural_command = command.clone();
         let (_, result) = match self.plan_command_internal_at_selection(
             request_id,
-            command,
+            command.clone(),
             Some(&preparation),
             Some(&resolved),
             Some(&selection),
@@ -181,7 +189,7 @@ impl YrsDocumentEngine {
                 } else {
                     self.apply_typed_transaction_with_staged_context(
                         transaction,
-                        Some((&selection, &resolved)),
+                        Some(anchored),
                         true,
                         &mut outbound,
                     )
@@ -189,9 +197,9 @@ impl YrsDocumentEngine {
                 match applied {
                     Err(refusal) if refusal.lowering_refusal.is_some() => self
                         .apply_structural_command_representation(
-                            structural_command,
+                            command.clone(),
                             refusal,
-                            Some((&selection, &resolved)),
+                            Some(anchored),
                             origin,
                             &mut outbound,
                         )?,
@@ -206,6 +214,38 @@ impl YrsDocumentEngine {
                 "anchored command produced no result envelope",
             )
         })
+    }
+
+    pub(crate) fn plan_input_rule(
+        &self,
+        request_id: u64,
+        selection: &yrs_engine::SelectionInput,
+        rules: &crate::input_rules::InputRules,
+        text: &str,
+        collaborative: bool,
+    ) -> yrs_engine::OperationResult<Option<crate::input_rules::InputRuleMatch>> {
+        if !rules.might_match(text) {
+            return Ok(None);
+        }
+        let resolved = self.resolve_selection_input_for_planning(request_id, selection)?;
+        let state = self
+            .derived_state
+            .as_ref()
+            .ok_or_else(|| yrs_engine::OperationError::engine_not_ready(request_id))?;
+        let stored_marks = yrs_engine::derived_state::stored_marks_after_selection_change(
+            state.stored_marks.as_deref(),
+            &state.resolved_selection,
+            &resolved,
+            &state.document,
+            &self.schema,
+        );
+        Ok(rules.plan(
+            self,
+            &resolved,
+            stored_marks.as_deref(),
+            text,
+            collaborative || self.scope().is_some(),
+        ))
     }
 
     fn resolve_selection_input_for_planning(
@@ -390,7 +430,7 @@ impl YrsDocumentEngine {
         &mut self,
         command: yrs_engine::TypedCommand,
         refusal: yrs_engine::OperationError,
-        anchored: Option<(&yrs_engine::SelectionInput, &yrs_engine::ResolvedSelection)>,
+        anchored: Option<AnchoredCommand<'_>>,
         origin: yrs_engine::TransactionOrigin,
         outbound: &mut OutboundUpdateSink<'_>,
     ) -> yrs_engine::OperationResult<(
@@ -401,8 +441,8 @@ impl YrsDocumentEngine {
             refusal.request_id,
             command,
             None,
-            anchored.map(|(_, resolved)| resolved),
-            anchored.map(|(selection, _)| selection),
+            anchored.map(|anchor| anchor.resolved),
+            anchored.map(|anchor| anchor.selection),
             origin,
             false,
             true,

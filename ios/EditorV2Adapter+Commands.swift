@@ -215,7 +215,7 @@ extension EditorV2Adapter {
         defer { endRuntimeOperation() }
         return performMutation(
             postSelectionMirror: (0, 0), includeSelectionInUpdate: true,
-            onAcceptedMutation: { self.tableResetGeneration &+= 1 }, {
+            onAcceptedMutation: didResetDocument, {
             self.callWithEnvelope(["setHtml": html, "history": "resetAndClear"]) { requestJson in
                 editorV2ApplyLocalApi(editorId: self.editorId, requestJson: requestJson)
             }
@@ -233,7 +233,7 @@ extension EditorV2Adapter {
         }
         return performMutation(
             postSelectionMirror: (0, 0), includeSelectionInUpdate: true,
-            onAcceptedMutation: { self.tableResetGeneration &+= 1 }, {
+            onAcceptedMutation: didResetDocument, {
             self.callWithEnvelope(["setJson": document, "history": "resetAndClear"]) { requestJson in
                 editorV2ApplyLocalApi(editorId: self.editorId, requestJson: requestJson)
             }

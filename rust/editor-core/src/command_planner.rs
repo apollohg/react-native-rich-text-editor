@@ -25,11 +25,12 @@ pub(crate) use structure::{
     plan_update_inline_node, plan_update_node_attrs, plan_wrap_in_list_admitted,
     prove_structural_diff, resolve_block_insert_pos, simulate_plan, structural_diff_bounded,
     structural_diff_range, AdmittedSemanticCommandPlan, ResizeImageRequest, SimulatedCommandPlan,
-    StructuralDiff, UpdateInlineNodeRequest,
+    StructuralDiff, UpdateInlineNodeRequest, WRAPPING_LIST_AND_ITEM_OPENING_TOKENS,
 };
 pub(crate) use text::{
-    apply_operations, apply_operations_mapped, plan_delete_backward, plan_delete_scalar_range,
-    plan_insert_content, plan_insert_text, plan_replace_selection_text, plan_split,
+    apply_operations, apply_operations_mapped, insertion_marks, plan_delete_backward,
+    plan_delete_scalar_range, plan_insert_content, plan_insert_text, plan_replace_selection_text,
+    plan_split,
 };
 use text::{default_text_block, node_delete_start};
 

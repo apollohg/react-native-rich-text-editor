@@ -33,9 +33,10 @@ import {
     serializeV2CreateEnvelope,
 } from './NativeEditorCreateJson';
 import { type NativeEditorCreateConfig } from './NativeEditorTypes';
+import { normalizeInputRules } from './InputRuleNormalization';
 import { requireV2Bytes, invalidV2RequestError } from './NativeEditorResultNormalization';
 
-export function normalizeV2CreatePolicy(value: Record<string, unknown>): Record<string, unknown> {
+export function normalizeV2CreatePolicy(value: unknown): Record<string, unknown> {
     const policy = normalizeV2CreateRecord(value, V2_CREATE_POLICY_KEYS, 'policy');
     const maxLength = ownV2CreateValue(policy, 'maxLength');
 
@@ -63,12 +64,16 @@ export function normalizeV2CreatePolicy(value: Record<string, unknown>): Record<
         invalidV2JsonValue('policy.inputFilter');
     }
 
+    if (policy.inputRules !== undefined) {
+        policy.inputRules = normalizeInputRules(policy.inputRules);
+    }
+
     return policy;
 }
 
 export function normalizeV2SnapshotMetadata(value: unknown): Record<string, unknown> {
     const metadata = normalizeV2CreateRecord(
-        value as Record<string, unknown>,
+        value,
         V2_CREATE_SNAPSHOT_METADATA_KEYS,
         'snapshot metadata'
     );
@@ -157,10 +162,7 @@ export function buildV2CreateRequestUnchecked(config: NativeEditorCreateConfig):
 
     const policyValue = ownV2CreateValue(config, 'policy');
 
-    const policy =
-        policyValue === undefined
-            ? undefined
-            : normalizeV2CreatePolicy(policyValue as Record<string, unknown>);
+    const policy = policyValue === undefined ? undefined : normalizeV2CreatePolicy(policyValue);
 
     const limitsValue = ownV2CreateValue(config, 'limits');
     let limits: Record<string, unknown> | undefined;
@@ -177,11 +179,7 @@ export function buildV2CreateRequestUnchecked(config: NativeEditorCreateConfig):
             const overrides = ownV2CreateValue(limitsValue, group);
 
             if (overrides !== undefined) {
-                limits[group] = normalizeV2CreateRecord(
-                    overrides as Record<string, unknown>,
-                    keys,
-                    `${group} limits`
-                );
+                limits[group] = normalizeV2CreateRecord(overrides, keys, `${group} limits`);
             }
         }
     }

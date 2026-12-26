@@ -8,7 +8,7 @@ use crate::transform::Step;
 
 use super::{SemanticCommandHistory, SemanticCommandPlan, SemanticOperation};
 
-const WRAPPING_LIST_AND_ITEM_OPENING_TOKENS: u32 = 2;
+pub(crate) const WRAPPING_LIST_AND_ITEM_OPENING_TOKENS: u32 = 2;
 const WRAPPING_ITEM_BOUNDARY_TOKENS: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq)]

@@ -564,7 +564,7 @@ fn parent_accepts_range_replacement(
     )
 }
 
-fn parent_accepts_replacement(
+pub(crate) fn parent_accepts_replacement(
     document: &Document,
     schema: &Schema,
     parent_path: &[u32],

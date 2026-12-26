@@ -229,6 +229,7 @@ fn build_config(
         max_length,
         read_only,
         input_filter,
+        input_rules,
         allow_base64_images,
     } = policy
         .map(|policy| parse_create_json(policy.get()))
@@ -337,6 +338,7 @@ fn build_config(
             max_length,
             read_only: read_only.unwrap_or(false),
             input_filter,
+            input_rules,
             allow_base64_images: allow_base64_images.unwrap_or(false),
         },
         room_bound,

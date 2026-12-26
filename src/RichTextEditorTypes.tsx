@@ -133,8 +133,8 @@ export interface ImageRequestContext {
  *   belongs to the handle's creation config (`NativeEditorInitialization`:
  *   `localEmpty` / `localJson` / `localHtml` / `room`).
  * - `schema` and `fragmentName` belong to `NativeEditorCreateConfig`.
- * - `maxLength`, engine-enforced `allowBase64Images`, `readOnly`, and
- *   `inputFilter` belong to `NativeEditorCreateConfig.policy`.
+ * - `maxLength`, engine-enforced `allowBase64Images`, `readOnly`,
+ *   `inputFilter` and `inputRules` belong to `NativeEditorCreateConfig.policy`.
  * - `resourceLimits` belongs to `NativeEditorCreateConfig.limits.resource`.
  *   `editable` is only a per-view interaction gate; it never changes the
  *   handle's engine read-only policy.

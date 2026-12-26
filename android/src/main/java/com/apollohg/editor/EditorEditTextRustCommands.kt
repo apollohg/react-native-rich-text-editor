@@ -205,11 +205,7 @@ internal fun EditorEditText.insertPlainTextRangeInRust(
             }
             return
         }
-        applyRequestedScalarSelection(requestedScalarSelection)
-        return
-    }
-
-    if (scalarFrom != scalarTo) {
+    } else if (scalarFrom != scalarTo) {
         if (!replaceTextRangeInRust(scalarFrom, scalarTo, text)) {
             discardRejectedVisibleInput()
             return
@@ -217,7 +213,9 @@ internal fun EditorEditText.insertPlainTextRangeInRust(
     } else {
         insertTextInRust(text, scalarFrom)
     }
-    applyRequestedScalarSelection(requestedScalarSelection)
+    if (v2Driver?.pendingInputRuleCaret == null) {
+        applyRequestedScalarSelection(requestedScalarSelection)
+    }
 }
 
 private fun EditorEditText.discardRejectedVisibleInput() {

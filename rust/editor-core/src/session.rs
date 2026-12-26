@@ -62,6 +62,7 @@ include!("session/errors.rs");
 pub(crate) struct EditorSession {
     pub(crate) engine: YrsDocumentEngine,
     pub(crate) policy: SessionPolicy,
+    pub(crate) input_rule_undo: Option<crate::input_rules::InputRuleUndo>,
     pub(crate) native_bridge: NativeBridgeLifecycle,
     pub(crate) document_state: DocumentState,
     pub(crate) collaboration: CollaborationLifecycle,
@@ -92,6 +93,7 @@ pub(crate) struct NativeRenderCursor {
 pub(crate) struct SessionPolicy {
     read_only: bool,
     input_filter: Option<String>,
+    pub(crate) input_rules: crate::input_rules::InputRules,
     /// Cache invalid patterns too, so each request returns the same CONFIG_INVALID error.
     input_filter_regex: std::sync::OnceLock<Result<regex::Regex, String>>,
     allow_base64_images: bool,
@@ -149,6 +151,7 @@ impl SessionPolicy {
         Self {
             read_only: config.read_only,
             input_filter: config.input_filter.clone(),
+            input_rules: Default::default(),
             input_filter_regex: std::sync::OnceLock::new(),
             allow_base64_images: config.allow_base64_images,
         }

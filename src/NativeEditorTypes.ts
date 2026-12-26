@@ -1,5 +1,6 @@
 import type { TextAlign } from './TextAlignment';
 import type { SerializedEditorMentionTheme } from './EditorMentionThemeNormalization';
+import type { HEADING_LEVELS } from './schemaPresets';
 import { type SchemaDefinition } from './schemas';
 import {
     type EditorCollaborationLimits,
@@ -336,6 +337,46 @@ export type NativeEditorInitialization =
           snapshot?: NativeEditorRoomSnapshot;
       };
 
+/** A one-based group. Length counts Unicode scalars. Checkbox accepts a space, x or X. */
+type InputRuleCapture<Conversion extends string> = { capture: number; as: Conversion };
+
+type InputRuleListAction = { type: 'wrapInList'; listType: string } & (
+    | { start?: number | InputRuleCapture<'integer'>; checked?: never }
+    | { checked?: boolean | InputRuleCapture<'checkbox'>; start?: never }
+);
+
+/** A shortcut evaluated when the native editor commits text. */
+export type InputRule =
+    | {
+          kind: 'block';
+          /** Rust regex matching the entire paragraph prefix up to the caret. Maximum 1,024 UTF-8 bytes. */
+          match: string;
+          action:
+              | {
+                    type: 'setHeading';
+                    level: (typeof HEADING_LEVELS)[number] | InputRuleCapture<'length' | 'integer'>;
+                }
+              | InputRuleListAction;
+      }
+    | {
+          kind: 'inline';
+          /** Literal opening delimiter, up to 64 UTF-8 bytes. */
+          open: string;
+          /** Literal closing delimiter, up to 64 UTF-8 bytes. */
+          close: string;
+          action: { type: 'setMark'; markType: string };
+      };
+
+/**
+ * Up to 32 custom rules run in declaration order before the preset. The first eligible match wins.
+ * Matching examines up to 512 Unicode scalars including the committed text.
+ * The Markdown preset supports headings, bullet and ordered lists, task lists and bold
+ * where the schema allows them. Immediate Backspace restores the literal syntax.
+ */
+export type InputRules =
+    | { preset: 'markdown'; rules?: readonly InputRule[] }
+    | { preset?: never; rules: readonly InputRule[] };
+
 /**
  * Everything fixed for the lifetime of a document handle. Initialization,
  * schema, editing policy, and limits all live here rather than on the view,
@@ -355,6 +396,8 @@ export interface NativeEditorCreateConfig {
         readOnly?: boolean;
         /** Regular expression applied per character to typed input; characters that do not match are dropped. */
         inputFilter?: string;
+        /** Local typing shortcuts applied after input filtering. Omit to disable them. */
+        inputRules?: InputRules;
         /** Whether `data:` image sources are admitted. Defaults to false. */
         allowBase64Images?: boolean;
     };

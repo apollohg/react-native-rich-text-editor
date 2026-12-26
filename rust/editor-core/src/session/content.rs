@@ -55,9 +55,11 @@ impl EditorSession {
     ) -> Result<crate::yrs_engine::TransactionCommit, SessionError> {
         self.admit_whole_document_replacement(request_id)?;
         let (engine, outbox) = split_engine_and_outbox(&mut self.engine, &mut self.collaboration);
-        engine
+        let commit = engine
             .prepare_root_replacement_json_with_outbox(request_id, json, history, outbox)
-            .map_err(|error| replacement_session_error(error, request_id))
+            .map_err(|error| replacement_session_error(error, request_id))?;
+        self.input_rule_undo = None;
+        Ok(commit)
     }
 
     pub(crate) fn replace_document_html(
@@ -72,9 +74,11 @@ impl EditorSession {
             allow_base64_images: self.policy.allow_base64_images,
         };
         let (engine, outbox) = split_engine_and_outbox(&mut self.engine, &mut self.collaboration);
-        engine
+        let commit = engine
             .prepare_root_replacement_html_with_outbox(request_id, html, &options, history, outbox)
-            .map_err(|error| replacement_session_error(error, request_id))
+            .map_err(|error| replacement_session_error(error, request_id))?;
+        self.input_rule_undo = None;
+        Ok(commit)
     }
 
     /// Export remains available while connected.
@@ -98,6 +102,7 @@ impl EditorSession {
             .engine
             .restore_snapshot(snapshot)
             .map_err(|error| snapshot_session_error(error, request_id))?;
+        self.input_rule_undo = None;
         self.position_epochs.clear();
         self.latest_epoch_snapshot = None;
         self.native_request_ledgers.clear();

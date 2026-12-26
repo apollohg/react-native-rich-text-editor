@@ -61,6 +61,11 @@ const removedComponentProps: readonly NativeRichTextEditorProps[] = [
     },
     {
         documentHandle,
+        // @ts-expect-error typing shortcuts belong to handle creation
+        inputRules: { preset: 'markdown' },
+    },
+    {
+        documentHandle,
         // @ts-expect-error fragment selection belongs to handle creation
         fragmentName: 'prosemirror',
     },

@@ -9,7 +9,7 @@ use super::{SemanticCommandHistory, SemanticCommandPlan, SemanticOperation};
 
 const NODE_BOUNDARY_TOKEN: u32 = 1;
 
-fn insertion_marks(
+pub(crate) fn insertion_marks(
     document: &Document,
     schema: &Schema,
     position: u32,

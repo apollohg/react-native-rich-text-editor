@@ -2,6 +2,200 @@ import ExpoModulesCore
 import XCTest
 
 extension EditorV2StagingViewTests {
+    private static let markdownConfig =
+        #"{"initialization":{"type":"localEmpty"},"policy":{"inputRules":{"preset":"markdown"}}}"#
+
+    func testInputRuleNativeCorrectionUsesHeadingCaretAndBackspaceRestoresTrigger() {
+        let prefix = "##"
+        let suffix = "remaining text"
+        let bound = makeBoundView(configJson: Self.markdownConfig, html: "<p>\(prefix)\(suffix)</p>")
+        defer { bound.view.removeFromSuperview(); bound.window.isHidden = true }
+        let textView = bound.view.textView
+        let adapter = bound.adapter
+        setCollapsedCaret(in: textView, utf16Offset: prefix.utf16.count)
+        flushMain()
+        XCTAssertTrue(textView.becomeFirstResponder())
+
+        let calls = adapter.backendEnvelopeCallCountForTesting
+        let revision = adapter.baseDocumentRevision
+        textView.textStorage.replaceCharacters(in: textView.selectedRange, with: " ")
+        setCollapsedCaret(in: textView, utf16Offset: prefix.utf16.count + 1)
+        XCTAssertTrue(textView.flushPendingNativeTextMutationCommitIfNeeded())
+
+        XCTAssertEqual(adapter.backendEnvelopeCallCountForTesting, calls + 1, "No second selection against literal syntax")
+        XCTAssertEqual(adapter.baseDocumentRevision, revision + 1)
+        XCTAssertEqual(adapter.documentHtml(), "<h2>\(suffix)</h2>")
+        XCTAssertEqual(textView.textStorage.string, suffix)
+        XCTAssertEqual(textView.selectedRange, NSRange(location: 0, length: 0))
+        XCTAssertEqual(adapter.cachedAuthoritativeScalarSelection?.head, 0)
+
+        flushMain()
+        textView.deleteBackward()
+
+        XCTAssertEqual(adapter.baseDocumentRevision, revision + 2)
+        XCTAssertEqual(adapter.documentHtml(), "<p>\(prefix) \(suffix)</p>")
+        XCTAssertEqual(textView.textStorage.string, "\(prefix) \(suffix)")
+        XCTAssertEqual(textView.selectedRange, NSRange(location: prefix.utf16.count + 1, length: 0))
+    }
+
+    func testInputRuleMarkedReplacementRestoresLiteralBeforeGraphemeDeletion() {
+        let prefix = "Hi "
+        let word = "old"
+        let suffix = " later"
+        let emoji = "👩‍💻"
+        let syntax = "**\(emoji)**"
+        let initial = "\(prefix)\(word)\(suffix)"
+        let bound = makeBoundView(configJson: Self.markdownConfig, html: "<p>\(initial)</p>")
+        defer { bound.view.removeFromSuperview(); bound.window.isHidden = true }
+        let textView = bound.view.textView
+        let adapter = bound.adapter
+        XCTAssertTrue(textView.becomeFirstResponder())
+        textView.selectedRange = (initial as NSString).range(of: word)
+        flushMain()
+
+        let revision = adapter.baseDocumentRevision
+        textView.setMarkedText(syntax, selectedRange: NSRange(location: syntax.utf16.count, length: 0))
+        XCTAssertEqual(adapter.baseDocumentRevision, revision)
+        XCTAssertEqual(v2DocumentText(adapter), initial)
+
+        textView.unmarkText()
+        flushMain()
+        let renderedPrefix = prefix + emoji
+        XCTAssertEqual(adapter.documentHtml(), "<p>\(prefix)<strong>\(emoji)</strong>\(suffix)</p>")
+        XCTAssertEqual(adapter.baseDocumentRevision, revision + 1)
+        XCTAssertEqual(textView.textStorage.string, renderedPrefix + suffix)
+        XCTAssertEqual(textView.selectedRange, NSRange(location: renderedPrefix.utf16.count, length: 0))
+        XCTAssertEqual(textView.currentLogicalScalarSelection()?.head, UInt32(renderedPrefix.unicodeScalars.count))
+
+        textView.syncSelectionImmediately()
+        let calls = adapter.backendEnvelopeCallCountForTesting
+        textView.deleteBackward()
+        XCTAssertEqual(adapter.backendEnvelopeCallCountForTesting, calls + 1)
+        XCTAssertEqual(adapter.documentHtml(), "<p>\(prefix)\(syntax)\(suffix)</p>")
+        XCTAssertEqual(textView.textStorage.string, prefix + syntax + suffix)
+        XCTAssertEqual(textView.selectedRange, NSRange(location: (prefix + syntax).utf16.count, length: 0))
+
+        textView.deleteBackward()
+        XCTAssertEqual(adapter.backendEnvelopeCallCountForTesting, calls + 2, "The inverse is consumed once")
+        XCTAssertEqual(v2DocumentText(adapter), prefix + syntax.dropLast() + suffix)
+        XCTAssertEqual(textView.reconciliationCount, 0)
+    }
+
+    func testInputRuleExternalCompositionConvertsOnlyTheFinalTextAndEndsBoldTyping() {
+        let bound = makeBoundView(configJson: Self.markdownConfig, html: "<p>rest</p>")
+        defer { bound.view.removeFromSuperview(); bound.window.isHidden = true }
+        let textView = bound.view.textView
+        let adapter = bound.adapter
+        let session = "markdown-dictation"
+        XCTAssertTrue(textView.becomeFirstResponder())
+        setCollapsedCaret(in: textView, utf16Offset: 0)
+        flushMain()
+        let revision = adapter.baseDocumentRevision
+
+        _ = textView.beginExternalTextComposition(sessionId: session)
+        _ = textView.updateExternalTextComposition(sessionId: session, text: "**draft**")
+        XCTAssertEqual(textView.textStorage.string, "**draft**rest")
+        XCTAssertEqual(v2DocumentText(adapter), "rest")
+        XCTAssertEqual(adapter.baseDocumentRevision, revision)
+
+        _ = textView.commitExternalTextComposition(sessionId: session, finalText: "**final**")
+        XCTAssertEqual(adapter.baseDocumentRevision, revision + 1)
+        XCTAssertEqual(textView.textStorage.string, "finalrest")
+        XCTAssertEqual(textView.selectedRange, NSRange(location: "final".utf16.count, length: 0))
+        textView.insertText("!")
+        XCTAssertEqual(adapter.documentHtml(), "<p><strong>final</strong>!rest</p>")
+        let calls = adapter.backendEnvelopeCallCountForTesting
+        textView.deleteBackward()
+        XCTAssertEqual(adapter.backendEnvelopeCallCountForTesting, calls + 1)
+        XCTAssertEqual(adapter.documentHtml(), "<p><strong>final</strong>rest</p>")
+    }
+
+    func testInputRuleMovingCaretAwayAndBackKeepsOrdinaryBackspaceToOneCommand() {
+        let bound = makeBoundView(configJson: Self.markdownConfig, html: "<p></p>")
+        defer { bound.view.removeFromSuperview(); bound.window.isHidden = true }
+        let textView = bound.view.textView
+        let adapter = bound.adapter
+        XCTAssertTrue(textView.becomeFirstResponder())
+        let syntax = "**bold**"
+        let calls = adapter.backendEnvelopeCallCountForTesting
+        for character in syntax {
+            textView.insertText(String(character))
+        }
+        XCTAssertEqual(adapter.backendEnvelopeCallCountForTesting, calls + syntax.count)
+        XCTAssertEqual(adapter.documentHtml(), "<p><strong>bold</strong></p>")
+
+        for offset in [0, textView.textStorage.length] {
+            setCollapsedCaret(in: textView, utf16Offset: offset)
+            textView.textViewDidChangeSelection(textView)
+        }
+        flushMain()
+        let callsBeforeDelete = adapter.backendEnvelopeCallCountForTesting
+        textView.deleteBackward()
+
+        XCTAssertEqual(adapter.backendEnvelopeCallCountForTesting, callsBeforeDelete + 1)
+        XCTAssertEqual(adapter.documentHtml(), "<p><strong>bol</strong></p>")
+        XCTAssertEqual(textView.textStorage.string, "bol")
+    }
+
+    func testInputRuleUnavailableAfterExternalSelectionFallsThroughToGraphemeDeletion() {
+        let bound = makeBoundView(configJson: Self.markdownConfig, html: "<p></p>")
+        defer { bound.view.removeFromSuperview(); bound.window.isHidden = true }
+        let textView = bound.view.textView
+        let adapter = bound.adapter
+        textView.insertText("**a👩‍💻**")
+        XCTAssertEqual(textView.textStorage.string, "a👩‍💻")
+
+        // Change Rust's selection before the view has adopted the new state.
+        let result = adapter.callWithEnvelope(adapter.selectionEnvelope(anchor: 0, head: 0, affinity: "after")) {
+            editorV2SetSelection(editorId: adapter.editorId, requestJson: $0)
+        }
+        XCTAssertNil(result.error)
+        let calls = adapter.backendEnvelopeCallCountForTesting
+        textView.deleteBackward()
+
+        XCTAssertEqual(adapter.backendEnvelopeCallCountForTesting, calls + 2, "A stale rule permits the normal range delete")
+        XCTAssertEqual(adapter.documentHtml(), "<p><strong>a</strong></p>")
+        XCTAssertEqual(textView.textStorage.string, "a")
+    }
+
+    func testInputRuleLengthLimitRejectsRestorationOnceAndAllowsTheNextDeletion() {
+        let config = #"{"initialization":{"type":"localEmpty"},"policy":{"maxLength":2,"inputRules":{"preset":"markdown"}}}"#
+        let bound = makeBoundView(configJson: config, html: "<p></p>")
+        defer { bound.view.removeFromSuperview(); bound.window.isHidden = true }
+        var errors: [FfiError] = []
+        bound.adapter.onAutonomousError = { errors.append($0) }
+        let textView = bound.view.textView
+        textView.insertText("**hi**")
+        XCTAssertEqual(textView.textStorage.string, "hi")
+
+        textView.deleteBackward()
+        XCTAssertEqual(errors.map(\.code), ["DOCUMENT_LIMIT_EXCEEDED"])
+        XCTAssertEqual(textView.textStorage.string, "hi")
+        textView.deleteBackward()
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(bound.adapter.documentHtml(), "<p><strong>h</strong></p>")
+    }
+
+    func testInputRuleBackspaceReportsExpiredEpochWithoutDeletingText() {
+        let bound = makeBoundView(configJson: Self.markdownConfig, html: "<p></p>")
+        defer { bound.view.removeFromSuperview(); bound.window.isHidden = true }
+        let textView = bound.view.textView
+        let adapter = bound.adapter
+        var errors: [FfiError] = []
+        adapter.onAutonomousError = { errors.append($0) }
+        textView.insertText("**keep**")
+        XCTAssertEqual(textView.textStorage.string, "keep")
+        XCTAssertTrue(adapter.releaseCurrentNativeOwnerInRustForTesting())
+        let calls = adapter.backendEnvelopeCallCountForTesting
+
+        textView.deleteBackward()
+
+        XCTAssertEqual(adapter.backendEnvelopeCallCountForTesting, calls + 1)
+        XCTAssertEqual(errors.map(\.code), ["POSITION_EPOCH_INVALID"])
+        XCTAssertEqual(adapter.documentHtml(), "<p><strong>keep</strong></p>")
+        XCTAssertEqual(textView.textStorage.string, "keep")
+    }
+
     func testStagingMarkedTextTransientNeverReachesRustAndCommitsOnce() {
         let bound = makeBoundView(html: "<p>ab</p>")
         let view = bound.view

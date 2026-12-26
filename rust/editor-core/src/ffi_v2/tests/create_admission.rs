@@ -960,3 +960,58 @@ fn public_html_paths_import_validate_typed_attributes() {
         }
     }
 }
+
+#[test]
+fn input_rules_are_validated_and_schema_bound_at_creation() {
+    let config = |rules: serde_json::Value| {
+        json!({
+            "initialization": {"type":"localEmpty"},
+            "policy": {"inputRules": rules}
+        })
+    };
+    let heading = |pattern: &str, level: serde_json::Value| {
+        json!({
+            "kind":"block","match":pattern,"action":{"type":"setHeading","level":level}
+        })
+    };
+    let inline = |delimiter: &str, mark: &str| {
+        json!({
+            "kind":"inline","open":delimiter,"close":delimiter,"action":{"type":"setMark","markType":mark}
+        })
+    };
+    let rules = json!({"preset":"markdown","rules":[
+        heading(r"^(#{1,3}) ",json!({"capture":1,"as":"length"})),
+        inline("++","underline")
+    ]});
+    let id = create_editor(config(rules));
+    assert!(super::editor::editor_v2_destroy(id).error.is_none());
+
+    for invalid in [
+        json!(null),
+        json!({}),
+        json!({"rules":[]}),
+        json!({"preset":"undefined"}),
+        json!({"rules":vec![inline("++","bold");33]}),
+        json!({"rules":[inline("","bold")]}),
+        json!({"rules":[inline(&"😀".repeat(17),"bold")]}),
+        json!({"rules":[inline("++","missing")]}),
+        json!({"rules":[inline("++","link")]}),
+        json!({"rules":[heading(&"#".repeat(1025),json!(2))]}),
+        json!({"rules":[heading("a)|b(?:", json!(1))]}),
+        json!({"rules":[heading("(?=x)",json!(2))]}),
+        json!({"rules":[heading("a*",json!(2))]}),
+        json!({"rules":[heading("a{1000000}",json!(2))]}),
+        json!({"rules":[heading("# ",json!(7))]}),
+        json!({"rules":[heading("# ",json!({"capture":1,"as":"length"}))]}),
+        json!({"rules":[heading("(#) ",json!({"capture":1,"as":"checkbox"}))]}),
+        json!({"rules":[{"kind":"block","match":"- ","action":{"type":"wrapInList","listType":"bullet_list","start":1}}]}),
+        json!({"rules":[{"kind":"block","match":"- ","action":{"type":"wrapInList","listType":"taskList","checked":true}}]}),
+        json!({"rules":[{"kind":"block","match":"- ","action":{"type":"wrapInList","listType":"ordered_list","checked":null}}]}),
+    ] {
+        let error = create_error_from_json(config(invalid.clone()).to_string());
+        assert_eq!(
+            error.code, "CONFIG_INVALID",
+            "refusing {invalid}: {error:?}"
+        );
+    }
+}

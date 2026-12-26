@@ -30,6 +30,11 @@ internal fun EditorEditText.applyRustUpdateJSON(
     updateJSON: String,
     lineBoundaryRefreshSource: String? = null
 ) {
+    val inputRuleApplied = v2Driver?.pendingInputRuleCaret != null
+    if (inputRuleApplied) {
+        pendingOptimisticRenderText = null
+        logicalSelectionSnapshot = null
+    }
     if (isTableCellInput) {
         if (externalUpdatePreparationCaptureDepth >
             0
@@ -49,8 +54,8 @@ internal fun EditorEditText.applyRustUpdateJSON(
         }
         return
     }
-    // Root table coordinates must track the accepted document revision.
-    if (deferredRustUpdateApplicationDepth > 0 &&
+    // A shortcut changes the visible input and caret before the next IME operation.
+    if (!inputRuleApplied && deferredRustUpdateApplicationDepth > 0 &&
         rootTablePositionMap == null && !rootTableRenderNeedsRefresh
     ) {
         if (deferredRustUpdateJSON != null && deferredRustUpdateJSON != updateJSON) {

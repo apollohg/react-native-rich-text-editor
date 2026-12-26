@@ -778,27 +778,4 @@ extension EditorTextView {
         return true
     }
 
-    /// Paste plain text through Rust.
-    func pastePlainText(_ text: String) {
-        if let selectedRange = selectedTextRange, !selectedRange.isEmpty {
-            guard let range = currentLogicalScalarSelection() else { return }
-            Self.inputLog.debug(
-                "[rust.pastePlainText.replace] text=\(self.preview(text), privacy: .public) scalar=\(range.anchor)-\(range.head) selection=\(self.selectionSummary(), privacy: .public)"
-            )
-            let updateJSON = EditorV2Shadow.replaceTextScalar(
-                id: editorId,
-                scalarFrom: range.anchor,
-                scalarTo: range.head,
-                text: text
-            )
-            applyUpdateJSON(updateJSON)
-        } else {
-            Self.inputLog.debug(
-                "[rust.pastePlainText.insert] text=\(self.preview(text), privacy: .public) selection=\(self.selectionSummary(), privacy: .public)"
-            )
-            guard let scalarPos = currentLogicalScalarSelection()?.head else { return }
-            insertTextInRust(text, at: scalarPos)
-        }
-    }
-
 }

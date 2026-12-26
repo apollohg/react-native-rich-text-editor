@@ -22,6 +22,7 @@ pub(crate) mod command_planner;
 pub(crate) mod document_api;
 pub(crate) mod editor_state;
 pub mod ffi_v2;
+mod input_rules;
 pub(crate) mod model;
 pub(crate) mod native_transaction_bridge;
 pub(crate) mod position;

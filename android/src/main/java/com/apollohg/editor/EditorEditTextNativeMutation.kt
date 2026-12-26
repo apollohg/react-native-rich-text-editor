@@ -218,7 +218,9 @@ internal fun EditorEditText.commitNativeTextMutation(
             mutation.replacementText
         )
     }
-    restoreSelectionAfterNativeTextMutation(mutation)
+    if (v2Driver?.pendingInputRuleCaret == null) {
+        restoreSelectionAfterNativeTextMutation(mutation)
+    }
     if (shouldRestartInput) {
         restartInputForEditor(
             if (preserveInputConnectionForExternalUpdate) "externalUpdatePreflight" else "explicit"

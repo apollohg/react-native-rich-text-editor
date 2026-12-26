@@ -64,6 +64,7 @@ final class EditorV2Adapter {
     var nativeOwnerId: UInt64?
     var nativeOwnerToken: UUID?
     var positionEpoch: UInt64?
+    var pendingInputRule: (revision: UInt64, caret: UInt32)?
     var lastRequestIdForTesting: UInt64?
     var backendEnvelopeCallCountForTesting = 0
     var renderUpdateCallCountForTesting = 0

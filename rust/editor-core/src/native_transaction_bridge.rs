@@ -113,7 +113,30 @@ impl<'session> NativeTransactionBridge<'session> {
             }
         }
         let document_revision_before = self.session.engine.revision();
+        let current_undo = self.session.input_rule_undo.as_ref().filter(|undo| {
+            !resolved.fallback
+                && undo.applies(
+                    envelope.owner_id,
+                    &self.session.engine,
+                    resolved.anchor,
+                    resolved.head,
+                )
+        });
+        let reversal = current_undo
+            .filter(|_| {
+                matches!(
+                    envelope.intent,
+                    NativeIntentEnvelope::UndoInputRule { .. }
+                        | NativeIntentEnvelope::DeleteBackward { .. }
+                )
+            })
+            .map(|undo| undo.inverse.clone());
+        let selection_echo = selection_only && current_undo.is_some();
+        let mut inverse = None;
         let outcome = match envelope.intent {
+            NativeIntentEnvelope::UndoInputRule { .. } if reversal.is_none() => {
+                NativeBridgeOutcome::NotApplicable
+            }
             NativeIntentEnvelope::SetSelection { .. } => {
                 let (engine, outbox) = self.session.engine_and_outbox();
                 let mut outbox = outbox;
@@ -229,13 +252,43 @@ impl<'session> NativeTransactionBridge<'session> {
                             }
                             at.offset = target.anchor;
                         }
-                        let mut command = lower_native_intent(
-                            intent,
-                            resolved.anchor,
-                            resolved.head,
-                            request_id,
-                            &self.session.engine,
-                        )?;
+                        let committed = match &intent {
+                            NativeIntentEnvelope::InsertText { text, .. }
+                                if resolved.anchor == resolved.head =>
+                            {
+                                Some(text)
+                            }
+                            NativeIntentEnvelope::ReplaceSelectionText { text, .. } => Some(text),
+                            _ => None,
+                        };
+                        let matched = if let Some(text) = committed.filter(|_| !resolved.fallback) {
+                            self.session
+                                .engine
+                                .plan_input_rule(
+                                    request_id,
+                                    &selection,
+                                    &self.session.policy.input_rules,
+                                    text,
+                                    self.session.collaboration_outbox().is_some(),
+                                )
+                                .map_err(operation_error)?
+                        } else {
+                            None
+                        };
+                        let mut command = if let Some(matched) = matched {
+                            inverse = Some(matched.inverse);
+                            TypedCommand::InputRule(matched.edit)
+                        } else if let Some(reversal) = reversal {
+                            TypedCommand::InputRule(reversal)
+                        } else {
+                            lower_native_intent(
+                                intent,
+                                resolved.anchor,
+                                resolved.head,
+                                request_id,
+                                &self.session.engine,
+                            )?
+                        };
                         if let TypedCommand::Paste {
                             allow_base64_images,
                             input_filter,
@@ -295,8 +348,27 @@ impl<'session> NativeTransactionBridge<'session> {
         if document_changed {
             self.session.engine.mark_document_origin_native_view();
         }
-        let serialized =
-            serialize_native_outcome(&outcome, resolved.fallback, document_changed, None);
+        let input_rule_applied = document_changed && inverse.is_some();
+        if selection_echo {
+            if let Some(undo) = &mut self.session.input_rule_undo {
+                undo.retain_after_selection_echo(&self.session.engine);
+            }
+        } else if document_changed || selection_only || resolved.fallback {
+            self.session.input_rule_undo = inverse.and_then(|inverse| {
+                crate::input_rules::InputRuleUndo::new(
+                    envelope.owner_id,
+                    &self.session.engine,
+                    inverse,
+                )
+            });
+        }
+        let serialized = serialize_native_outcome(
+            &outcome,
+            resolved.fallback,
+            document_changed,
+            input_rule_applied,
+            None,
+        );
         self.session.retain_native_request_outcome(
             envelope.owner_id,
             request_id,
@@ -314,6 +386,7 @@ impl<'session> NativeTransactionBridge<'session> {
             &outcome,
             resolved.fallback,
             document_changed,
+            false,
             Some(selection_state),
         ))
     }
@@ -557,6 +630,7 @@ impl NativeIntentEnvelope {
             Self::SetSelection { anchor, head }
             | Self::InsertText { anchor, head, .. }
             | Self::ReplaceSelectionText { anchor, head, .. }
+            | Self::UndoInputRule { anchor, head }
             | Self::DeleteBackward { anchor, head }
             | Self::DeleteForward { anchor, head }
             | Self::DeleteSurroundingText { anchor, head, .. }
@@ -655,7 +729,7 @@ fn lower_native_intent(
     engine: &YrsDocumentEngine,
 ) -> Result<TypedCommand, SessionError> {
     let command = match intent {
-        NativeIntentEnvelope::SetSelection { .. } => {
+        NativeIntentEnvelope::SetSelection { .. } | NativeIntentEnvelope::UndoInputRule { .. } => {
             return Err(SessionError::new(
                 ErrorDomain::Operation,
                 "ENGINE_INVARIANT_FAILED",
@@ -718,6 +792,7 @@ pub(crate) fn serialize_native_outcome(
     outcome: &NativeBridgeOutcome,
     position_fallback: bool,
     document_changed: bool,
+    input_rule_applied: bool,
     selection_state: Option<serde_json::Value>,
 ) -> String {
     let mut serialized = match outcome {
@@ -743,6 +818,9 @@ pub(crate) fn serialize_native_outcome(
             "positionFallback": position_fallback,
         }),
     };
+    if input_rule_applied {
+        serialized["inputRuleApplied"] = true.into();
+    }
     if let Some(selection_state) = selection_state {
         serialized["selectionState"] = selection_state;
     }

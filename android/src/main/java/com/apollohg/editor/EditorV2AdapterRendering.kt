@@ -24,6 +24,14 @@ private fun EditorV2Adapter.adoptRenderState(
     atomicRenderJson: String,
     engineOwnedSelection: Boolean
 ) {
+    pendingInputRuleCaret?.let { caret ->
+        if (baseDocumentRevision != snapshot.documentRevision ||
+            snapshot.scalarSelection?.get(0) != caret || snapshot.scalarSelection[1] != caret
+        ) {
+            pendingInputRuleCaret = null
+        }
+    }
+    baseDocumentRevision = snapshot.documentRevision
     stateRevision = snapshot.stateRevision
     cachedScalarLength = snapshot.scalarLength
     cachedAuthoritativeScalarSelection = snapshot.scalarSelection?.copyOf()
@@ -157,7 +165,6 @@ private fun EditorV2Adapter.adopt(
         } else {
             deltaFrameAdoptionCountForTesting++
         }
-        baseDocumentRevision = snapshot.documentRevision
         adoptRenderState(
             snapshot,
             updateObject,
@@ -227,7 +234,7 @@ internal fun EditorV2Adapter.refreshInternal(
     val frame = fetch() ?: return null
     install(frame)?.let { return it }
     if (frame.tables.kind == FfiTableFrameKind.DELTA) {
-        nativeOwnerId?.let { backend.releaseNativeBinding(editorId, it) }
+        nativeOwnerId?.let(::releaseNativeBinding)
         val full = fetch() ?: return null
         if (full.tables.kind == FfiTableFrameKind.FULL) install(full)?.let { return it }
     }

@@ -299,6 +299,8 @@ export {
     type NativeCollaborationTransportEvent,
     type NativeEditorLocalAwarenessIntent,
     type NativeEditorLocalAwarenessSelection,
+    type InputRule,
+    type InputRules,
     type NativeEditorCreateConfig,
     type NativeEditorState,
     type NativeEditorInitialization,

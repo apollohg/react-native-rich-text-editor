@@ -6,6 +6,46 @@ import com.apollohg.editor.EditorEditText.Companion.EMPTY_BLOCK_PLACEHOLDER
 
 private const val SINGLE_SCALAR_GRAPHEME_LENGTH = 1
 
+internal fun EditorEditText.undoInputRuleOnBackspace(
+    beforeLength: Int = SINGLE_SCALAR_GRAPHEME_LENGTH,
+    afterLength: Int = 0,
+    inCodePoints: Boolean = false
+): Boolean {
+    val driver = v2Driver ?: return false
+    val caret = driver.pendingInputRuleCaret ?: return false
+    if (beforeLength <= 0 || afterLength != 0 || selectionStart != selectionEnd ||
+        !hasLiveEditor() || !canDispatchTableCellMutation()
+    ) {
+        return false
+    }
+    if (beforeLength > SINGLE_SCALAR_GRAPHEME_LENGTH) {
+        val currentText = text?.toString() ?: return false
+        val cursor = selectionStart
+        if (cursor !in 1..currentText.length) return false
+        val previous = PositionBridge.graphemeBoundaryBefore(cursor, currentText)
+        val length = if (inCodePoints) {
+            currentText.codePointCount(previous, cursor)
+        } else {
+            cursor - previous
+        }
+        if (beforeLength != length) return false
+    }
+    val (anchor, head) = currentScalarSelection() ?: return false
+    if (anchor != head || inputScalar(anchor) != caret) return false
+    when (val result = driver.undoInputRule(caret)) {
+        is EditorV2NativeIntentResult.Applied -> {
+            if (result.render.notApplicable) return false
+            applyRustUpdateJSON(result.render.updateJson)
+        }
+
+        is EditorV2NativeIntentResult.Recovered ->
+            applyUpdateJSON(result.updateJson, notifyListener = false)
+
+        EditorV2NativeIntentResult.Rejected -> Unit
+    }
+    return true
+}
+
 /**
  * Handle surrounding text deletion from the IME.
  *
@@ -40,6 +80,7 @@ internal fun EditorEditText.handleDeleteImpl(beforeLength: Int, afterLength: Int
         return
     }
     if (discardTransientInputForDestroyedEditorIfNeeded()) return
+    if (undoInputRuleOnBackspace(beforeLength, afterLength)) return
 
     val currentText = text?.toString() ?: ""
     val (selectionStart, selectionEnd) = selectionRange ?: return
@@ -102,6 +143,7 @@ internal fun EditorEditText.handleBackspaceImpl() {
         return
     }
     if (discardTransientInputForDestroyedEditorIfNeeded()) return
+    if (undoInputRuleOnBackspace()) return
 
     val currentText = text?.toString() ?: ""
     val (start, end) = selectionRange

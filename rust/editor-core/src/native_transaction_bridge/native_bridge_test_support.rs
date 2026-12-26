@@ -71,6 +71,7 @@ pub fn create_session(options: SessionOptions) -> Result<u64, TestError> {
         max_length: None,
         read_only: options.read_only,
         input_filter: options.input_filter,
+        input_rules: Default::default(),
         allow_base64_images: false,
     };
     let id = crate::document_api::DocumentApiFacade::create(config).map_err(TestError::from)?;

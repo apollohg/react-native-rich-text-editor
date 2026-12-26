@@ -32,6 +32,8 @@ internal class EditorV2Adapter private constructor(
     var stateRevision: ULong = 0uL
         internal set
     private var nextRequestId: ULong = 0uL
+    override var pendingInputRuleCaret: Int? = null
+        internal set
     internal var nativeOwnerId: String? = null
     private var nativeOwnerToken: Long? = null
     internal val currentNativeOwnerToken: Long? get() = nativeOwnerToken
@@ -116,7 +118,7 @@ internal class EditorV2Adapter private constructor(
 
     fun destroy(): EditorV2Error? {
         if (destroyed) return null
-        nativeOwnerId?.let { backend.releaseNativeBinding(editorId, it) }
+        nativeOwnerId?.let(::releaseNativeBinding)
         nativeOwnerId = null
         nativeOwnerToken = null
         positionEpoch = null
@@ -244,7 +246,7 @@ internal class EditorV2Adapter private constructor(
                 positionEpoch = null
             }
         }
-        releasedOwner?.let { backend.releaseNativeBinding(editorId, it) }
+        releasedOwner?.let(::releaseNativeBinding)
         val revision = installedFrameRevision ?: return
         if (!destroyed && revision == baseDocumentRevision) {
             val error = backend.seedNativeRenderCursor(
@@ -267,7 +269,12 @@ internal class EditorV2Adapter private constructor(
             positionEpoch = null
             nativeOwnerId.also { nativeOwnerId = null }
         }
-        releasedOwner?.let { backend.releaseNativeBinding(editorId, it) }
+        releasedOwner?.let(::releaseNativeBinding)
+    }
+
+    internal fun releaseNativeBinding(ownerId: String) {
+        pendingInputRuleCaret = null
+        backend.releaseNativeBinding(editorId, ownerId)
     }
 
     /** A stale view may clear only its own binding generation. */
@@ -466,7 +473,7 @@ internal class EditorV2Adapter private constructor(
             positionEpoch = null
             nativeOwnerId
         }
-        ownerId?.let { backend.releaseNativeBinding(editorId, it) }
+        ownerId?.let(::releaseNativeBinding)
         return refreshInternal(null, stripViewSelection = false)
     }
 
@@ -553,9 +560,9 @@ internal class EditorV2Adapter private constructor(
         }
         if (nativeOwnerId != null) {
             val previousDocumentRevision = baseDocumentRevision
-            val update =
-                performNativeIntent(nativeIntent("setSelection", anchor, head)).updateJsonOrNull()
-                    ?: return null
+            val update = performNativeIntent(
+                nativeIntent(SET_SELECTION_INTENT, anchor, head)
+            ).updateJsonOrNull() ?: return null
             val mapping = textDocumentSelection(update) ?: return null
             publishCollaborationSelection(mapping[0], mapping[1])
             return EditorV2SelectionSync(
@@ -584,9 +591,9 @@ internal class EditorV2Adapter private constructor(
         if (destroyed) return null
         if (nativeOwnerId != null) {
             val previousDocumentRevision = baseDocumentRevision
-            val update =
-                performNativeIntent(nativeIntent("setSelection", anchor, head)).updateJsonOrNull()
-                    ?: return null
+            val update = performNativeIntent(
+                nativeIntent(SET_SELECTION_INTENT, anchor, head)
+            ).updateJsonOrNull() ?: return null
             val mapping = textDocumentSelection(update) ?: return update
             publishCollaborationSelection(mapping[0], mapping[1])
             return update.takeIf { baseDocumentRevision != previousDocumentRevision }
@@ -683,7 +690,7 @@ internal class EditorV2Adapter private constructor(
             if (clampedFrom >= clampedTo) {
                 return refreshUnchangedNativeOutcome(
                     performNativeIntent(
-                        nativeIntent("setSelection", clampedFrom, clampedFrom),
+                        nativeIntent(SET_SELECTION_INTENT, clampedFrom, clampedFrom),
                         reportPositionEpochInvalid = true
                     )
                 )
@@ -711,7 +718,7 @@ internal class EditorV2Adapter private constructor(
         val clampedFrom = clampScalar(scalarFrom)
         val clampedTo = clampScalar(scalarTo)
         val intent = if (clampedFrom >= clampedTo) {
-            nativeIntent("setSelection", clampedFrom, clampedFrom)
+            nativeIntent(SET_SELECTION_INTENT, clampedFrom, clampedFrom)
         } else {
             nativeIntent("deleteRange", clampedFrom, clampedTo)
         }
@@ -747,6 +754,14 @@ internal class EditorV2Adapter private constructor(
                 backend.applyCommand(editorId, requestJson)
             }
         }
+    }
+
+    override fun undoInputRule(caret: Int): EditorV2NativeIntentResult {
+        pendingInputRuleCaret = null
+        return performNativeIntent(
+            nativeIntent(UNDO_INPUT_RULE_INTENT, caret, caret),
+            reportPositionEpochInvalid = true
+        )
     }
 
     override fun deleteBackwardAtSelection(anchor: Int, head: Int): String? {

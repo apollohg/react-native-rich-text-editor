@@ -821,24 +821,28 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
             performInterceptedInput {
                 deleteScalarRangeInRust(from: range.anchor, to: range.head)
             }
-        } else {
-            // Cursor: delete one grapheme cluster backward. The engine's caret
-            // is the authority — in an empty block UIKit's own caret is parked
-            // ahead of the block placeholder for autocapitalization and does
-            // not address the same position.
-            guard let cursorPos = currentLogicalScalarSelection()?.head else { return }
-            if cursorPos == 0 {
-                performInterceptedInput {
-                    deleteBackwardAtSelectionScalarInRust(anchor: cursorPos, head: cursorPos)
-                }
+            return
+        }
+
+        // UIKit can park an empty block's caret ahead of the placeholder.
+        guard let selection = currentLogicalScalarSelection(), selection.anchor == selection.head,
+              let adapter = EditorV2Registry.adapter(forLegacyId: editorId)
+        else { return }
+        let cursorPos = selection.head
+        performInterceptedInput {
+            switch adapter.undoInputRuleIfApplicable(atScalar: cursorPos) {
+            case .rendered(let render):
+                applyUpdateJSON(render.updateJSON, notifyDelegate: render.documentChanged)
                 return
+            case .failed:
+                return
+            case .notApplicable:
+                break
             }
 
             let cursorUtf16Offset = offset(from: beginningOfDocument, to: selectedRange.start)
-            if cursorUtf16Offset <= 0 {
-                performInterceptedInput {
-                    deleteBackwardAtSelectionScalarInRust(anchor: cursorPos, head: cursorPos)
-                }
+            if cursorPos == 0 || cursorUtf16Offset <= 0 {
+                deleteBackwardAtSelectionScalarInRust(anchor: cursorPos, head: cursorPos)
                 return
             }
             if selectAtomBeforeEmptyParagraphForBackwardDelete(cursorUtf16Offset: cursorUtf16Offset) {
@@ -848,36 +852,23 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
                 atUtf16Offset: cursorUtf16Offset,
                 in: self
             ), marker.paragraphStartUtf16 == cursorUtf16Offset {
-                performInterceptedInput {
-                    deleteScalarRangeInRust(from: cursorPos - 1, to: cursorPos, originalSelection: (cursorPos, cursorPos))
-                }
+                deleteScalarRangeInRust(from: cursorPos - 1, to: cursorPos, originalSelection: selection)
                 return
             }
 
             if let deleteRange = trailingVoidBlockDeleteRangeForBackwardDelete(
                 cursorUtf16Offset: cursorUtf16Offset
-            ) {
-                performInterceptedInput {
-                    deleteScalarRangeInRust(from: deleteRange.from, to: deleteRange.to, originalSelection: (cursorPos, cursorPos))
-                }
-                return
-            }
-
-            if let deleteRange = adjacentVoidBlockDeleteRangeForBackwardDelete(
+            ) ?? adjacentVoidBlockDeleteRangeForBackwardDelete(
                 cursorUtf16Offset: cursorUtf16Offset,
                 cursorScalar: cursorPos
             ) {
-                performInterceptedInput {
-                    deleteScalarRangeInRust(from: deleteRange.from, to: deleteRange.to, originalSelection: (cursorPos, cursorPos))
-                }
+                deleteScalarRangeInRust(from: deleteRange.from, to: deleteRange.to, originalSelection: selection)
                 return
             }
 
-            if cursorUtf16Offset > 0,
-               (textStorage.string as NSString).character(at: cursorUtf16Offset - 1) == 0x200B {
-                performInterceptedInput {
-                    deleteBackwardAtSelectionScalarInRust(anchor: cursorPos, head: cursorPos)
-                }
+            let previousCharacter = (textStorage.string as NSString).character(at: cursorUtf16Offset - 1)
+            if UInt32(previousCharacter) == Self.emptyBlockPlaceholderScalar.value {
+                deleteBackwardAtSelectionScalarInRust(anchor: cursorPos, head: cursorPos)
                 return
             }
 
@@ -885,12 +876,10 @@ class EditorTextView: UITextView, UIGestureRecognizerDelegate, UITextDragDelegat
             let prevLocalScalar = PositionBridge.utf16OffsetToScalar(previousOffset, in: self)
             guard let prevScalar = inputScalar(atLocalScalar: prevLocalScalar) else { return }
 
-            performInterceptedInput {
-                if prevScalar < cursorPos {
-                    deleteScalarRangeInRust(from: prevScalar, to: cursorPos, originalSelection: (cursorPos, cursorPos))
-                } else {
-                    deleteBackwardAtSelectionScalarInRust(anchor: cursorPos, head: cursorPos)
-                }
+            if prevScalar < cursorPos {
+                deleteScalarRangeInRust(from: prevScalar, to: cursorPos, originalSelection: selection)
+            } else {
+                deleteBackwardAtSelectionScalarInRust(anchor: cursorPos, head: cursorPos)
             }
         }
     }

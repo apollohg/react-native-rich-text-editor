@@ -22,6 +22,26 @@ import org.robolectric.util.ReflectionHelpers
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class EditorSurfaceDragDropTest : EditorInputConnectionTestFixture() {
     @Test
+    fun `external text drops apply input filtering without converting Markdown`() {
+        val harness = realExternalCompositionHarness(
+            initialText = "tail",
+            configJson = """{"initialization":{"type":"localEmpty"},"policy":""" +
+                """{"inputFilter":"[a-z*]","inputRules":{"preset":"markdown"}}}"""
+        )
+        try {
+            val editor = harness.editText
+            measure(editor)
+            val clip = ClipData.newPlainText("external", "**a9b**")
+            assertTrue(sendTextDragEventForTest(editor, DragEvent.ACTION_DRAG_STARTED, clip))
+            assertTrue(sendTextDragEventForTest(editor, DragEvent.ACTION_DROP, clip))
+            assertEquals("<p>**ab**tail</p>", harness.adapter.documentHtml())
+            assertEquals("**ab**tail", editor.text.toString())
+        } finally {
+            harness.adapter.destroy()
+        }
+    }
+
+    @Test
     fun `external text drops at geometry caret through core without changing clipboard`() {
         val harness = realExternalCompositionHarness("a😀b")
         try {

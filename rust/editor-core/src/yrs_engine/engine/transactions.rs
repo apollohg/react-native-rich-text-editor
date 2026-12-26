@@ -4,6 +4,13 @@ use crate::yrs_engine;
 use crate::yrs_engine::compiler::{CompilationReadTransaction, CompiledTransaction};
 use yrs::{ReadTxn, Transact};
 
+#[derive(Clone, Copy)]
+pub(super) struct AnchoredCommand<'a> {
+    pub selection: &'a yrs_engine::SelectionInput,
+    pub resolved: &'a yrs_engine::ResolvedSelection,
+    pub typing_marks_after: Option<&'a [crate::model::Mark]>,
+}
+
 impl YrsDocumentEngine {
     pub(super) fn apply_prepared_command_transaction(
         &mut self,
@@ -136,7 +143,7 @@ impl YrsDocumentEngine {
     pub(super) fn apply_typed_transaction_with_staged_context(
         &mut self,
         transaction: yrs_engine::TypedTransaction,
-        initial_selection: Option<(&yrs_engine::SelectionInput, &yrs_engine::ResolvedSelection)>,
+        anchored: Option<AnchoredCommand<'_>>,
         with_result: bool,
         outbound: &mut OutboundUpdateSink<'_>,
     ) -> yrs_engine::OperationResult<(
@@ -160,7 +167,7 @@ impl YrsDocumentEngine {
         let authority_doc = self.doc.clone();
         let read_transaction =
             CompilationReadTransaction::for_immediate_commit(authority_doc.transact());
-        let compiled = self.with_compiled_base_authority(
+        let mut compiled = self.with_compiled_base_authority(
             request_id,
             Some(&context),
             &read_transaction,
@@ -174,13 +181,17 @@ impl YrsDocumentEngine {
                 )
             },
         )?;
+        if let Some(marks) = anchored.and_then(|anchor| anchor.typing_marks_after) {
+            compiled.stored_marks_plan =
+                yrs_engine::compiler::StoredMarksPlan::Set(Some(marks.to_vec()));
+        }
         self.apply_compiled_transaction_with_history_and_context(
             compiled,
             with_result,
             None,
             Some(context),
             Some(read_transaction),
-            initial_selection,
+            anchored.map(|anchor| (anchor.selection, anchor.resolved)),
             outbound,
         )
     }

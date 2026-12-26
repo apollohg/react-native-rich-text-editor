@@ -47,6 +47,8 @@ internal interface EditorV2Driver {
         text: String
     ): EditorV2NativeIntentResult
     fun deleteScalarRangeNative(scalarFrom: Int, scalarTo: Int): EditorV2NativeIntentResult
+    val pendingInputRuleCaret: Int?
+    fun undoInputRule(caret: Int): EditorV2NativeIntentResult
     fun deleteBackwardAtSelection(anchor: Int, head: Int): String?
     fun splitBlockAt(scalarPos: Int): EditorV2SplitRender?
     fun deleteAndSplit(scalarFrom: Int, scalarTo: Int): EditorV2SplitRender?

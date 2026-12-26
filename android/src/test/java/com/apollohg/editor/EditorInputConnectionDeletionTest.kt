@@ -11,6 +11,7 @@ import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.AbsoluteSizeSpan
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -38,6 +39,212 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 internal class EditorInputConnectionDeletionTest : EditorInputConnectionTestFixture() {
+    @Test
+    fun `optimistic heading shortcut keeps the suffix and backspace restores the trigger once`() =
+        withMarkdownInput("##rest") { harness, input ->
+            val editor = harness.editText
+            val adapter = harness.adapter
+            editor.setSelection("##".length)
+            val before = adapter.backendEnvelopeCallCountForTesting
+            assertTrue(input.commitText(" ", 1))
+            assertEquals("<h2>rest</h2>", adapter.documentHtml())
+            assertEquals("rest", editor.text.toString())
+            assertEquals(0, editor.selectionStart)
+            assertEquals(0, editor.selectionEnd)
+            assertEquals(before + 1, adapter.backendEnvelopeCallCountForTesting)
+
+            assertTrue(input.deleteSurroundingText(1, 0))
+            assertEquals("<p>## rest</p>", adapter.documentHtml())
+            assertEquals("## rest", editor.authorizedTextForTesting())
+            assertEquals("## ".length, editor.selectionStart)
+            assertEquals(before + 2, adapter.backendEnvelopeCallCountForTesting)
+            assertTrue(input.deleteSurroundingText(1, 0))
+            assertEquals("<p>##rest</p>", adapter.documentHtml())
+            assertEquals(before + 3, adapter.backendEnvelopeCallCountForTesting)
+        }
+
+    @Test
+    fun `backspace after a numbered shortcut converts a generated prefix back to literal text`() =
+        withMarkdownInput("7.rest") { harness, input ->
+            val editor = harness.editText
+            editor.setSelection("7.".length)
+            assertTrue(input.commitText(" ", 1))
+            assertTrue(editor.renderedRangeContainsGeneratedStructure(0, editor.selectionStart))
+            assertEquals("rest", input.getTextAfterCursor("rest".length, 0).toString())
+
+            assertTrue(input.deleteSurroundingText(1, 0))
+            assertEquals("<p>7. rest</p>", harness.adapter.documentHtml())
+            assertEquals("7. rest", editor.text.toString())
+            assertEquals("7. ".length, editor.selectionStart)
+            assertFalse(editor.renderedRangeContainsGeneratedStructure(0, editor.selectionStart))
+        }
+
+    @Test
+    fun `composed shortcut replaces a selection before the next IME operation`() =
+        withMarkdownInput("Hi world today") { harness, input ->
+            val editor = harness.editText
+            val adapter = harness.adapter
+            val expression = "**😀a**"
+            editor.setSelection("Hi ".length, "Hi world".length)
+            val before = adapter.backendEnvelopeCallCountForTesting
+            assertTrue(input.setComposingText(expression, 1))
+            assertEquals("<p>Hi world today</p>", adapter.documentHtml())
+            assertTrue(input.commitText(expression, 0))
+            assertEquals(before + 1, adapter.backendEnvelopeCallCountForTesting)
+            assertEquals("<p>Hi <strong>😀a</strong> today</p>", adapter.documentHtml())
+            assertEquals("Hi 😀a today", editor.text.toString())
+            assertEquals("Hi 😀a".length, editor.selectionStart)
+            assertEquals(editor.selectionStart, editor.selectionEnd)
+            assertFalse(editor.hasDeferredRustUpdateApplicationForTesting())
+
+            assertTrue(input.deleteSurroundingTextInCodePoints(1, 0))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("Hi $expression today", editor.text.toString())
+            assertEquals("<p>Hi $expression today</p>", adapter.documentHtml())
+            assertEquals("Hi $expression".length, editor.selectionStart)
+            assertSame(input, editor.activeInputConnection)
+        }
+
+    @Test
+    fun `hardware backspace restores external composition syntax before grapheme deletion`() =
+        withMarkdownInput("word") { harness, input ->
+            val editor = harness.editText
+            val session = "speech-markdown"
+            val expression = "**e\u0301**"
+            editor.setSelection(0, editor.text.length)
+            editor.beginExternalTextComposition(session)
+            editor.updateExternalTextComposition(session, expression)
+            assertEquals("<p>word</p>", harness.adapter.documentHtml())
+            editor.commitExternalTextComposition(session, expression)
+            assertEquals("e\u0301", editor.text.toString())
+
+            assertTrue(input.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)))
+            assertEquals("<p>$expression</p>", harness.adapter.documentHtml())
+            assertEquals(expression, editor.text.toString())
+            assertEquals(expression.length, editor.selectionStart)
+        }
+
+    @Test
+    fun `typing after an inline shortcut ends bold and disarms shortcut backspace`() =
+        withMarkdownInput("**abc*") { harness, input ->
+            val editor = harness.editText
+            val adapter = harness.adapter
+            editor.setSelection(editor.text.length)
+            assertTrue(input.commitText("*", 1))
+            assertEquals("abc", editor.text.toString())
+            val before = adapter.backendEnvelopeCallCountForTesting
+            assertTrue(input.commitText("!", 1))
+            assertEquals("<p><strong>abc</strong>!</p>", adapter.documentHtml())
+            assertTrue(input.deleteSurroundingText(1, 0))
+            assertEquals(before + 2, adapter.backendEnvelopeCallCountForTesting)
+            assertEquals("<p><strong>abc</strong></p>", adapter.documentHtml())
+            assertEquals("abc", editor.text.toString())
+        }
+
+    @Test
+    fun `moving away from the input rule caret and back leaves a single normal delete`() =
+        withMarkdownInput("") { harness, input ->
+            val adapter = harness.adapter
+            assertTrue(input.commitText("**abc**", 1))
+            assertEquals("abc", harness.editText.text.toString())
+            assertTrue(input.setSelection(0, 0))
+            assertTrue(input.setSelection("abc".length, "abc".length))
+            val before = adapter.backendEnvelopeCallCountForTesting
+
+            assertTrue(input.deleteSurroundingText(1, 0))
+            assertEquals(before + 1, adapter.backendEnvelopeCallCountForTesting)
+            assertEquals("<p><strong>ab</strong></p>", adapter.documentHtml())
+            assertEquals("ab", harness.editText.text.toString())
+        }
+
+    @Test
+    fun `IME caret echo keeps a shortcut reversible for one grapheme but not a word`() {
+        withMarkdownInput("") { harness, input ->
+            val emoji = "😀"
+            val expression = "**$emoji**"
+            assertTrue(input.commitText(expression, 1))
+            assertEquals(emoji, harness.editText.text.toString())
+            harness.editText.syncCurrentSelectionToRust()
+            assertTrue(input.deleteSurroundingText(emoji.length, 0))
+            assertEquals(expression, harness.editText.text.toString())
+        }
+        withMarkdownInput("") { harness, input ->
+            assertTrue(input.commitText("**abc**", 1))
+            val before = harness.adapter.backendEnvelopeCallCountForTesting
+            assertTrue(input.deleteSurroundingText("bc".length, 0))
+            assertEquals(before + 1, harness.adapter.backendEnvelopeCallCountForTesting)
+            assertEquals("<p><strong>a</strong></p>", harness.adapter.documentHtml())
+        }
+    }
+
+    @Test
+    fun `stale input rule falls through to deletion at the displayed caret`() =
+        withMarkdownInput("") { harness, input ->
+            val adapter = harness.adapter
+            assertTrue(input.commitText("**abc**", 1))
+            assertEquals("abc", harness.editText.text.toString())
+            val moved = adapter.callWithEnvelope(adapter.selectionEnvelope(0, 0, "after")) {
+                adapter.backend.setSelection(harness.editorId, it)
+            }
+            assertTrue(moved is EditorV2CallResult.Ok)
+            val before = adapter.backendEnvelopeCallCountForTesting
+            val rendersBefore = adapter.renderUpdateCallCountForTesting
+
+            assertTrue(input.deleteSurroundingText(1, 0))
+            assertEquals(before + 2, adapter.backendEnvelopeCallCountForTesting)
+            assertEquals(rendersBefore + 1, adapter.renderUpdateCallCountForTesting)
+            assertEquals("<p><strong>ab</strong></p>", adapter.documentHtml())
+            assertEquals("ab", harness.editText.text.toString())
+        }
+
+    @Test
+    fun `input rule restoration errors do not fall through to deletion`() {
+        val rejected = EditorV2Error("operation", "MUTATION_REJECTED", "rejected")
+        val backend = object : EditorV2Backend by UniffiEditorV2Backend {
+            override fun applyNativeIntent(
+                editorId: String,
+                requestJson: String
+            ): EditorV2CallResult<String> {
+                val intent = JSONObject(requestJson).getJSONObject("intent")
+                if (intent.getString("type") == UNDO_INPUT_RULE_INTENT) {
+                    return EditorV2CallResult.Err(rejected)
+                }
+                return UniffiEditorV2Backend.applyNativeIntent(editorId, requestJson)
+            }
+        }
+        withMarkdownInput("", backend) { harness, input ->
+            val errors = mutableListOf<EditorV2Error>()
+            harness.adapter.onAutonomousError = errors::add
+            assertTrue(input.commitText("**abc**", 1))
+            assertTrue(input.deleteSurroundingText(1, 0))
+            assertEquals(listOf(rejected), errors)
+            assertEquals("<p><strong>abc</strong></p>", harness.adapter.documentHtml())
+            assertEquals("abc", harness.editText.text.toString())
+            assertEquals("abc".length, harness.editText.selectionStart)
+
+            assertTrue(input.deleteSurroundingText(1, 0))
+            assertEquals(listOf(rejected), errors)
+            assertEquals("<p><strong>ab</strong></p>", harness.adapter.documentHtml())
+        }
+    }
+
+    private fun withMarkdownInput(
+        initialText: String,
+        backend: EditorV2Backend = UniffiEditorV2Backend,
+        block: (RealExternalCompositionHarness, InputConnection) -> Unit
+    ) {
+        val harness = realExternalCompositionHarness(
+            initialText,
+            MARKDOWN_CONFIG,
+            backend = backend
+        )
+        try {
+            block(harness, requireNotNull(harness.editText.onCreateInputConnection(EditorInfo())))
+        } finally {
+            harness.adapter.destroy()
+        }
+    }
+
     @Test
     fun `backspace at paragraph boundary stays equal to Rust render`() {
         val harness = structuredDeleteHarness("<p>Alpha</p><p>Beta</p>")
@@ -427,6 +634,8 @@ internal class EditorInputConnectionDeletionTest : EditorInputConnectionTestFixt
     }
 
     private companion object {
+        const val MARKDOWN_CONFIG = """{"initialization":{"type":"localEmpty"},"policy":""" +
+            """{"inputRules":{"preset":"markdown"}}}"""
         const val EMPTIED_TEXT = "x"
         const val REFILLED_TEXT = "y"
     }
