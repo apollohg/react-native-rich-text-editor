@@ -4,6 +4,7 @@
 
 ### Added
 
+- The editor and optional code-highlighting package now support Swift Package Manager in Expo SDK 59 apps on iOS. Existing CocoaPods projects can keep their current setup.
 - Enable Markdown shortcuts on iOS and Android by setting `policy.inputRules` to `{ preset: 'markdown' }` when creating a document handle (#74). The editor formats headings, bulleted and numbered lists, task lists and `**bold**` as you type. Press Backspace immediately after a conversion to restore the text you typed.
 - Define custom shortcuts in `policy.inputRules.rules` using block patterns for headings and lists or inline delimiters for marks. Custom rules can run on their own or before the Markdown preset.
 

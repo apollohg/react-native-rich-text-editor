@@ -55,7 +55,7 @@
         "prebuild:example": "npm --prefix example run prebuild",
         "prebuild:example:android": "npm --prefix example run prebuild:android",
         "prebuild:example:ios": "npm --prefix example run prebuild:ios",
-        "prepack": "npm run build",
+        "prepack": "npm run build && bash scripts/prepare-swiftpm-svg.sh",
         "prepare:example:native": "npm run prebuild:example && npm run install:example:pods",
         "prepare:publish": "bash ./scripts/prepare-publish.sh",
         "prepublishOnly": "npm run prepare:publish",
@@ -92,6 +92,7 @@
         "validate:package": "npm run prepare:example:native && npm run install:ios-test-pods && npm run lint:ios && npm run lint:kotlin && node scripts/tests/validate-prepared-prose-viewer-cutover.mjs && npm run validate:security -- --release --behavior && node scripts/tests/validate-security-contracts-negative.mjs && node scripts/tests/validate-publish-lifecycle.mjs && bash ./scripts/tests/validate-generated-bindings.sh && bash ./scripts/tests/validate-packed-xcframework.sh && bash ./scripts/tests/gradle-java-home.test.sh && node scripts/tests/validate-packed-package.test.mjs && bash ./scripts/validate-packed-package.sh",
         "validate:package:contracts": "bash ./scripts/validate-packed-package.sh --validate-packed-tarball \"$RELEASE_TARBALL\"",
         "validate:package:ios:positive": "bash ./scripts/validate-packed-package.sh --validate-ios-consumer . \"$RELEASE_TARBALL\"",
+        "validate:package:ios:swiftpm": "bash ./scripts/validate-packed-package.sh --validate-swiftpm-consumer \"$RELEASE_TARBALL\"",
         "validate:package:ios:negative": "VALIDATE_PACKED_PACKAGE_GROUP=ios-consumer node scripts/tests/validate-packed-package.test.mjs",
         "validate:package:android:positive": "bash ./scripts/validate-packed-package.sh --validate-android-tarball \"$RELEASE_TARBALL\"",
         "validate:package:android:negative": "VALIDATE_PACKED_PACKAGE_GROUP=android-consumer node scripts/tests/validate-packed-package.test.mjs",
@@ -101,6 +102,9 @@
     },
     "peerDependencies": {
         "expo": ">=52.0.0"
+    },
+    "swiftpmConfig": {
+        "autolinkingPlugin": "./swiftpm.plugin.js"
     },
     "codegenConfig": {
         "name": "ReactNativeProseEditorSpec",
@@ -147,6 +151,7 @@
         "THIRD_PARTY_NOTICES.md",
         "RUST-STANDARD-LIBRARY-NOTICES.html",
         "app.plugin.js",
+        "swiftpm.plugin.js",
         "dist",
         "src",
         "!src/__tests__",
@@ -163,6 +168,8 @@
         "ios/Fabric/**/*",
         "ios/Tables/**/*",
         "ios/Viewer/**/*",
+        "Package.swift",
+        "ios/SwiftPM",
         "ReactNativeProseEditor.podspec",
         "ios/editor_coreFFI",
         "rust/expand-ios-xcframework.sh",

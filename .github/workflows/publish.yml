@@ -10,6 +10,11 @@ on:
           - main
         paths: &release-paths
             - 'packages/**'
+            - 'Package.swift'
+            - 'ios/SwiftPM/**'
+            - 'swiftpm.plugin.js'
+            - 'scripts/prepare-swiftpm-svg.sh'
+            - 'scripts/validate-packed-package.sh'
             - 'src/EditorAddon.ts'
             - 'ios/NativeCodeHighlighting.swift'
             - 'android/src/main/java/com/apollohg/editor/CodeHighlighting.kt'
@@ -150,6 +155,7 @@ jobs:
               run: |
                   set -euo pipefail
                   mkdir -p release-artifact
+                  bash scripts/prepare-swiftpm-svg.sh
                   npm pack --ignore-scripts --pack-destination release-artifact
                   test "$(find release-artifact -maxdepth 1 -type f -name '*.tgz' | wc -l | tr -d '[:space:]')" = 1
 
@@ -603,6 +609,30 @@ jobs:
                   export CODE_HIGHLIGHTING_TARBALL
                   npm run validate:package:ios:positive
 
+    ios-consumer-swiftpm:
+        needs: [build-package, build-code-highlighting]
+        runs-on: macos-runner
+        env: *xcode-27-toolchain
+        timeout-minutes: 25
+        steps:
+            - uses: actions/checkout@v5
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 24
+                  cache: npm
+            - uses: actions/download-artifact@v8
+              with:
+                  name: ${{ env.RELEASE_ARTIFACT_NAME }}
+            - uses: actions/download-artifact@v8
+              with:
+                  name: code-highlighting-${{ github.run_id }}
+            - name: Build Expo 59 SwiftPM consumer from release tarballs
+              run: |
+                  RELEASE_TARBALL="$(realpath release-artifact/*.tgz)"
+                  CODE_HIGHLIGHTING_TARBALL="$(realpath code-highlighting-artifact/*.tgz)"
+                  export RELEASE_TARBALL CODE_HIGHLIGHTING_TARBALL
+                  npm run validate:package:ios:swiftpm
+
     ios-consumer-negative:
         needs: build-package
         runs-on: macos-runner
@@ -884,6 +914,7 @@ jobs:
             - security-ios
             - security-android
             - ios-consumer-positive
+            - ios-consumer-swiftpm
             - ios-consumer-negative
             - android-consumer-positive
             - android-consumer-negative

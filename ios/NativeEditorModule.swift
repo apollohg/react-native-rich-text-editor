@@ -916,12 +916,16 @@ enum ToolbarIconFont {
     static func icon(named name: String) throws -> [String: String]? {
         lock.lock()
         defer { lock.unlock() }
+        #if SWIFT_PACKAGE
+        let bundle = Bundle.module
+        #else
         let ownerBundle = Bundle(for: NativeEditorModule.self)
         guard let bundleURL = ownerBundle.url(forResource: "NativeEditorIcons", withExtension: "bundle")
                 ?? Bundle.main.url(forResource: "NativeEditorIcons", withExtension: "bundle"),
               let bundle = Bundle(url: bundleURL) else {
             throw fontError("NativeEditorIcons resource bundle is missing. Reinstall the iOS pods.")
         }
+        #endif
         if glyphs == nil {
             guard let mapURL = bundle.url(forResource: fontName, withExtension: "json") else {
                 throw fontError("MaterialDesignIcons glyph map is missing from NativeEditorIcons.")

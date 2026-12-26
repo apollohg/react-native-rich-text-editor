@@ -686,6 +686,63 @@ RUBY
   ) || fail "iOS consumer xcodebuild failed"
 }
 
+validate_swiftpm_consumer() (
+  local project="$work_dir/swiftpm-consumer"
+  local derived="$work_dir/swiftpm-derived"
+  local app="$derived/Build/Products/Debug-iphonesimulator/PackedConsumer.app"
+  local template="expo-template-blank@59.0.7"
+  local packages=("$1")
+  local symbols=(
+    '_OBJC_CLASS_$_NativeEditorFocusHostComponentView'
+    '_OBJC_CLASS_$_PREPPreparedProseViewerComponentView'
+    '_OBJC_CLASS_$_SVGRenderer'
+    '_uniffi_editor_core_fn_func_editor_v2_create'
+  )
+  if [[ -n "${CODE_HIGHLIGHTING_TARBALL:-}" ]]; then
+    packages+=("$CODE_HIGHLIGHTING_TARBALL")
+    symbols+=('_uniffi_native_editor_highlighting_fn_func_highlight_code')
+  fi
+  for package in "${packages[@]}"; do
+    [[ "$package" = /* && -s "$package" ]] || fail "expected an absolute release tarball path: $package"
+  done
+
+  echo "==> Building a SwiftPM app from $template with ${packages[*]}"
+  mkdir "$project"
+  cd "$project"
+  export CI=1
+  npm pack "$template" --silent --ignore-scripts
+  tar -xzf ./*.tgz --strip-components=1
+  node <<'NODE'
+const fs = require('node:fs');
+const { expo } = require('./app.json');
+expo.name = 'PackedConsumer';
+expo.ios = { useCocoaPods: false, bundleIdentifier: 'app.apollohg.PackedConsumer' };
+expo.plugins = ['@apollohg/react-native-rich-text-editor'];
+fs.writeFileSync('app.json', JSON.stringify({ expo }));
+NODE
+  npm install --ignore-scripts --no-audit --no-fund "${packages[@]}"
+  ./node_modules/.bin/expo prebuild -p ios --no-install
+  local provider=ios/build/generated/autolinking/expo/ExpoModulesProvider.swift
+  grep -Fq 'NativeEditorModule.self' "$provider" || fail "Expo did not register the editor"
+  if [[ -n "${CODE_HIGHLIGHTING_TARBALL:-}" ]]; then
+    grep -Fq 'NativeCodeHighlightingModule.self' "$provider" || fail "Expo did not register highlighting"
+  fi
+  xcodebuild -quiet -project ios/PackedConsumer.xcodeproj -scheme PackedConsumer \
+    -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" \
+    CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
+
+  local binary="$app/PackedConsumer"
+  if [[ -f "$binary.debug.dylib" ]]; then binary="$binary.debug.dylib"; fi
+  nm -Uj "$binary" > "$work_dir/swiftpm-symbols"
+  for symbol in "${symbols[@]}"; do
+    grep -Fxq "$symbol" "$work_dir/swiftpm-symbols" || fail "SwiftPM app is missing $symbol"
+  done
+  local icons="$app/react-native-rich-text-editor_ReactNativeProseEditor.bundle"
+  require_file "$icons" MaterialDesignIcons.ttf
+  require_file "$icons" MaterialDesignIcons.json
+  echo "==> SwiftPM consumer linked the native editor and packaged its toolbar icons."
+)
+
 validate_android_consumer() {
   local root="$1"
   local android_consumer="$work_dir/android-consumer"
@@ -969,6 +1026,11 @@ case "${1:-}" in
     echo "Android library machine type and exact ABI validation passed."
     exit 0
     ;;
+  --validate-swiftpm-consumer)
+    [[ "$#" == "2" ]] || fail "usage: $0 --validate-swiftpm-consumer TARBALL_PATH"
+    validate_swiftpm_consumer "$2"
+    exit 0
+    ;;
   --validate-ios-consumer)
     [[ "$#" == "2" || "$#" == "3" ]] || fail "usage: $0 --validate-ios-consumer PACKED_ROOT [TARBALL_PATH]"
     ios_consumer_tarball_path="${3:-}"
@@ -1021,6 +1083,7 @@ require_command python3
 
 mkdir -p "$pack_cache_dir"
 echo "==> Packing the publishable npm artifact..."
+bash "$repo_root/scripts/prepare-swiftpm-svg.sh"
 pack_json="$work_dir/npm-pack.json"
 (
   cd "$repo_root"
@@ -1037,5 +1100,6 @@ validate_copies "$repo_root" "$package_dir"
 validate_packed_podspec "$package_dir"
 
 validate_ios_consumer "$package_dir" "$tarball_path"
+validate_swiftpm_consumer "$tarball_path"
 validate_android_consumer "$package_dir"
 echo "==> Packed npm artifact, exact ABI, and real consumer validation passed."

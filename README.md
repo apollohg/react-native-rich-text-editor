@@ -62,6 +62,8 @@ npx expo prebuild
 npx expo run:ios       # or: npx expo run:android
 ```
 
+On iOS, Expo SDK 59 supports both Swift Package Manager and CocoaPods. Install the editor and optional code-highlighting package through npm as usual. Expo autolinks them with the app's selected build system. To opt an existing Expo project into SwiftPM, set `expo.ios.useCocoaPods` to `false` before regenerating the native project.
+
 See the [Installation Guide](https://github.com/apollohg/react-native-rich-text-editor/wiki/Installation) for bare React Native setup.
 
 ## Editor usage

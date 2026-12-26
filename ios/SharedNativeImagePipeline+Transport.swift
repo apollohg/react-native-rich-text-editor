@@ -1,3 +1,6 @@
+#if SWIFT_PACKAGE
+import NativeEditorSVG
+#endif
 import CryptoKit
 import ImageIO
 import UIKit

@@ -20,7 +20,7 @@ npm run build:rust
 echo "==> Building JavaScript package..."
 npm run build
 
-echo "==> Validating the packed npm artifact and CocoaPods consumer..."
+echo "==> Validating the packed npm artifact and native consumers..."
 npm run validate:package
 
 echo "==> Package publish prep complete."

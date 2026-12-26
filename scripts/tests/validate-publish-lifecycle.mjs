@@ -112,7 +112,7 @@ for (const [job, jobName] of [
     `${jobName} must select the Xcode whose linker keeps the UniFFI exports while prelinking`);
 }
 assert.match(buildJob, /env: &xcode-27-toolchain\s+DEVELOPER_DIR:/, 'build-package must define the shared Xcode 27 toolchain selection');
-for (const jobName of ['build-code-highlighting', 'package-contracts', 'security-ios', 'ios-consumer-negative']) {
+for (const jobName of ['build-code-highlighting', 'package-contracts', 'security-ios', 'ios-consumer-swiftpm', 'ios-consumer-negative']) {
   const job = requireJob(jobName);
   assert.match(job, /runs-on:\s*macos-runner\s/, `${jobName} must run on the larger Xcode 27 runner`);
   assert.match(job, /env: \*xcode-27-toolchain\s/, `${jobName} must use the same Xcode as the package build`);
@@ -209,6 +209,7 @@ for (const jobName of [
   'security-ios',
   'security-android',
   'ios-consumer-positive',
+  'ios-consumer-swiftpm',
   'ios-consumer-negative',
   'android-consumer-positive',
   'android-consumer-negative',
@@ -315,6 +316,7 @@ for (const dependency of [
   'security-ios',
   'security-android',
   'ios-consumer-positive',
+  'ios-consumer-swiftpm',
   'ios-consumer-negative',
   'android-consumer-positive',
   'android-consumer-negative',
@@ -370,6 +372,7 @@ assert.match(rn076ValidatorSource, /-PreactNativeArchitectures=x86_64/);
 for (const script of [
   'validate:package:contracts',
   'validate:package:ios:positive',
+  'validate:package:ios:swiftpm',
   'validate:package:ios:negative',
   'validate:package:android:positive',
   'validate:package:android:negative',

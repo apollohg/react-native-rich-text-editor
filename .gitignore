@@ -25,6 +25,7 @@ rust/ios/EditorCore.xcframework.tar.xz
 rust/ios/*/libeditor_core.a
 rust/ios/sim-fat
 ios/EditorCore.xcframework
+ios/SwiftPM/SVGgh/Sources/
 
 npm-debug.log*
 yarn-debug.log*
